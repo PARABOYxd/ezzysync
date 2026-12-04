@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { copyText } from '../utils/clipboard.js';
-import { Plus, Search, Copy, Check, Trash2, Edit, Files, CheckCircle } from 'lucide-react';
+import { Plus, Search, Link2, Check, Trash2, Edit, CopyPlus, CheckCircle } from 'lucide-react';
 import * as quotationService from '../services/quotationService';
 import { formatCurrency, formatDate } from '../utils/formatters';
 import { useToast } from '../hooks/useToast.jsx';
@@ -237,7 +237,7 @@ export default function Quotations() {
                       title="Copy the customer link"
                       aria-label={`Copy the customer link for ${q.tripName}`}
                     >
-                      {copiedId === q.quotationId ? <Check size={15} className="text-emerald-600" /> : <Copy size={15} />}
+                      {copiedId === q.quotationId ? <Check size={15} className="text-emerald-600" /> : <Link2 size={15} />}
                     </button>
                     {canCreate && (
                       <button
@@ -247,7 +247,7 @@ export default function Quotations() {
                         title="Duplicate"
                         aria-label={`Duplicate ${q.tripName}`}
                       >
-                        <Files size={15} />
+                        <CopyPlus size={15} />
                       </button>
                     )}
                     {canEdit && (
