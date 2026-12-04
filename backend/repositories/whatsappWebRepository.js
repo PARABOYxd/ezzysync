@@ -366,6 +366,7 @@ async function listChats(tenantId, search, user = null) {
   let sql = `
     SELECT c.*,
            l.lead_id AS formatted_lead_id, l.stage AS lead_stage, l.interest AS lead_interest,
+           l.converted_booking_id AS lead_converted_booking_id,
            COALESCE(l.assigned_to, c.assigned_to) AS lead_assigned_to, l.priority AS lead_priority,
            nf.next_follow_up_date AS lead_next_follow_up_date,
            b.id AS booking_uuid, b.booking_id AS formatted_booking_id,
@@ -373,7 +374,22 @@ async function listChats(tenantId, search, user = null) {
            b.pickup AS booking_pickup
     FROM whatsapp_chats c
     LEFT JOIN leads l ON l.id = c.lead_id AND l.deleted = FALSE
-    LEFT JOIN bookings b ON b.id = c.booking_id AND b.deleted = FALSE
+    LEFT JOIN LATERAL (
+      SELECT b1.*
+        FROM bookings b1
+       WHERE b1.tenant_id = c.tenant_id
+         AND b1.deleted = FALSE
+         AND (
+           b1.id = c.booking_id
+           OR (l.converted_booking_id IS NOT NULL AND l.converted_booking_id <> '' AND b1.booking_id = l.converted_booking_id)
+           OR (c.phone_key IS NOT NULL AND length(c.phone_key) >= 7 AND RIGHT(regexp_replace(b1.phone, '[^0-9]', '', 'g'), 10) = c.phone_key)
+         )
+       ORDER BY
+         (b1.id = c.booking_id) DESC NULLS LAST,
+         (l.converted_booking_id IS NOT NULL AND b1.booking_id = l.converted_booking_id) DESC,
+         b1.booking_timestamp DESC
+       LIMIT 1
+    ) b ON TRUE
     -- The next *open* follow-up for this person. leads.next_follow_up_date is
     -- not cleared when a task is marked done, so it would keep saying
     -- "overdue" after the agent had already called.
@@ -470,6 +486,7 @@ async function getChatWithContext(tenantId, chatId) {
     `SELECT c.*,
             l.id AS lead_uuid, l.lead_id AS formatted_lead_id, l.customer_name AS lead_name,
             l.stage AS lead_stage, l.interest AS lead_interest, l.notes AS lead_notes,
+            l.converted_booking_id AS lead_converted_booking_id,
             l.assigned_to AS lead_assigned_to, l.priority AS lead_priority,
             l.source AS lead_source, l.created_at AS lead_created_at,
             -- The phone as the lead stores it. Customers are keyed on the exact
@@ -489,7 +506,22 @@ async function getChatWithContext(tenantId, chatId) {
             b.pickup AS booking_pickup
      FROM whatsapp_chats c
      LEFT JOIN leads l ON l.id = c.lead_id
-     LEFT JOIN bookings b ON b.id = c.booking_id
+     LEFT JOIN LATERAL (
+       SELECT b1.*
+         FROM bookings b1
+        WHERE b1.tenant_id = c.tenant_id
+          AND b1.deleted = FALSE
+          AND (
+            b1.id = c.booking_id
+            OR (l.converted_booking_id IS NOT NULL AND l.converted_booking_id <> '' AND b1.booking_id = l.converted_booking_id)
+            OR (c.phone_key IS NOT NULL AND length(c.phone_key) >= 7 AND RIGHT(regexp_replace(b1.phone, '[^0-9]', '', 'g'), 10) = c.phone_key)
+          )
+        ORDER BY
+          (b1.id = c.booking_id) DESC NULLS LAST,
+          (l.converted_booking_id IS NOT NULL AND b1.booking_id = l.converted_booking_id) DESC,
+          b1.booking_timestamp DESC
+        LIMIT 1
+     ) b ON TRUE
      -- The next *open* follow-up for this person. leads.next_follow_up_date is
      -- not cleared when a task is marked done, so it would keep saying
      -- "overdue" after the agent had already called.

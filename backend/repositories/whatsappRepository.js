@@ -99,10 +99,25 @@ async function setChatLeadId(tenantId, chatId, leadUuid) {
  * setChatLeadId - a repeat customer's newest booking doesn't bump an older
  * one already showing in their thread. */
 async function linkBookingToChatByPhone(tenantId, phone, bookingUuid) {
+  const digits = String(phone || '').replace(/\D+/g, '');
+  const phoneKey = digits.length > 10 ? digits.slice(-10) : digits;
   await query(
-    `UPDATE whatsapp_chats SET booking_id = $1, updated_at = now()
-     WHERE tenant_id = $2 AND booking_id IS NULL AND (phone = $3 OR phone LIKE $4 OR $3 LIKE '%' || phone)`,
-    [bookingUuid, tenantId, phone, `%${phone}`]
+    `UPDATE whatsapp_chats c
+     SET booking_id = $1, updated_at = now()
+     WHERE c.tenant_id = $2
+       AND (
+         c.booking_id IS NULL
+         OR NOT EXISTS (
+           SELECT 1 FROM bookings b WHERE b.id = c.booking_id AND b.deleted = FALSE
+         )
+       )
+       AND (
+         c.phone = $3
+         OR c.phone LIKE $4
+         OR $3 LIKE '%' || c.phone
+         OR ($5 <> '' AND length($5) >= 7 AND c.phone_key = $5)
+       )`,
+    [bookingUuid, tenantId, phone, `%${phone}`, phoneKey]
   );
 }
 

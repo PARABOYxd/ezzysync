@@ -39,6 +39,11 @@ export default function LeadTab({
     // a quick edit in the header, an edit in Details, or AI auto-fill.
   }, [leadId, refreshToken, chat.lead_stage, chat.lead_assigned_to, chat.lead_interest, chat.customer_name]);
 
+  const hasLinkedBooking = Boolean(
+    chat.booking_uuid || chat.formatted_booking_id || chat.booking_trip || chat.lead_converted_booking_id || lead?.convertedBookingId
+  );
+  const bookingCode = chat.formatted_booking_id || lead?.convertedBookingId || chat.lead_converted_booking_id || '';
+
   return (
     <div className="space-y-5">
       <AtAGlance chat={chat} waitingSince={waitingSince} onGoToTab={onGoToTab} />
@@ -105,7 +110,7 @@ export default function LeadTab({
             )}
           </div>
 
-          {!chat.booking_trip && (
+          {!hasLinkedBooking ? (
             <button
               type="button"
               disabled={creatingBooking}
@@ -115,6 +120,18 @@ export default function LeadTab({
             >
               {creatingBooking ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CalendarPlus className="w-3.5 h-3.5" />}
               Convert to booking
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => onGoToTab?.('trip')}
+              className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-teal-50 dark:bg-teal-950/30 border border-teal-200 dark:border-teal-800 text-teal-800 dark:text-teal-200 text-xs font-semibold hover:bg-teal-100/70 transition cursor-pointer"
+            >
+              <span className="truncate">
+                Booking linked{bookingCode ? `: ${bookingCode}` : ''}
+                {chat.booking_trip ? ` · ${chat.booking_trip}` : ''}
+              </span>
+              <span className="text-[11px] font-bold underline shrink-0">View Trip</span>
             </button>
           )}
         </>

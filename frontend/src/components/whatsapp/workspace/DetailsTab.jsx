@@ -205,6 +205,11 @@ export default function DetailsTab({
     .filter(Boolean);
   const uniqueTripNames = Array.from(new Set(tripNames));
 
+  const hasLinkedBooking = Boolean(
+    chat?.booking_uuid || chat?.formatted_booking_id || chat?.booking_trip || chat?.lead_converted_booking_id || lead?.convertedBookingId
+  );
+  const bookingCode = chat?.formatted_booking_id || lead?.convertedBookingId || chat?.lead_converted_booking_id || '';
+
   return (
     <form onSubmit={handleSubmit} noValidate className="space-y-3.5">
       <div className="flex items-center justify-between">
@@ -328,7 +333,7 @@ export default function DetailsTab({
           {saving ? 'Saving...' : dirty ? 'Save Details' : 'Save Details'}
         </button>
 
-        {!chat?.booking_trip ? (
+        {!hasLinkedBooking ? (
           <button
             type="button"
             disabled={busy || loadingLead}
@@ -341,7 +346,7 @@ export default function DetailsTab({
           </button>
         ) : (
           <p className="text-[11px] text-center text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-950/30 border border-teal-200 dark:border-teal-800 rounded-lg py-1.5 px-2 font-medium">
-            Booking linked: {chat.formatted_booking_id} ({chat.booking_trip})
+            Booking linked{bookingCode ? `: ${bookingCode}` : ''}{chat?.booking_trip ? ` (${chat.booking_trip})` : ''}
           </p>
         )}
       </div>

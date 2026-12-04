@@ -22,7 +22,10 @@ export default function LeadQuickControls({ chat, users, onChanged, onCreateLead
   const owner = chat.lead_assigned_to || chat.assigned_to || '';
 
   const save = async (field, value) => {
-    if (field === 'stage' && value === 'Won' && !chat?.booking_uuid && !chat?.formatted_booking_id && onConvertToWon) {
+    const hasLinkedBooking = Boolean(
+      chat?.booking_uuid || chat?.formatted_booking_id || chat?.booking_trip || chat?.lead_converted_booking_id
+    );
+    if (field === 'stage' && value === 'Won' && !hasLinkedBooking && onConvertToWon) {
       onConvertToWon();
       return;
     }

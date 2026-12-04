@@ -298,6 +298,21 @@ async function convertToBooking(tenantId, leadId, bookingExtras, actor) {
   );
 
   try {
+    if (lead.id) {
+      await query(
+        `UPDATE whatsapp_chats c
+         SET booking_id = $1, updated_at = now()
+         WHERE c.tenant_id = $2
+           AND c.lead_id = $3
+           AND (
+             c.booking_id IS NULL
+             OR NOT EXISTS (
+               SELECT 1 FROM bookings b WHERE b.id = c.booking_id AND b.deleted = FALSE
+             )
+           )`,
+        [booking.id, tenantId, lead.id]
+      );
+    }
     if (booking.customerName && booking.customerName.trim()) {
       await query(
         `UPDATE whatsapp_chats SET customer_name = $1, updated_at = now() WHERE tenant_id = $2 AND (lead_id = $3 OR booking_id = $4)`,
