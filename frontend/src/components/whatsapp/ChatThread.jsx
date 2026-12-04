@@ -112,6 +112,7 @@ export default function ChatThread({
   messagesEndRef,
   onBack,
   onOpenInfo,
+  onOpenQuickDetails,
   headerExtra = null,
   hasMore = false,
   loadingEarlier = false,
@@ -673,15 +674,18 @@ export default function ChatThread({
           <Paperclip className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
         </button>
 
-        {/* Quick Share Itinerary button */}
-        <button
-          type="button"
-          onClick={onOpenItineraryModal}
-          className="p-2 sm:p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 hover:border-emerald-300 dark:hover:border-emerald-700 hover:bg-emerald-50/50 dark:hover:bg-emerald-950/30 transition-colors shrink-0"
-          title="Share Itinerary (Select Existing or Create Custom PDF)"
-        >
-          <Compass className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-        </button>
+        {/* Mobile Quick Details button (replaces bottom Itinerary button; hidden on web/desktop) */}
+        {onOpenQuickDetails && (
+          <button
+            type="button"
+            onClick={onOpenQuickDetails}
+            className="md:hidden p-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 hover:border-emerald-300 dark:hover:border-emerald-700 hover:bg-emerald-50/50 dark:hover:bg-emerald-950/30 transition-colors shrink-0 cursor-pointer"
+            title="Quick Lead Details"
+            aria-label="Open quick lead details"
+          >
+            <Info className="w-3.5 h-3.5" />
+          </button>
+        )}
 
 
         <div className="relative flex-1">
