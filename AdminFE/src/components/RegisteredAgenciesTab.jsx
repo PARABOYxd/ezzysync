@@ -26,8 +26,14 @@ import {
   RotateCcw,
   MessageSquare,
   Copy,
+  PlusCircle,
+  Instagram,
+  Globe,
+  FileText,
+  Upload,
+  MapPin,
 } from 'lucide-react';
-import api from '../api';
+import api, { CRM_LOGIN_URL } from '../api';
 
 export default function RegisteredAgenciesTab({ onAgencyUpdated }) {
   const [tenants, setTenants] = useState([]);
@@ -88,11 +94,75 @@ export default function RegisteredAgenciesTab({ onAgencyUpdated }) {
   const [resetResult, setResetResult] = useState(null);
   const [copiedPassword, setCopiedPassword] = useState(false);
 
+  // Add Agency modal
+  const [createModalOpen, setCreateModalOpen] = useState(false);
+  const [createForm, setCreateForm] = useState({
+    companyName: '',
+    name: '',
+    email: '',
+    phone: '',
+    password: '',
+    planId: 'FREE',
+    trialDays: 30,
+    sendEmail: true,
+    instagramLink: '',
+    websiteLink: '',
+    gstNumber: '',
+    visitingCardUrl: '',
+    city: '',
+    state: '',
+    address: '',
+    travelSpeciality: '',
+  });
+  const [creatingAgency, setCreatingAgency] = useState(false);
+  const [createdResult, setCreatedResult] = useState(null);
+  const [copiedCreatedPassword, setCopiedCreatedPassword] = useState(false);
+
   // Toast
   const [toast, setToast] = useState(null);
   const showToast = (message, type = 'success') => {
     setToast({ message, type });
     setTimeout(() => setToast(null), 3500);
+  };
+
+  // Handle Add Agency Submission
+  const handleCreateAgency = async (e) => {
+    e.preventDefault();
+    if (!createForm.companyName.trim() || !createForm.name.trim() || !createForm.email.trim()) {
+      showToast('Company name, owner name, and email are required', 'error');
+      return;
+    }
+
+    try {
+      setCreatingAgency(true);
+      const res = await api.post('/tenants', {
+        companyName: createForm.companyName.trim(),
+        name: createForm.name.trim(),
+        email: createForm.email.trim(),
+        phone: createForm.phone.trim(),
+        password: createForm.password.trim(),
+        planId: createForm.planId,
+        trialDays: Number(createForm.trialDays) || 30,
+        sendEmail: createForm.sendEmail,
+        instagramLink: createForm.instagramLink.trim(),
+        websiteLink: createForm.websiteLink.trim(),
+        gstNumber: createForm.gstNumber.trim(),
+        visitingCardUrl: createForm.visitingCardUrl,
+        city: createForm.city.trim(),
+        state: createForm.state.trim(),
+        address: createForm.address.trim(),
+        travelSpeciality: createForm.travelSpeciality.trim(),
+      });
+
+      showToast(res.data.message || 'Agency created successfully!');
+      setCreatedResult(res.data.credentials);
+      fetchTenants();
+      if (onAgencyUpdated) onAgencyUpdated();
+    } catch (err) {
+      showToast(err.response?.data?.error || 'Failed to create agency account', 'error');
+    } finally {
+      setCreatingAgency(false);
+    }
   };
 
   const fetchTenants = async () => {
@@ -231,10 +301,10 @@ export default function RegisteredAgenciesTab({ onAgencyUpdated }) {
       setImpersonating(true);
       const res = await api.post(`/tenants/${impersonateTarget.id}/impersonate`);
       window.open(
-        `http://localhost:5173/login?impersonateToken=${res.data.token}&impersonateRefresh=${res.data.refreshToken}&impersonateUser=${encodeURIComponent(
-          JSON.stringify(res.data.user)
-        )}`,
-        '_blank'
+        // Fragment, not query: it is never sent to a server, so it stays out of logs.
+        `${CRM_LOGIN_URL}#impersonateToken=${res.data.token}`,
+        '_blank',
+        'noopener,noreferrer'
       );
       setImpersonateTarget(null);
       showToast(`Logged into ${impersonateTarget.company_name || impersonateTarget.name}`, 'success');
@@ -333,7 +403,7 @@ export default function RegisteredAgenciesTab({ onAgencyUpdated }) {
     const msg = encodeURIComponent(
       `Hello ${creds.name || 'Travel Partner'}! 👋\n\n` +
       `Here are your updated login credentials for *${creds.companyName}* on EzzySync Travel CRM:\n\n` +
-      `🔗 *Login Portal:* ${creds.loginUrl || 'http://localhost:5173/login'}\n` +
+      `🔗 *Login Portal:* ${creds.loginUrl || CRM_LOGIN_URL}\n` +
       `👤 *Email:* ${creds.email}\n` +
       `🔑 *New Password:* ${creds.temporaryPassword}\n\n` +
       `You can log in now and manage leads, client itineraries, and quotations. Let us know if you need any assistance!`
@@ -351,7 +421,7 @@ export default function RegisteredAgenciesTab({ onAgencyUpdated }) {
     const body = encodeURIComponent(
       `Hello ${creds.name},\n\n` +
       `Here are your updated login credentials for EzzySync Travel CRM:\n\n` +
-      `Login Portal: ${creds.loginUrl || 'http://localhost:5173/login'}\n` +
+      `Login Portal: ${creds.loginUrl || CRM_LOGIN_URL}\n` +
       `Email: ${creds.email}\n` +
       `New Password: ${creds.temporaryPassword}\n\n` +
       `You can log in now to access your workspace.\n\n` +
@@ -362,7 +432,7 @@ export default function RegisteredAgenciesTab({ onAgencyUpdated }) {
   };
 
   const handleCopyCredentials = (creds) => {
-    const text = `EzzySync Travel CRM Credentials:\nAgency: ${creds.companyName}\nLogin Portal: ${creds.loginUrl || 'http://localhost:5173/login'}\nEmail: ${creds.email}\nPassword: ${creds.temporaryPassword}`;
+    const text = `EzzySync Travel CRM Credentials:\nAgency: ${creds.companyName}\nLogin Portal: ${creds.loginUrl || CRM_LOGIN_URL}\nEmail: ${creds.email}\nPassword: ${creds.temporaryPassword}`;
     navigator.clipboard.writeText(text);
     setCopiedPassword(true);
     showToast('Credentials copied to clipboard!');
@@ -395,6 +465,17 @@ export default function RegisteredAgenciesTab({ onAgencyUpdated }) {
           </div>
 
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setCreatedResult(null);
+                setCreateModalOpen(true);
+              }}
+              className="flex items-center gap-1.5 px-3.5 py-1.5 bg-amber-600 hover:bg-amber-500 text-white rounded-xl text-xs font-bold transition shadow-xs cursor-pointer"
+            >
+              <PlusCircle size={14} />
+              <span>Add Agency</span>
+            </button>
             <button
               type="button"
               onClick={fetchTenants}
@@ -1276,6 +1357,18 @@ export default function RegisteredAgenciesTab({ onAgencyUpdated }) {
                     <div className="flex flex-wrap items-center gap-2 pt-1">
                       <button
                         type="button"
+                        onClick={() => {
+                          const text = `EzzySync Travel CRM Details:\nAgency: ${selectedTenant.company_name || selectedTenant.name}\nOwner Name: ${selectedTenant.name}\nLogin Email: ${selectedTenant.email}\nPhone: ${selectedTenant.phone || 'N/A'}\nLogin Portal: ${CRM_LOGIN_URL}`;
+                          navigator.clipboard.writeText(text);
+                          showToast('Agency details copied to clipboard!');
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-slate-200 dark:bg-zinc-800 hover:bg-slate-300 dark:hover:bg-zinc-700 text-slate-700 dark:text-zinc-200 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
+                      >
+                        <Copy size={12} />
+                        <span>Copy Agency Info</span>
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => openResetPasswordModal(selectedTenant)}
                         className="px-3 py-1.5 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-400 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
                       >
@@ -1288,7 +1381,7 @@ export default function RegisteredAgenciesTab({ onAgencyUpdated }) {
                           const cleanPhone = (selectedTenant.phone || '').replace(/[^0-9]/g, '');
                           const phoneWithCode = cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone;
                           const msg = encodeURIComponent(
-                            `Hi ${selectedTenant.name}! 👋 Here is your EzzySync Travel CRM login portal: http://localhost:5173/login\nRegistered Email: ${selectedTenant.email}\n\nLet us know if you need assistance logging in!`
+                            `Hi ${selectedTenant.name}! 👋 Here is your EzzySync Travel CRM login portal: ${CRM_LOGIN_URL}\nRegistered Email: ${selectedTenant.email}\n\nLet us know if you need assistance logging in!`
                           );
                           window.open(`https://wa.me/${phoneWithCode}?text=${msg}`, '_blank');
                         }}
@@ -1302,7 +1395,7 @@ export default function RegisteredAgenciesTab({ onAgencyUpdated }) {
                         onClick={() => {
                           const subject = encodeURIComponent(`EzzySync Travel CRM Login Details`);
                           const body = encodeURIComponent(
-                            `Hi ${selectedTenant.name},\n\nHere is your EzzySync Travel CRM login portal:\nURL: http://localhost:5173/login\nEmail: ${selectedTenant.email}\n\nBest regards,\nTeam EzzySync`
+                            `Hi ${selectedTenant.name},\n\nHere is your EzzySync Travel CRM login portal:\nURL: ${CRM_LOGIN_URL}\nEmail: ${selectedTenant.email}\n\nBest regards,\nTeam EzzySync`
                           );
                           window.open(`mailto:${selectedTenant.email}?subject=${subject}&body=${body}`, '_blank');
                         }}
@@ -1371,6 +1464,444 @@ export default function RegisteredAgenciesTab({ onAgencyUpdated }) {
           >
             <X size={13} />
           </button>
+        </div>
+      )}
+
+      {/* ADD AGENCY MODAL */}
+      {createModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
+          <div className="bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-slate-100 dark:border-zinc-800 pb-3">
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-zinc-100 flex items-center gap-2">
+                  <PlusCircle size={18} className="text-amber-600" />
+                  Add New Travel Agency
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-zinc-400">
+                  Directly provision an agency tenant and owner credentials
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCreateModalOpen(false)}
+                className="text-slate-400 hover:text-slate-600 p-1 cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {createdResult ? (
+              <div className="space-y-4">
+                <div className="p-4 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-xl space-y-2">
+                  <div className="flex items-center gap-2 text-emerald-800 dark:text-emerald-300 font-bold text-sm">
+                    <CheckCircle2 size={18} />
+                    <span>Agency Account Created!</span>
+                  </div>
+                  <p className="text-xs text-emerald-700 dark:text-emerald-400">
+                    The agency has been successfully provisioned. Share these login credentials with the owner:
+                  </p>
+                </div>
+
+                <div className="p-4 bg-slate-50 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 rounded-xl space-y-2 text-xs">
+                  <div className="flex justify-between items-center py-1 border-b border-slate-200 dark:border-zinc-800">
+                    <span className="text-slate-500 dark:text-zinc-400 font-medium">Agency Name:</span>
+                    <span className="font-bold text-slate-900 dark:text-zinc-100">{createdResult.companyName}</span>
+                  </div>
+                  <div className="flex justify-between items-center py-1 border-b border-slate-200 dark:border-zinc-800">
+                    <span className="text-slate-500 dark:text-zinc-400 font-medium">Owner Name:</span>
+                    <span className="font-semibold text-slate-800 dark:text-zinc-200">{createdResult.name}</span>
+                  </div>
+                  <div className="flex justify-between items-center py-1 border-b border-slate-200 dark:border-zinc-800">
+                    <span className="text-slate-500 dark:text-zinc-400 font-medium">Login Email:</span>
+                    <span className="font-mono font-bold text-slate-900 dark:text-zinc-100">{createdResult.email}</span>
+                  </div>
+                  <div className="flex justify-between items-center py-1 border-b border-slate-200 dark:border-zinc-800">
+                    <span className="text-slate-500 dark:text-zinc-400 font-medium">Password:</span>
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono font-bold text-amber-600 bg-amber-50 dark:bg-amber-950/30 px-2 py-0.5 rounded">
+                        {createdResult.temporaryPassword}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard.writeText(createdResult.temporaryPassword);
+                          setCopiedCreatedPassword(true);
+                          setTimeout(() => setCopiedCreatedPassword(false), 2000);
+                        }}
+                        className="text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200 p-1"
+                        title="Copy password"
+                      >
+                        {copiedCreatedPassword ? <Check size={14} className="text-emerald-500" /> : <Copy size={14} />}
+                      </button>
+                    </div>
+                  </div>
+                  <div className="flex justify-between items-center py-1">
+                    <span className="text-slate-500 dark:text-zinc-400 font-medium">Login URL:</span>
+                    <a
+                      href={createdResult.loginUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-blue-600 hover:underline flex items-center gap-1 font-mono"
+                    >
+                      {createdResult.loginUrl} <ExternalLink size={12} />
+                    </a>
+                  </div>
+                </div>
+
+                {/* 1-Click Copy All Details & Sharing Options */}
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const text = `🎉 Welcome to EzzySync Travel CRM!\n\nAgency: ${createdResult.companyName}\nOwner Name: ${createdResult.name}\nLogin Email: ${createdResult.email}\nTemporary Password: ${createdResult.temporaryPassword}\nLogin Portal: ${createdResult.loginUrl || CRM_LOGIN_URL}\n\nPlease change your password after your first login.`;
+                      navigator.clipboard.writeText(text);
+                      setCopiedCreatedPassword(true);
+                      showToast('Full agency credentials copied to clipboard!');
+                      setTimeout(() => setCopiedCreatedPassword(false), 2500);
+                    }}
+                    className="flex-1 py-2 px-3 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition shadow-xs cursor-pointer"
+                  >
+                    {copiedCreatedPassword ? <Check size={14} className="text-white" /> : <Copy size={14} />}
+                    <span>{copiedCreatedPassword ? 'Copied Details!' : 'Copy Full Details'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const cleanPhone = (createdResult.phone || '').replace(/[^0-9]/g, '');
+                      const phoneWithCode = cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone;
+                      const msg = encodeURIComponent(
+                        `Hi ${createdResult.name}! 👋 Welcome to EzzySync Travel CRM.\n\nHere are your login credentials:\n🏢 Agency: ${createdResult.companyName}\n📧 Email: ${createdResult.email}\n🔑 Password: ${createdResult.temporaryPassword}\n🌐 Login Portal: ${createdResult.loginUrl || CRM_LOGIN_URL}\n\nPlease change your password after logging in!`
+                      );
+                      window.open(`https://wa.me/${phoneWithCode}?text=${msg}`, '_blank');
+                    }}
+                    className="py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition shadow-xs cursor-pointer"
+                  >
+                    <MessageSquare size={13} />
+                    <span>WhatsApp</span>
+                  </button>
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-zinc-800">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCreatedResult(null);
+                      setCreateForm({
+                        companyName: '',
+                        name: '',
+                        email: '',
+                        phone: '',
+                        password: '',
+                        planId: 'FREE',
+                        trialDays: 30,
+                        sendEmail: true,
+                        instagramLink: '',
+                        websiteLink: '',
+                        gstNumber: '',
+                        visitingCardUrl: '',
+                        city: '',
+                        state: '',
+                        address: '',
+                        travelSpeciality: '',
+                      });
+                      setCreateModalOpen(false);
+                    }}
+                    className="px-5 py-2 rounded-xl bg-slate-900 dark:bg-zinc-100 text-white dark:text-zinc-900 font-bold text-xs cursor-pointer"
+                  >
+                    Done
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <form onSubmit={handleCreateAgency} className="space-y-3.5 text-xs">
+                <div>
+                  <label className="block font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                    Agency / Company Name <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Skyline Holidays"
+                    value={createForm.companyName}
+                    onChange={(e) => setCreateForm({ ...createForm, companyName: e.target.value })}
+                    className="w-full px-3 py-2 bg-slate-50 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 rounded-xl text-xs text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-amber-500"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                      Owner / Admin Name <span className="text-rose-500">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="e.g. Rajesh Kumar"
+                      value={createForm.name}
+                      onChange={(e) => setCreateForm({ ...createForm, name: e.target.value })}
+                      className="w-full px-3 py-2 bg-slate-50 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 rounded-xl text-xs text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-amber-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                      Contact Phone
+                    </label>
+                    <input
+                      type="tel"
+                      placeholder="e.g. +91 9876543210"
+                      value={createForm.phone}
+                      onChange={(e) => setCreateForm({ ...createForm, phone: e.target.value })}
+                      className="w-full px-3 py-2 bg-slate-50 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 rounded-xl text-xs text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-amber-500"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                    Login Email <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    placeholder="owner@agency.com"
+                    value={createForm.email}
+                    onChange={(e) => setCreateForm({ ...createForm, email: e.target.value })}
+                    className="w-full px-3 py-2 bg-slate-50 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 rounded-xl text-xs text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-amber-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                    Password <span className="text-slate-400 font-normal">(Leave blank to auto-generate)</span>
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Leave blank or enter custom password (min 8 chars)"
+                    value={createForm.password}
+                    onChange={(e) => setCreateForm({ ...createForm, password: e.target.value })}
+                    className="w-full px-3 py-2 bg-slate-50 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 rounded-xl text-xs text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-amber-500 font-mono"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                  <div>
+                    <label className="block font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                      Initial Plan
+                    </label>
+                    <select
+                      value={createForm.planId}
+                      onChange={(e) => setCreateForm({ ...createForm, planId: e.target.value })}
+                      className="w-full px-3 py-2 bg-slate-50 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 rounded-xl text-xs text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-amber-500"
+                    >
+                      <option value="FREE">Free Trial (Default)</option>
+                      <option value="SOLO">Solo Plan</option>
+                      <option value="PRO">Pro Plan</option>
+                      <option value="PRO_ACTIVE">Pro Active (Full Suite)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                      Trial Duration (Days)
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      max="365"
+                      value={createForm.trialDays}
+                      onChange={(e) => setCreateForm({ ...createForm, trialDays: e.target.value })}
+                      className="w-full px-3 py-2 bg-slate-50 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 rounded-xl text-xs text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-amber-500"
+                    />
+                  </div>
+                </div>
+
+                {/* Additional Business Proof & Footprint Fields */}
+                <div className="pt-2 border-t border-slate-100 dark:border-zinc-800 space-y-3">
+                  <span className="text-[11px] font-black uppercase tracking-wider text-slate-400 block">
+                    Business Proof & Location (Optional)
+                  </span>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block font-semibold text-slate-700 dark:text-zinc-300 mb-1 flex items-center gap-1">
+                        <Instagram size={12} className="text-purple-500" />
+                        Instagram Link
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="e.g. instagram.com/agency"
+                        value={createForm.instagramLink}
+                        onChange={(e) => setCreateForm({ ...createForm, instagramLink: e.target.value })}
+                        className="w-full px-3 py-2 bg-slate-50 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 rounded-xl text-xs text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-amber-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-700 dark:text-zinc-300 mb-1 flex items-center gap-1">
+                        <Globe size={12} className="text-blue-500" />
+                        Website Link
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="e.g. https://agency.com"
+                        value={createForm.websiteLink}
+                        onChange={(e) => setCreateForm({ ...createForm, websiteLink: e.target.value })}
+                        className="w-full px-3 py-2 bg-slate-50 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 rounded-xl text-xs text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-amber-500"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                        GST Number
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="e.g. 08AABCS1429B1Z8"
+                        value={createForm.gstNumber}
+                        onChange={(e) => setCreateForm({ ...createForm, gstNumber: e.target.value.toUpperCase() })}
+                        className="w-full px-3 py-2 bg-slate-50 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 rounded-xl text-xs text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-amber-500 font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                        Travel Speciality
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Honeymoon, Domestic Tours"
+                        value={createForm.travelSpeciality}
+                        onChange={(e) => setCreateForm({ ...createForm, travelSpeciality: e.target.value })}
+                        className="w-full px-3 py-2 bg-slate-50 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 rounded-xl text-xs text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-amber-500"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                        City
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Mumbai"
+                        value={createForm.city}
+                        onChange={(e) => setCreateForm({ ...createForm, city: e.target.value })}
+                        className="w-full px-3 py-2 bg-slate-50 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 rounded-xl text-xs text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-amber-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                        State
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Maharashtra"
+                        value={createForm.state}
+                        onChange={(e) => setCreateForm({ ...createForm, state: e.target.value })}
+                        className="w-full px-3 py-2 bg-slate-50 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 rounded-xl text-xs text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-amber-500"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block font-semibold text-slate-700 dark:text-zinc-300 mb-1 flex items-center gap-1">
+                      <MapPin size={12} className="text-rose-500" />
+                      Office Address
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Shop 4, Galleria Mall, MG Road"
+                      value={createForm.address}
+                      onChange={(e) => setCreateForm({ ...createForm, address: e.target.value })}
+                      className="w-full px-3 py-2 bg-slate-50 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 rounded-xl text-xs text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-amber-500"
+                    />
+                  </div>
+
+                  {/* Visiting Card Upload */}
+                  <div>
+                    <label className="block font-semibold text-slate-700 dark:text-zinc-300 mb-1 flex items-center gap-1">
+                      <FileText size={12} className="text-amber-500" />
+                      Visiting Card / Business Proof
+                    </label>
+                    {createForm.visitingCardUrl ? (
+                      <div className="flex items-center gap-3 p-2 bg-slate-50 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 rounded-xl">
+                        <img
+                          src={createForm.visitingCardUrl}
+                          alt="Card preview"
+                          className="w-12 h-10 object-cover rounded-lg border border-slate-200 dark:border-zinc-800"
+                        />
+                        <span className="text-[11px] text-emerald-600 font-semibold flex-1">
+                          Card attached ✓
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setCreateForm({ ...createForm, visitingCardUrl: '' })}
+                          className="text-xs text-rose-500 hover:underline cursor-pointer"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    ) : (
+                      <label className="flex items-center justify-center gap-2 p-3 border-2 border-dashed border-slate-200 dark:border-zinc-800 rounded-xl cursor-pointer hover:bg-slate-50 dark:hover:bg-zinc-950 transition">
+                        <Upload size={14} className="text-slate-400" />
+                        <span className="text-xs text-slate-500 dark:text-zinc-400 font-semibold">
+                          Upload Visiting Card (PNG, JPG, PDF)
+                        </span>
+                        <input
+                          type="file"
+                          accept="image/*,.pdf"
+                          onChange={(e) => {
+                            const file = e.target.files[0];
+                            if (!file) return;
+                            if (file.size > 5 * 1024 * 1024) {
+                              showToast('Card file size must be under 5MB', 'error');
+                              return;
+                            }
+                            const reader = new FileReader();
+                            reader.onloadend = () => {
+                              setCreateForm({ ...createForm, visitingCardUrl: reader.result });
+                            };
+                            reader.readAsDataURL(file);
+                          }}
+                          className="hidden"
+                        />
+                      </label>
+                    )}
+                  </div>
+                </div>
+
+                <div className="pt-2">
+                  <label className="flex items-center gap-2 cursor-pointer text-slate-700 dark:text-zinc-300">
+                    <input
+                      type="checkbox"
+                      checked={createForm.sendEmail}
+                      onChange={(e) => setCreateForm({ ...createForm, sendEmail: e.target.checked })}
+                      className="rounded border-slate-300 text-amber-600 focus:ring-amber-500"
+                    />
+                    <span>Send welcome email with login credentials</span>
+                  </label>
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100 dark:border-zinc-800">
+                  <button
+                    type="button"
+                    onClick={() => setCreateModalOpen(false)}
+                    className="px-4 py-2 rounded-xl border border-slate-200 dark:border-zinc-800 text-slate-600 dark:text-zinc-300 font-semibold cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={creatingAgency}
+                    className="px-5 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                  >
+                    {creatingAgency ? 'Creating Agency...' : 'Create Agency'}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
         </div>
       )}
     </div>

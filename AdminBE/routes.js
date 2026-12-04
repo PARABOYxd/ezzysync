@@ -523,6 +523,192 @@ router.delete('/requests/:id', requireSuperAdmin, async (req, res) => {
 // 3. REGISTERED AGENCIES MANAGEMENT
 // -------------------------------------------------------------
 
+// Manually Provision / Create New Agency Account
+router.post('/tenants', requireSuperAdmin, async (req, res) => {
+  try {
+    const {
+      companyName,
+      name,
+      email,
+      phone = '',
+      password,
+      planId = 'FREE',
+      trialDays = 30,
+      adminNotes = 'Created manually by Master Admin',
+      sendEmail = false,
+      instagramLink = '',
+      websiteLink = '',
+      gstNumber = '',
+      visitingCardUrl = '',
+      city = '',
+      state = '',
+      address = '',
+      travelSpeciality = '',
+    } = req.body;
+
+    if (!companyName || !companyName.trim()) {
+      return res.status(400).json({ error: 'Agency / Company name is required' });
+    }
+    if (!name || !name.trim()) {
+      return res.status(400).json({ error: 'Owner / Admin name is required' });
+    }
+    if (!email || !email.trim()) {
+      return res.status(400).json({ error: 'Owner email is required' });
+    }
+
+    const cleanEmail = email.toLowerCase().trim();
+    const cleanCompany = companyName.trim();
+    const cleanName = name.trim();
+    const cleanPhone = (phone || '').trim();
+    const cleanInstagram = (instagramLink || '').trim();
+    const cleanWebsite = (websiteLink || '').trim();
+    const cleanGst = (gstNumber || '').trim().toUpperCase();
+    const cleanCardUrl = (visitingCardUrl || '').trim();
+    const cleanCity = (city || '').trim();
+    const cleanState = (state || '').trim();
+    const cleanAddress = (address || '').trim() || [cleanCity, cleanState].filter(Boolean).join(', ');
+    const cleanSpeciality = (travelSpeciality || '').trim();
+
+    // Check if agency or user already exists with this email
+    const existingTenant = await query('SELECT id FROM tenants WHERE LOWER(email) = LOWER($1)', [cleanEmail]);
+    if (existingTenant.rows.length > 0) {
+      return res.status(400).json({ error: 'An agency with this email is already registered' });
+    }
+
+    const existingUser = await query('SELECT id FROM users WHERE LOWER(email) = LOWER($1)', [cleanEmail]);
+    if (existingUser.rows.length > 0) {
+      return res.status(400).json({ error: 'A user account with this email already exists' });
+    }
+
+    // Temporary password (custom or generated)
+    const rawPassword = password && password.trim() ? password.trim() : `Ezzy@${Math.floor(1000 + Math.random() * 9000)}`;
+    if (rawPassword.length < 8) {
+      return res.status(400).json({ error: 'Password must be at least 8 characters long' });
+    }
+    const passwordHash = await bcrypt.hash(rawPassword, 10);
+
+    const bonusTrialDays = Number(trialDays) > 30 ? Number(trialDays) - 30 : 0;
+    const finalPlanId = planId === 'TRIAL' ? 'FREE' : planId;
+
+    // 1. Insert Tenant
+    const tenantRes = await query(`
+      INSERT INTO tenants (
+        name, email, password_hash, company_name, phone, plan_id,
+        is_suspended, is_paused, trial_extended_days, admin_notes
+      )
+      VALUES ($1, $2, $3, $4, $5, $6, FALSE, FALSE, $7, $8)
+      RETURNING *
+    `, [
+      cleanName,
+      cleanEmail,
+      passwordHash,
+      cleanCompany,
+      cleanPhone,
+      finalPlanId,
+      bonusTrialDays,
+      adminNotes,
+    ]);
+    const tenant = tenantRes.rows[0];
+
+    // 2. Ensure settings row with business details (GST, address, WhatsApp)
+    await query(`
+      INSERT INTO settings (tenant_id, company_name, whatsapp_number, gst_number, address)
+      VALUES ($1, $2, $3, $4, $5)
+      ON CONFLICT (tenant_id) DO UPDATE SET
+        company_name = EXCLUDED.company_name,
+        whatsapp_number = COALESCE(NULLIF(EXCLUDED.whatsapp_number, ''), settings.whatsapp_number),
+        gst_number = COALESCE(NULLIF(EXCLUDED.gst_number, ''), settings.gst_number),
+        address = COALESCE(NULLIF(EXCLUDED.address, ''), settings.address)
+    `, [tenant.id, cleanCompany, cleanPhone, cleanGst, cleanAddress]);
+
+    // 3. Create primary ADMIN User
+    await query(`
+      INSERT INTO users (tenant_id, email, password_hash, name, role, is_super_admin)
+      VALUES ($1, $2, $3, $4, 'ADMIN', FALSE)
+      ON CONFLICT (email) DO UPDATE SET tenant_id = EXCLUDED.tenant_id, password_hash = EXCLUDED.password_hash
+    `, [
+      tenant.id,
+      cleanEmail,
+      passwordHash,
+      cleanName,
+    ]);
+
+    // 4. Also create a verified record in walkthrough_requests for audit & footprint tracking
+    try {
+      const socialLink = cleanInstagram || cleanWebsite || '';
+      await query(`
+        INSERT INTO walkthrough_requests (
+          name, agency_name, email, phone, city, state, travel_speciality,
+          website_or_instagram, instagram_link, website_link, gst_number,
+          visiting_card_url, visiting_card_verified, email_verified,
+          whatsapp_verified, social_verified, status, approved_at,
+          created_tenant_id, admin_notes
+        )
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, TRUE, $14, $15, 'approved', NOW(), $16, $17)
+      `, [
+        cleanName,
+        cleanCompany,
+        cleanEmail,
+        cleanPhone,
+        cleanCity,
+        cleanState,
+        cleanSpeciality,
+        socialLink,
+        cleanInstagram,
+        cleanWebsite,
+        cleanGst,
+        cleanCardUrl,
+        Boolean(cleanCardUrl),
+        Boolean(cleanPhone),
+        Boolean(socialLink),
+        tenant.id,
+        adminNotes,
+      ]);
+    } catch (auditErr) {
+      console.warn('Could not insert audit walkthrough_requests entry:', auditErr.message);
+    }
+
+    const loginUrl = `${process.env.MAIN_CRM_URL || 'http://localhost:5173'}/login`;
+    let emailSent = false;
+    let emailError = null;
+
+    if (sendEmail) {
+      try {
+        await sendCredentialsEmail({
+          to: cleanEmail,
+          name: cleanName,
+          agencyName: cleanCompany,
+          password: rawPassword,
+          loginUrl,
+          isReset: false,
+        });
+        emailSent = true;
+      } catch (mErr) {
+        console.error('Failed to send welcome email for new agency:', mErr);
+        emailError = mErr.message;
+      }
+    }
+
+    return res.status(201).json({
+      message: `Agency "${cleanCompany}" created successfully!`,
+      credentials: {
+        email: cleanEmail,
+        temporaryPassword: rawPassword,
+        companyName: cleanCompany,
+        name: cleanName,
+        phone: cleanPhone,
+        loginUrl,
+      },
+      tenant,
+      emailSent,
+      emailError,
+    });
+  } catch (err) {
+    console.error('Error creating agency manually:', err);
+    return res.status(500).json({ error: err.message || 'Failed to create agency account' });
+  }
+});
+
 // List registered agencies with filters
 router.get('/tenants', requireSuperAdmin, async (req, res) => {
   try {
@@ -834,18 +1020,10 @@ router.post('/tenants/:id/impersonate', requireSuperAdmin, async (req, res) => {
       { expiresIn: '2h' }
     );
 
-    const refreshToken = jwt.sign(
-      {
-        userId: targetUser.id,
-        tenantId: targetUser.tenant_id,
-      },
-      MAIN_CRM_JWT_SECRET,
-      { expiresIn: '1d' }
-    );
-
+    // No refresh token: anything signed with this secret is a valid CRM access
+    // token, so a "refresh" JWT would be 24h of access without impersonatedBy.
     return res.json({
       token,
-      refreshToken,
       user: {
         userId: targetUser.id,
         tenantId: targetUser.tenant_id,
