@@ -110,6 +110,6 @@ export function toQuoteShape(row) {
 }
 
 export const inputCls =
-  'w-full px-2.5 py-1.5 text-base sm:text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500';
+  'w-full min-w-0 px-2.5 py-1.5 text-[13px] sm:text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500';
 
 export const sectionTitleCls = 'text-[11px] font-bold text-slate-500 uppercase tracking-wider';
