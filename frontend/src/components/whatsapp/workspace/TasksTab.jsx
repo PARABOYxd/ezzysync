@@ -159,32 +159,32 @@ export default function TasksTab({ chat, onChanged }) {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4 sm:space-y-5">
       {/* Add */}
       {mode === null ? (
         <div className="grid grid-cols-2 gap-2">
-          <button type="button" onClick={() => startAdd('task')} className="flex items-center justify-center gap-1 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer transition">
+          <button type="button" onClick={() => startAdd('task')} className="flex items-center justify-center gap-1 py-2.5 sm:py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer transition">
             <CalendarClock className="w-3.5 h-3.5" /> Follow-up
           </button>
-          <button type="button" onClick={() => startAdd('note')} className="flex items-center justify-center gap-1 py-2 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold hover:bg-slate-50 dark:hover:bg-slate-750 cursor-pointer transition">
+          <button type="button" onClick={() => startAdd('note')} className="flex items-center justify-center gap-1 py-2.5 sm:py-2 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold hover:bg-slate-50 dark:hover:bg-slate-750 cursor-pointer transition">
             <StickyNote className="w-3.5 h-3.5" /> Internal note
           </button>
         </div>
       ) : (
-        <form onSubmit={submit} noValidate className="p-3.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/40 dark:bg-emerald-950/20 space-y-3">
-          <div className="flex items-center justify-between">
-            <p className="text-[11px] font-bold text-emerald-800 dark:text-emerald-300">
+        <form onSubmit={submit} noValidate className="p-3 sm:p-3.5 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/40 dark:bg-emerald-950/20 space-y-2.5 sm:space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs sm:text-[11px] font-bold text-emerald-800 dark:text-emerald-300">
               {mode === 'note' ? 'Internal note · only your team sees this' : 'Schedule a follow-up'}
             </p>
-            <span className="text-[10px] text-slate-400 font-medium">* Required</span>
+            <span className="text-[11px] sm:text-[10px] text-slate-400 font-medium shrink-0">* Required</span>
           </div>
 
           {mode === 'task' && (
             <div className="space-y-2.5">
               {/* Type and Time */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div className="grid grid-cols-2 gap-2">
                 <div className="min-w-0">
-                  <label htmlFor="taskActivityType" className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                  <label htmlFor="taskActivityType" className="block text-xs sm:text-[11px] font-semibold text-slate-600 dark:text-slate-300">
                     Type
                   </label>
                   <select
@@ -197,7 +197,7 @@ export default function TasksTab({ chat, onChanged }) {
                   </select>
                 </div>
                 <div className="min-w-0">
-                  <label htmlFor="taskDueTime" className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                  <label htmlFor="taskDueTime" className="block text-xs sm:text-[11px] font-semibold text-slate-600 dark:text-slate-300">
                     Time <span className="text-rose-500">*</span>
                   </label>
                   <input
@@ -211,7 +211,7 @@ export default function TasksTab({ chat, onChanged }) {
                     }}
                   />
                   {errors.dueTime && (
-                    <p className="text-[10px] font-medium text-rose-500 mt-1 flex items-center gap-1">
+                    <p className="text-[11px] sm:text-[10px] font-medium text-rose-500 mt-1 flex items-center gap-1">
                       <AlertCircle className="w-3 h-3 shrink-0" /> {errors.dueTime}
                     </p>
                   )}
@@ -221,7 +221,7 @@ export default function TasksTab({ chat, onChanged }) {
               {/* Date Field & Presets */}
               <div className="min-w-0 space-y-1.5">
                 <div className="flex items-center justify-between">
-                  <label htmlFor="taskDueDate" className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                  <label htmlFor="taskDueDate" className="block text-xs sm:text-[11px] font-semibold text-slate-600 dark:text-slate-300">
                     Follow-up Date <span className="text-rose-500">*</span>
                   </label>
                 </div>
@@ -244,7 +244,7 @@ export default function TasksTab({ chat, onChanged }) {
                           setForm((f) => ({ ...f, dueDate: pDate }));
                           if (errors.dueDate) setErrors((err) => ({ ...err, dueDate: null }));
                         }}
-                        className={`px-2 py-0.5 rounded text-[10px] font-semibold transition cursor-pointer border ${
+                        className={`px-2.5 py-1 sm:px-2 sm:py-0.5 rounded-md sm:rounded text-[11px] sm:text-[10px] font-semibold whitespace-nowrap shrink-0 transition cursor-pointer border ${
                           isSelected
                             ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
                             : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
@@ -282,7 +282,7 @@ export default function TasksTab({ chat, onChanged }) {
                   }}
                 />
                 {errors.dueDate && (
-                  <p className="text-[10px] font-medium text-rose-500 mt-1 flex items-center gap-1">
+                  <p className="text-[11px] sm:text-[10px] font-medium text-rose-500 mt-1 flex items-center gap-1">
                     <AlertCircle className="w-3 h-3 shrink-0" /> {errors.dueDate}
                   </p>
                 )}
@@ -292,13 +292,13 @@ export default function TasksTab({ chat, onChanged }) {
 
           {/* Notes */}
           <div className="space-y-1">
-            <label htmlFor="taskNote" className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+            <label htmlFor="taskNote" className="block text-xs sm:text-[11px] font-semibold text-slate-600 dark:text-slate-300">
               {mode === 'note' ? 'Internal Note' : 'Follow-up Details'} <span className="text-rose-500">*</span>
             </label>
             <textarea
               id="taskNote"
               className={`${inputCls} resize-none ${errors.note ? 'border-rose-400 ring-1 ring-rose-400 bg-rose-50/20' : ''}`}
-              rows={3}
+              rows={2}
               autoFocus
               value={form.note}
               onChange={(e) => {
@@ -308,28 +308,28 @@ export default function TasksTab({ chat, onChanged }) {
               placeholder={mode === 'note' ? 'e.g. Prefers calls after 6 PM, price-sensitive' : 'e.g. Call to confirm hotel category & departure dates'}
             />
             {errors.note && (
-              <p className="text-[10px] font-medium text-rose-500 mt-1 flex items-center gap-1">
+              <p className="text-[11px] sm:text-[10px] font-medium text-rose-500 mt-1 flex items-center gap-1">
                 <AlertCircle className="w-3 h-3 shrink-0" /> {errors.note}
               </p>
             )}
           </div>
 
           {/* Actions */}
-          <div className="flex gap-2 pt-1">
+          <div className="flex gap-2 pt-0.5 sm:pt-1">
             <button
               type="button"
               onClick={() => {
                 setMode(null);
                 setErrors({});
               }}
-              className="flex-1 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer transition"
+              className="flex-1 py-2 sm:py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer transition"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="flex-1 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold disabled:opacity-50 cursor-pointer flex items-center justify-center gap-1 shadow-xs transition"
+              className="flex-1 py-2 sm:py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold disabled:opacity-50 cursor-pointer flex items-center justify-center gap-1 shadow-xs transition"
             >
               {saving ? (
                 <>
@@ -349,7 +349,7 @@ export default function TasksTab({ chat, onChanged }) {
         {loading && !items.length ? (
           <div className="space-y-2 animate-pulse">{[0, 1].map((i) => <div key={i} className="h-12 rounded-lg bg-slate-100 dark:bg-slate-800" />)}</div>
         ) : open.length === 0 ? (
-          <p className="text-[11px] text-slate-400">Nothing scheduled. Add a follow-up so this lead does not go cold.</p>
+          <p className="text-xs sm:text-[11px] text-slate-400">Nothing scheduled. Add a follow-up so this lead does not go cold.</p>
         ) : (
           <ul className="space-y-1.5">
             {open.map((f) => {
@@ -360,13 +360,13 @@ export default function TasksTab({ chat, onChanged }) {
                     <span className="text-sm leading-none mt-0.5" aria-hidden="true">{ACTIVITY_ICON[f.activity_type] || '📌'}</span>
                     <div className="min-w-0 flex-1">
                       <p className="text-xs text-slate-800 dark:text-slate-100 whitespace-pre-wrap break-words">{f.note}</p>
-                      <p className={`text-[10px] font-semibold mt-1 ${DUE_STYLES[state] || ''}`}>{dueLabel(f.next_follow_up_date)}</p>
+                      <p className={`text-[11px] sm:text-[10px] font-semibold mt-1 ${DUE_STYLES[state] || ''}`}>{dueLabel(f.next_follow_up_date)}</p>
                     </div>
                     <button
                       type="button"
                       disabled={completingId !== null}
                       onClick={() => complete(f)}
-                      className="shrink-0 flex items-center gap-1 px-2 py-1 rounded-md bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold hover:bg-emerald-100 disabled:opacity-50 cursor-pointer"
+                      className="shrink-0 flex items-center gap-1 px-2.5 py-1 sm:px-2 rounded-md bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 text-[11px] sm:text-[10px] font-bold hover:bg-emerald-100 disabled:opacity-50 cursor-pointer"
                       title="Mark as done"
                     >
                       {completingId === f.id ? <Loader2 className="w-3 h-3 animate-spin" /> : <Check className="w-3 h-3" />} Done
@@ -387,11 +387,11 @@ export default function TasksTab({ chat, onChanged }) {
             {history.slice(0, 30).map((f) => (
               <li key={f.id} className="ml-3.5">
                 <span className="absolute -left-[5px] mt-1.5 w-2.5 h-2.5 rounded-full bg-slate-300 dark:bg-slate-600 border-2 border-white dark:border-slate-900" />
-                <p className="text-[11px] text-slate-700 dark:text-slate-200 whitespace-pre-wrap break-words">
+                <p className="text-xs sm:text-[11px] text-slate-700 dark:text-slate-200 whitespace-pre-wrap break-words">
                   <span className="mr-1" aria-hidden="true">{ACTIVITY_ICON[f.activity_type] || '•'}</span>
                   {f.note.replace(/\*/g, '')}
                 </p>
-                <p className="text-[10px] text-slate-400 mt-0.5">{relativeDay(f.created_at)}{f.created_by ? ` · ${f.created_by}` : ''}</p>
+                <p className="text-[11px] sm:text-[10px] text-slate-400 mt-0.5">{relativeDay(f.created_at)}{f.created_by ? ` · ${f.created_by}` : ''}</p>
               </li>
             ))}
           </ol>

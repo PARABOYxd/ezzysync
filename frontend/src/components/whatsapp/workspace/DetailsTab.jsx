@@ -211,11 +211,11 @@ export default function DetailsTab({
   const bookingCode = chat?.formatted_booking_id || lead?.convertedBookingId || chat?.lead_converted_booking_id || '';
 
   return (
-    <form onSubmit={handleSubmit} noValidate className="space-y-3.5">
-      <div className="flex items-center justify-between">
+    <form onSubmit={handleSubmit} noValidate className="space-y-3 pb-2">
+      <div className="flex items-center justify-between gap-2">
         <h4 className={sectionTitleCls}>Quick Lead Details</h4>
         {leadId ? (
-          <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded-full border border-emerald-200 dark:border-emerald-800">
+          <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded-full border border-emerald-200 dark:border-emerald-800 truncate max-w-[170px]">
             {leadId}
           </span>
         ) : (
@@ -226,34 +226,36 @@ export default function DetailsTab({
       </div>
 
       {loadingLead && !lead ? (
-        <div className="space-y-2.5 animate-pulse p-3 rounded-xl border border-slate-200 dark:border-slate-700">
+        <div className="space-y-2 animate-pulse p-3 rounded-xl border border-slate-200 dark:border-slate-700">
           {[0, 1, 2, 3].map((i) => <div key={i} className="h-8 rounded-lg bg-slate-100 dark:bg-slate-800" />)}
         </div>
       ) : (
-        <div className="space-y-2.5 p-3 rounded-xl bg-slate-50/80 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700">
-          <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-            <span className="inline-flex items-center gap-1"><User className="w-3 h-3 text-slate-400" /> Customer Name</span>
-            <input
-              className={`${inputCls} mt-1`}
-              value={form.customerName}
-              onChange={setField('customerName')}
-              placeholder="e.g. Rahul Kumar"
-            />
-          </label>
+        <div className="space-y-2.5 p-2.5 sm:p-3 rounded-xl bg-slate-50/80 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700">
+          <div className="grid grid-cols-1 xs:grid-cols-2 md:grid-cols-1 gap-2">
+            <label className="block text-xs sm:text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+              <span className="inline-flex items-center gap-1"><User className="w-3 h-3 text-slate-400" /> Customer Name</span>
+              <input
+                className={`${inputCls} mt-1`}
+                value={form.customerName}
+                onChange={setField('customerName')}
+                placeholder="e.g. Rahul Kumar"
+              />
+            </label>
 
-          <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-            <span className="inline-flex items-center gap-1"><Phone className="w-3 h-3 text-slate-400" /> Contact Number *</span>
-            <input
-              className={`${inputCls} mt-1`}
-              value={form.phone}
-              onChange={setField('phone')}
-              placeholder="e.g. +919876543210"
-              required
-            />
-          </label>
+            <label className="block text-xs sm:text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+              <span className="inline-flex items-center gap-1"><Phone className="w-3 h-3 text-slate-400" /> Contact Number *</span>
+              <input
+                className={`${inputCls} mt-1`}
+                value={form.phone}
+                onChange={setField('phone')}
+                placeholder="e.g. +919876543210"
+                required
+              />
+            </label>
+          </div>
 
           <div className="space-y-1.5">
-            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+            <label className="block text-xs sm:text-[11px] font-semibold text-slate-600 dark:text-slate-300">
               <span className="inline-flex items-center gap-1"><MapPin className="w-3 h-3 text-slate-400" /> Trip Name</span>
               <select
                 className={`${inputCls} mt-1`}
@@ -279,8 +281,8 @@ export default function DetailsTab({
           </div>
 
           <div className="grid grid-cols-2 gap-2">
-            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-              <span className="inline-flex items-center gap-1"><CalendarDays className="w-3 h-3 text-slate-400" /> Departure Date</span>
+            <label className="block text-xs sm:text-[11px] font-semibold text-slate-600 dark:text-slate-300 min-w-0">
+              <span className="inline-flex items-center gap-1"><CalendarDays className="w-3 h-3 text-slate-400 shrink-0" /> <span className="truncate">Departure Date</span></span>
               <input
                 className={`${inputCls} mt-1`}
                 type="date"
@@ -296,8 +298,8 @@ export default function DetailsTab({
               />
             </label>
 
-            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-              <span className="inline-flex items-center gap-1"><Users className="w-3 h-3 text-slate-400" /> No. of Travelers</span>
+            <label className="block text-xs sm:text-[11px] font-semibold text-slate-600 dark:text-slate-300 min-w-0">
+              <span className="inline-flex items-center gap-1"><Users className="w-3 h-3 text-slate-400 shrink-0" /> <span className="truncate">No. of Travelers</span></span>
               <input
                 className={`${inputCls} mt-1`}
                 type="number"
@@ -310,11 +312,11 @@ export default function DetailsTab({
             </label>
           </div>
 
-          <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+          <label className="block text-xs sm:text-[11px] font-semibold text-slate-600 dark:text-slate-300">
             <span className="inline-flex items-center gap-1"><FileText className="w-3 h-3 text-slate-400" /> Notes &amp; Extra Details</span>
             <textarea
               className={`${inputCls} mt-1 resize-none`}
-              rows={3}
+              rows={2}
               value={form.notes}
               onChange={setField('notes')}
               placeholder="Pickup preference, budget, hotel category, special requests…"
@@ -327,7 +329,7 @@ export default function DetailsTab({
         <button
           type="submit"
           disabled={busy || loadingLead}
-          className="w-full flex items-center justify-center gap-1.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition disabled:opacity-50 cursor-pointer shadow-xs"
+          className="w-full flex items-center justify-center gap-1.5 py-2.5 sm:py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition disabled:opacity-50 cursor-pointer shadow-xs"
         >
           {saving || creatingLead ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
           {saving ? 'Saving...' : dirty ? 'Save Details' : 'Save Details'}
