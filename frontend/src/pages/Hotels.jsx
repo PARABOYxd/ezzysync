@@ -3,6 +3,7 @@ import { Plus, Search, Building2, MapPin, Phone, Trash2, Edit2, Star, StarOff, D
 import * as hotelService from '../services/hotelService';
 import { Table, Thead, Tbody, Tr, Th, Td } from '../components/common/Table.jsx';
 import { useToast } from '../hooks/useToast.jsx';
+import { useConfirm } from '../hooks/useConfirm.jsx';
 import { usePermission } from '../hooks/usePermission.js';
 import Input from '../components/ui/Input.jsx';
 import Select from '../components/ui/Select.jsx';
@@ -34,6 +35,7 @@ export default function Hotels() {
   const [contacts, setContacts] = useState([{ name: '', phone: '', email: '', role: 'Sales' }]);
   
   const toast = useToast();
+  const confirm = useConfirm();
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -111,7 +113,12 @@ export default function Hotels() {
   };
 
   const handleDelete = async (id, hotelName) => {
-    if (!window.confirm(`Are you sure you want to delete ${hotelName} from inventory?`)) return;
+    const confirmed = await confirm({
+      title: 'Delete property?',
+      message: `Are you sure you want to delete ${hotelName} from inventory?`,
+      confirmText: 'Delete',
+    });
+    if (!confirmed) return;
     try {
       await hotelService.deleteHotel(id);
       toast.success('Property deleted successfully.');

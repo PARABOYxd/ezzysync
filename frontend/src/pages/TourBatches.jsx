@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { Plus, Search, Layers, MapPin, Calendar, Users, Edit2, Trash2 } from 'lucide-react';
 import * as batchService from '../services/batchService';
 import { useToast } from '../hooks/useToast.jsx';
+import { useConfirm } from '../hooks/useConfirm.jsx';
 import { usePermission } from '../hooks/usePermission.js';
 import { formatDate } from '../utils/formatters';
 import Input from '../components/ui/Input.jsx';
@@ -118,6 +119,7 @@ export default function TourBatches() {
   const [editingBatch, setEditingBatch] = useState(null);
   const [activeBatchId, setActiveBatchId] = useState(searchParams.get('open') || null);
   const toast = useToast();
+  const confirm = useConfirm();
 
   // Deep-link support: /tour-batches?open=<batchId>, used by the Quotations
   // page's "Used In" links to jump straight to a batch's roster.
@@ -166,7 +168,12 @@ export default function TourBatches() {
 
   const handleDelete = async (b, e) => {
     e.stopPropagation();
-    if (!window.confirm(`Delete batch "${b.tripName}"? Linked bookings will remain but lose this batch link visibility.`)) return;
+    const confirmed = await confirm({
+      title: 'Delete tour batch?',
+      message: `Delete batch "${b.tripName}"? Linked bookings will remain but lose this batch link visibility.`,
+      confirmText: 'Delete',
+    });
+    if (!confirmed) return;
     try {
       await batchService.deleteBatch(b.batchId);
       toast.success('Tour batch deleted.');

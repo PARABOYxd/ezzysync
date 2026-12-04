@@ -1,11 +1,12 @@
-import React, { createContext, useContext, useState, useCallback, useMemo } from 'react';
+import React, { createContext, useContext, useState, useCallback, useEffect, useMemo, useRef } from 'react';
 
 const ToastContext = createContext(null);
 
 let idCounter = 0;
 
-export function ToastProvider({ children }) {
+export function ToastProvider({ children, initialError = null }) {
   const [toasts, setToasts] = useState([]);
+  const shownInitialErrorRef = useRef(false);
 
   const remove = useCallback((id) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -33,6 +34,13 @@ export function ToastProvider({ children }) {
     }),
     [push]
   );
+
+  useEffect(() => {
+    if (initialError && !shownInitialErrorRef.current) {
+      shownInitialErrorRef.current = true;
+      push(initialError, 'error');
+    }
+  }, [initialError, push]);
 
   return (
     <ToastContext.Provider value={toast}>

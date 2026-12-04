@@ -3,12 +3,14 @@ import * as instagramService from '../../services/instagramService';
 import * as instagramDirectService from '../../services/instagramDirectService';
 import * as settingsService from '../../services/settingsService';
 import { useToast } from '../../hooks/useToast.jsx';
+import { useConfirm } from '../../hooks/useConfirm.jsx';
 import { Instagram, Sparkles } from 'lucide-react';
 import Input from '../ui/Input.jsx';
 import Button from '../ui/Button.jsx';
 
 export default function InstagramTab({ settings, setSettings }) {
   const toast = useToast();
+  const confirm = useConfirm();
 
   const [igDirectStatus, setIgDirectStatus] = useState({ status: 'disconnected', username: '' });
   const [igDirectForm, setIgDirectForm] = useState({ username: '', password: '' });
@@ -81,7 +83,12 @@ export default function InstagramTab({ settings, setSettings }) {
   };
 
   const handleIgDirectDisconnect = async () => {
-    if (!window.confirm('Disconnect Direct Instagram session?')) return;
+    const confirmed = await confirm({
+      title: 'Disconnect Direct Instagram?',
+      message: 'Disconnect Direct Instagram session?',
+      confirmText: 'Disconnect',
+    });
+    if (!confirmed) return;
     try {
       await instagramDirectService.disconnectInstagramDirect();
       setIgDirectStatus({ status: 'disconnected', username: '' });
@@ -96,7 +103,12 @@ export default function InstagramTab({ settings, setSettings }) {
   };
 
   const handleMetaInstagramDisconnect = async () => {
-    if (!window.confirm('Disconnect Official Meta Instagram account?')) return;
+    const confirmed = await confirm({
+      title: 'Disconnect Official Instagram?',
+      message: 'Disconnect Official Meta Instagram account?',
+      confirmText: 'Disconnect',
+    });
+    if (!confirmed) return;
     try {
       await instagramService.disconnect();
       setSettings((prev) => ({ ...prev, instagramUsername: '', instagramAccountId: '' }));

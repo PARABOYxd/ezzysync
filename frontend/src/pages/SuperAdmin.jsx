@@ -34,9 +34,11 @@ import {
 } from 'lucide-react';
 import { superAdminService } from '../services/superAdminService';
 import { useToast } from '../hooks/useToast.jsx';
+import { useConfirm } from '../hooks/useConfirm.jsx';
 
 export default function SuperAdmin() {
   const toast = useToast();
+  const confirm = useConfirm();
 
   // State
   const [stats, setStats] = useState(null);
@@ -235,10 +237,13 @@ export default function SuperAdmin() {
 
   // Handle Impersonation
   const handleImpersonate = async (tenant) => {
-    const confirm = window.confirm(
-      `Log in as "${tenant.company_name || tenant.name}"?\n\nYou will switch into their account to inspect settings, itineraries, bookings, and chats. You can return back to Super Admin anytime via the top banner.`
-    );
-    if (!confirm) return;
+    const confirmed = await confirm({
+      title: `Log in as "${tenant.company_name || tenant.name}"?`,
+      message: 'You will switch into their account to inspect settings, itineraries, bookings, and chats. You can return back to Super Admin anytime via the top banner.',
+      danger: false,
+      confirmText: 'Switch account',
+    });
+    if (!confirmed) return;
 
     try {
       setImpersonatingId(tenant.id);
