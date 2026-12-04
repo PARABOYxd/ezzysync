@@ -24,6 +24,7 @@ const logger = require('../utils/logger').child({ module: 'metaLeads' });
 const GRAPH = `https://graph.facebook.com/${env.metaLeads.graphVersion}`;
 const GRAPH_TIMEOUT_MS = 15_000;
 const MAX_ATTEMPTS = 5;
+const META_SOURCE_DEFAULT = 'Meta Ads';
 
 const OAUTH_SCOPES = [
   'leads_retrieval',
@@ -120,8 +121,6 @@ async function normalizeConfig(tenantId, body = {}) {
   for (const [formId, trip] of Object.entries(body.formTrips || {})) {
     if (/^\d{5,30}$/.test(formId) && String(trip || '').trim()) formTrips[formId] = clampText(trip, 200);
   }
-
-const META_SOURCE_DEFAULT = 'Meta Ads';
 
   return {
     tripName: clampText(body.tripName, 200),
