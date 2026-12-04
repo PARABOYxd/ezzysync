@@ -143,6 +143,7 @@ export default function WhatsAppChat() {
   const [loadingLeadToConvert, setLoadingLeadToConvert] = useState(false);
   const [creatingLead, setCreatingLead] = useState(false);
   const [mobileView, setMobileView] = useState('list'); // 'list' | 'chat' | 'info'
+  const [workspaceTab, setWorkspaceTab] = useState('lead');
   const [typingChats, setTypingChats] = useState({}); // { [chatId]: boolean }
 
   const isSelectedIg = selectedChat?.phone?.startsWith('IG_') || selectedChat?.chat_id?.startsWith('IG_');
@@ -962,6 +963,10 @@ export default function WhatsAppChat() {
             messagesEndRef={messagesEndRef}
             onBack={() => setMobileView('list')}
             onOpenInfo={() => setMobileView('info')}
+            onOpenQuickDetails={() => {
+              setWorkspaceTab('details');
+              setMobileView('info');
+            }}
             headerExtra={
               <LeadQuickControls
                 chat={selectedChat}
@@ -983,6 +988,8 @@ export default function WhatsAppChat() {
           <div className={`${mobileView === 'info' ? 'fixed inset-0 z-40 bg-white dark:bg-slate-900 flex flex-col' : 'hidden'} md:static md:flex md:w-80 md:shrink-0 md:h-full`}>
             <CustomerWorkspace
               chat={selectedChat}
+              activeTab={workspaceTab}
+              onTabChange={setWorkspaceTab}
               users={teamUsers}
               onChanged={refreshChatContext}
               onPaymentRecorded={refreshChatContext}

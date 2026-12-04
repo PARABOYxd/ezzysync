@@ -23,9 +23,11 @@ const TABS = [
  * Each tab loads its own data when it is shown, so opening a chat costs one
  * request for the visible tab rather than all of them.
  */
-export default function CustomerWorkspace({ chat, onClose, ...props }) {
+export default function CustomerWorkspace({ chat, onClose, activeTab, onTabChange, ...props }) {
   // Kept across chats on purpose: an agent working through payments stays on Money.
-  const [tab, setTab] = useState('lead');
+  const [internalTab, setInternalTab] = useState('lead');
+  const tab = activeTab ?? internalTab;
+  const setTab = onTabChange || setInternalTab;
 
   const due = dueState(chat.lead_next_follow_up_date);
   const badges = {

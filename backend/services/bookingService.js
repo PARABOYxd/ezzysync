@@ -64,6 +64,11 @@ async function createBooking(tenantId, data, createdBy) {
   if (data.phone) {
     try {
       await whatsappRepository.linkBookingToChatByPhone(tenantId, data.phone, row.id);
+      const websocketService = require('./websocketService');
+      websocketService.broadcastToTenant(tenantId, {
+        type: 'WHATSAPP_CHATS_UPDATED',
+        bookingId: row.id,
+      });
     } catch (err) {
       logger.warn({ err, tenantId, bookingId }, 'Failed to link booking to a WhatsApp chat');
     }
@@ -147,8 +152,8 @@ async function updateBooking(tenantId, bookingId, updates, updatedByUser) {
       try {
         const { query } = require('../config/db');
         await query(
-          `UPDATE whatsapp_chats SET booking_id = NULL, updated_at = now() WHERE tenant_id = $1 AND (booking_id = $2 OR booking_id = $3)`,
-          [tenantId, existing.id, existing.bookingId]
+          `UPDATE whatsapp_chats SET booking_id = NULL, updated_at = now() WHERE tenant_id = $1 AND booking_id = $2`,
+          [tenantId, existing.id]
         );
         const websocketService = require('./websocketService');
         websocketService.broadcastToTenant(tenantId, {
