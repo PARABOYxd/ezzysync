@@ -234,15 +234,8 @@ async function createLeadFromChat(req, res, next) {
       const { phone } = chat;
       setImmediate(async () => {
         try {
-          const aiContextRepository = require('../repositories/aiContextRepository');
           const leadService = require('../services/leadService');
-          const historyRows = await aiContextRepository.getChatHistoryByPhone(tenantId, phone, 20);
-          const conversationText = historyRows
-            .map((r) => `${r.direction === 'inbound' ? 'Customer' : 'Agent'}: ${r.message_text || ''}`)
-            .join('\n');
-          if (conversationText) {
-            await leadService.autoFillFromConversation(tenantId, phone, conversationText);
-          }
+          await leadService.autoFillFromChatHistory(tenantId, phone);
         } catch (fillErr) {
           req.log?.warn({ err: fillErr, chatId }, 'AI lead auto-fill after create-lead failed');
         }

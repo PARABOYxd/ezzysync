@@ -26,10 +26,6 @@ const aiPolicy = require('./whatsappAiPolicy');
 const adReferral = require('./whatsappAdReferral');
 const leadRepository = require('../repositories/leadRepository');
 
-// aiService emits this exact token instead of a reply when the model decides a
-// human should take over. It must never reach the customer.
-const HUMAN_HANDOFF_MARKER = '[FALLBACK_HUMAN_NEEDED]';
-
 // How stale a queued message may be and still get an automatic reply. Older
 // than this and it is left for a person: answering a two-hour-old question as
 // though it just arrived is worse than not answering it.
@@ -927,20 +923,13 @@ async function processInboundMessage(tenantId, { senderJid, senderPhone, pushNam
     }
   }
 
-  // Auto-fill lead details (trip destination, travelers, dates, name) from the
-  // conversation - only on chats where the agent has switched AI on. It used to
-  // run on every inbound message of every chat, AI on or not: an AI call per
-  // customer message that nobody had asked for. "Create lead" on a chat still
-  // pre-fills on request (whatsappWebController.createLeadFromChat).
-  if (chat.ai_enabled === true && messageText && messageText.trim().length > 1) {
+  // Auto-fill lead details (trip destination, travelers, dates, name, pickup)
+  // in BOTH AI Mode and Human Mode. A lightweight pre-filter inside
+  // autoFillFromConversation skips greetings/acks ("hi", "ok") at zero AI cost.
+  if (messageText && messageText.trim().length > 1) {
     try {
-      const aiContextRepository = require('../repositories/aiContextRepository');
       const leadService = require('./leadService');
-      const historyRows = await aiContextRepository.getChatHistoryByPhone(tenantId, senderPhone, 20);
-      const conversationText = historyRows
-        .map((r) => `${r.direction === 'inbound' ? 'Customer' : 'Agent'}: ${r.message_text || ''}`)
-        .join('\n');
-      await leadService.autoFillFromConversation(tenantId, senderPhone, conversationText);
+      await leadService.autoFillFromChatHistory(tenantId, senderPhone, { latestMessage: messageText });
     } catch (fillErr) {
       logger.warn({ err: fillErr }, '[WhatsApp Web] Lead auto-fill from conversation failed');
     }
@@ -952,9 +941,8 @@ async function processInboundMessage(tenantId, { senderJid, senderPhone, pushNam
  *
  * Delegates to aiService.generateWhatsappReply, which already grounds the
  * model in the matching booking/lead, the agency's live packages with their
- * shareable itinerary links, and the last 8 messages of this conversation -
- * and which knows to emit [FALLBACK_HUMAN_NEEDED] when a question genuinely
- * needs a person. Callers must honour that marker rather than send it on.
+ * shareable itinerary links, and the recent conversation — and strips
+ * [FALLBACK_HUMAN_NEEDED] via aiPolicy.parseAiHandoff so it never reaches a customer.
  */
 async function generateAiReplyForChat(tenantId, phone, message) {
   try {
@@ -983,15 +971,7 @@ async function generateAiReplyForChat(tenantId, phone, message) {
     { onHistoryError: (err) => logger.warn({ err, tenantId, phone }, 'Could not load chat history for AI context') }
   );
 
-  const text = (reply || '').trim();
-  if (!text) return { reply: null, needsHuman: false };
-
-  if (text.includes(HUMAN_HANDOFF_MARKER)) {
-    const politeMessage = text.replace(HUMAN_HANDOFF_MARKER, '').trim();
-    return { reply: politeMessage || null, needsHuman: true };
-  }
-
-  return { reply: text, needsHuman: false };
+  return aiPolicy.parseAiHandoff(reply);
 }
 
 /**

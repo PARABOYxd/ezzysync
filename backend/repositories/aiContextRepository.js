@@ -39,10 +39,10 @@ async function findCustomerContext(tenantId, phone) {
   return { bookingRow: bookingRes.rows[0] || null, lead: leadRes.rows[0] || null };
 }
 
-/** Quotations the AI may quote from. Capped - the model writes two lines, not an itinerary. */
-async function listQuotationsForPrompt(tenantId, limit = 8) {
+/** Quotations the AI may quote from. Capped to keep prompts bounded, while still covering typical agency catalogs. */
+async function listQuotationsForPrompt(tenantId, limit = 25) {
   const { rows } = await query(
-    `SELECT id, trip_name, price_quote, itinerary_days, departure_days, trip_types, pickup_options, highlights, inclusions, exclusions
+    `SELECT id, quotation_id, trip_name, price_quote, itinerary_days, departure_days, trip_types, pickup_options, highlights, inclusions, exclusions
      FROM quotations WHERE tenant_id = $1
      ORDER BY created_at DESC LIMIT $2`,
     [tenantId, limit]
@@ -50,15 +50,40 @@ async function listQuotationsForPrompt(tenantId, limit = 8) {
   return rows;
 }
 
-/** Upcoming group departures, soonest first. */
-async function listTourBatchesForPrompt(tenantId, limit = 4) {
+/** Upcoming active group departures, soonest first, with booked seat counts. */
+async function listTourBatchesForPrompt(tenantId, limit = 10) {
   const { rows } = await query(
-    `SELECT name, trip_name, departure_date, price_per_person, itinerary_days
-     FROM tour_batches WHERE tenant_id = $1 AND deleted = FALSE
-     ORDER BY departure_date ASC LIMIT $2`,
+    `SELECT tb.name, tb.trip_name, tb.departure_date, tb.total_capacity, tb.price_per_person,
+            tb.itinerary_days, tb.status, tb.notes,
+            (SELECT COALESCE(SUM(b.members), 0)::int
+             FROM bookings b
+             WHERE b.batch_id = tb.id AND b.deleted = FALSE AND b.travel_status NOT IN ('Cancelled', 'Refunded')) AS confirmed_seats
+     FROM tour_batches tb
+     WHERE tb.tenant_id = $1
+       AND tb.deleted = FALSE
+       AND COALESCE(tb.status, 'Planning') NOT IN ('Cancelled', 'Completed')
+       AND (tb.departure_date IS NULL OR tb.departure_date >= CURRENT_DATE)
+     ORDER BY tb.departure_date ASC NULLS LAST
+     LIMIT $2`,
     [tenantId, limit]
   );
   return rows;
+}
+
+/** Distinct trip/package titles for lightweight signal matching and canonical lead auto-fill. */
+async function listKnownTripTitles(tenantId, limit = 50) {
+  const { rows } = await query(
+    `SELECT DISTINCT title FROM (
+       SELECT NULLIF(TRIM(trip_name), '') AS title FROM quotations WHERE tenant_id = $1
+       UNION
+       SELECT NULLIF(TRIM(COALESCE(NULLIF(trip_name, ''), name)), '') AS title
+       FROM tour_batches WHERE tenant_id = $1 AND deleted = FALSE
+     ) t
+     WHERE title IS NOT NULL
+     LIMIT $2`,
+    [tenantId, limit]
+  );
+  return rows.map((r) => r.title);
 }
 
 /**
@@ -95,5 +120,6 @@ module.exports = {
   findCustomerContext,
   listQuotationsForPrompt,
   listTourBatchesForPrompt,
+  listKnownTripTitles,
   getChatHistoryByPhone,
 };
