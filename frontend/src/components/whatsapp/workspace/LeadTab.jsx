@@ -1,11 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { Briefcase, CalendarPlus, Loader2, Pencil, Users, CalendarDays, Target, FileText, MapPin } from 'lucide-react';
 import * as leadService from '../../../services/leadService';
-import { useToast } from '../../../hooks/useToast.jsx';
 import { mediaTypeOf, mediaNameOf } from '../../../utils/whatsappMessageFormatters';
 import LeadQuickControls from './LeadQuickControls.jsx';
 import AtAGlance from './AtAGlance.jsx';
-import { inputCls, sectionTitleCls } from './helpers';
+import { sectionTitleCls } from './helpers';
 
 function Detail({ icon: Icon, label, value }) {
   return (
@@ -20,19 +19,14 @@ function Detail({ icon: Icon, label, value }) {
 }
 
 export default function LeadTab({
-  chat, users, onChanged, onCreateLead, creatingLead, onCreateBooking, creatingBooking, chatMediaFiles, onViewMedia,
+  chat, users, refreshToken, onChanged, onCreateLead, creatingLead, onCreateBooking, creatingBooking, onConvertToWon, chatMediaFiles, onViewMedia,
   waitingSince, onGoToTab,
 }) {
-  const toast = useToast();
   const leadId = chat.formatted_lead_id;
   const [lead, setLead] = useState(null);
   const [loading, setLoading] = useState(false);
-  const [editing, setEditing] = useState(false);
-  const [form, setForm] = useState({});
-  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    setEditing(false);
     if (!leadId) { setLead(null); return undefined; }
     let alive = true;
     setLoading(true);
@@ -42,45 +36,8 @@ export default function LeadTab({
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
     // Re-read when the chat's context shows the lead changed underneath us:
-    // a quick edit in the header, or the AI filling in the trip after "Create lead".
-  }, [leadId, chat.lead_stage, chat.lead_assigned_to, chat.lead_interest, chat.customer_name]);
-
-  const startEdit = () => {
-    setForm({
-      customerName: lead?.customerName || chat.customer_name || '',
-      phone: lead?.phone || chat.phone || '',
-      interest: lead?.interest || '',
-      travelers: lead?.travelers || '',
-      departureDate: lead?.departureDate || '',
-      notes: lead?.notes || '',
-    });
-    setEditing(true);
-  };
-
-  const save = async (e) => {
-    e.preventDefault();
-    setSaving(true);
-    try {
-      const updated = await leadService.updateLead(leadId, {
-        customerName: form.customerName.trim(),
-        phone: form.phone.trim(),
-        interest: form.interest.trim(),
-        travelers: form.travelers ? Number(form.travelers) : null,
-        departureDate: form.departureDate,
-        notes: form.notes.trim(),
-      });
-      setLead(updated);
-      setEditing(false);
-      toast.success('Lead details saved & rectified.');
-      onChanged?.();
-    } catch (err) {
-      toast.error(err.response?.data?.message || 'Could not save the lead.');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
+    // a quick edit in the header, an edit in Details, or AI auto-fill.
+  }, [leadId, refreshToken, chat.lead_stage, chat.lead_assigned_to, chat.lead_interest, chat.customer_name]);
 
   return (
     <div className="space-y-5">
@@ -118,14 +75,14 @@ export default function LeadTab({
               is only for when the header hides them. */}
           <div className="space-y-2 lg:hidden">
             <h4 className={sectionTitleCls}>Stage &amp; owner</h4>
-            <LeadQuickControls chat={chat} users={users} onChanged={onChanged} onCreateLead={onCreateLead} creatingLead={creatingLead} layout="grid" />
+            <LeadQuickControls chat={chat} users={users} onChanged={onChanged} onCreateLead={onCreateLead} creatingLead={creatingLead} onConvertToWon={onConvertToWon} layout="grid" />
           </div>
 
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <h4 className={sectionTitleCls}>Lead &amp; Trip Details</h4>
-              {!editing && lead && (
-                <button type="button" onClick={startEdit} className="flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer">
+              {lead && (
+                <button type="button" onClick={() => onGoToTab?.('details')} className="flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer">
                   <Pencil className="w-3 h-3" /> Edit / Rectify
                 </button>
               )}
@@ -135,57 +92,6 @@ export default function LeadTab({
               <div className="space-y-2 animate-pulse">
                 {[0, 1, 2].map((i) => <div key={i} className="h-3 rounded bg-slate-100 dark:bg-slate-800" />)}
               </div>
-            ) : editing ? (
-              <form onSubmit={save} className="space-y-2 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700">
-                <div className="grid grid-cols-2 gap-2">
-                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                    Customer Name
-                    <input className={`${inputCls} mt-1`} value={form.customerName} onChange={set('customerName')} placeholder="Full Name" required />
-                  </label>
-                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                    Phone
-                    <input className={`${inputCls} mt-1`} value={form.phone} onChange={set('phone')} placeholder="Phone number" required />
-                  </label>
-                </div>
-                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                  Looking for
-                  <input className={`${inputCls} mt-1`} value={form.interest} onChange={set('interest')} placeholder="e.g. Goa 4N/5D family trip" />
-                </label>
-                <div className="grid grid-cols-2 gap-2">
-                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                    Travellers
-                    <input className={`${inputCls} mt-1`} type="number" min="1" value={form.travelers} onChange={set('travelers')} />
-                  </label>
-                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                    Travel date
-                    <input
-                      className={`${inputCls} mt-1`}
-                      type="date"
-                      min={new Date().toISOString().split('T')[0]}
-                      value={form.departureDate || ''}
-                      onKeyDown={(e) => {
-                        if (e.key !== 'Tab' && e.key !== 'Enter') {
-                          e.preventDefault();
-                        }
-                      }}
-                      onClick={(e) => {
-                        try { e.target.showPicker?.(); } catch (_) {}
-                      }}
-                      onChange={set('departureDate')}
-                    />
-                  </label>
-                </div>
-                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                  Notes
-                  <textarea className={`${inputCls} mt-1 resize-none`} rows={3} value={form.notes} onChange={set('notes')} placeholder="Budget, hotel preference, kids' ages…" />
-                </label>
-                <div className="flex gap-2 pt-1">
-                  <button type="button" onClick={() => setEditing(false)} className="flex-1 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 cursor-pointer">Cancel</button>
-                  <button type="submit" disabled={saving} className="flex-1 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold disabled:opacity-50 cursor-pointer flex items-center justify-center gap-1">
-                    {saving && <Loader2 className="w-3 h-3 animate-spin" />} Save &amp; Rectify
-                  </button>
-                </div>
-              </form>
             ) : (
               <div className="space-y-2 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700">
                 <Detail icon={Target} label="Customer" value={lead?.customerName || chat.customer_name} />

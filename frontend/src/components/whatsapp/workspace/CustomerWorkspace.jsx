@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { X, Briefcase, Plane, Wallet, ListChecks } from 'lucide-react';
+import { X, Briefcase, FileEdit, Plane, Wallet, ListChecks } from 'lucide-react';
 import LeadTab from './LeadTab.jsx';
+import DetailsTab from './DetailsTab.jsx';
 import TripTab from './TripTab.jsx';
 import MoneyTab from './MoneyTab.jsx';
 import TasksTab from './TasksTab.jsx';
@@ -8,6 +9,7 @@ import { dueState } from './helpers';
 
 const TABS = [
   { key: 'lead', label: 'Lead', icon: Briefcase },
+  { key: 'details', label: 'Details', icon: FileEdit },
   { key: 'trip', label: 'Trip', icon: Plane },
   { key: 'money', label: 'Money', icon: Wallet },
   { key: 'tasks', label: 'Tasks', icon: ListChecks },
@@ -52,7 +54,7 @@ export default function CustomerWorkspace({ chat, onClose, ...props }) {
           )}
         </div>
 
-        <div role="tablist" aria-label="Customer details" className="mt-3 grid grid-cols-4 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800">
+        <div role="tablist" aria-label="Customer details" className="mt-3 grid grid-cols-5 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800">
           {TABS.map(({ key, label, icon: Icon }) => {
             const active = tab === key;
             return (
@@ -85,6 +87,7 @@ export default function CustomerWorkspace({ chat, onClose, ...props }) {
 
       <div id="ws-panel" role="tabpanel" aria-labelledby={`ws-tab-${tab}`} className="flex-1 min-h-0 overflow-y-auto p-4">
         {tab === 'lead' && <LeadTab chat={chat} onGoToTab={setTab} {...props} />}
+        {tab === 'details' && <DetailsTab chat={chat} {...props} />}
         {tab === 'trip' && <TripTab chat={chat} {...props} />}
         {tab === 'money' && <MoneyTab chat={chat} {...props} />}
         {tab === 'tasks' && <TasksTab chat={chat} {...props} />}

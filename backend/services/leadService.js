@@ -161,23 +161,40 @@ async function updateLead(tenantId, leadId, updates, updatedByUser) {
 
   const row = await leadRepository.updateLead(tenantId, leadId, merged, updatedAt, customerId);
 
-  // Sync assignment change to linked WhatsApp chats and broadcast in real time
-  if (updates.assignedTo !== undefined && updates.assignedTo !== existing.assignedTo) {
+  // Keep linked WhatsApp chats in sync whenever lead name, assignee, or
+  // trip/stage details change from any page.
+  if (existing.id) {
     try {
-      await query(
-        `UPDATE whatsapp_chats SET assigned_to = $1, updated_at = now() WHERE tenant_id = $2 AND lead_id = $3`,
-        [updates.assignedTo || null, tenantId, existing.id]
-      );
       const websocketService = require('./websocketService');
-      websocketService.broadcastToTenant(tenantId, {
-        type: 'WHATSAPP_CHAT_ASSIGNED',
-        leadId: existing.id,
-        assignedTo: updates.assignedTo,
-        previousAssignee: existing.assignedTo,
-      });
+      if (updates.customerName !== undefined && updates.customerName.trim() && updates.customerName.trim() !== existing.customerName) {
+        await query(
+          `UPDATE whatsapp_chats SET customer_name = $1, updated_at = now() WHERE tenant_id = $2 AND lead_id = $3`,
+          [updates.customerName.trim(), tenantId, existing.id]
+        );
+      }
+      if (updates.assignedTo !== undefined && updates.assignedTo !== existing.assignedTo) {
+        await query(
+          `UPDATE whatsapp_chats SET assigned_to = $1, updated_at = now() WHERE tenant_id = $2 AND lead_id = $3`,
+          [updates.assignedTo || null, tenantId, existing.id]
+        );
+        websocketService.broadcastToTenant(tenantId, {
+          type: 'WHATSAPP_CHAT_ASSIGNED',
+          leadId: existing.id,
+          leadCode: leadId,
+          customerName: merged.customerName,
+          assignedTo: updates.assignedTo,
+          previousAssignee: existing.assignedTo,
+        });
+      }
       websocketService.broadcastToTenant(tenantId, {
         type: 'WHATSAPP_CHATS_UPDATED',
         leadId: existing.id,
+        leadCode: leadId,
+      });
+      websocketService.broadcastToTenant(tenantId, {
+        type: 'LEAD_UPDATED',
+        leadId: existing.id,
+        leadCode: leadId,
       });
     } catch (e) {}
   }
@@ -279,6 +296,27 @@ async function convertToBooking(tenantId, leadId, bookingExtras, actor) {
     `Converted to Booking #${booking.bookingId}.`,
     'meeting', null, actor || 'System'
   );
+
+  try {
+    if (booking.customerName && booking.customerName.trim()) {
+      await query(
+        `UPDATE whatsapp_chats SET customer_name = $1, updated_at = now() WHERE tenant_id = $2 AND (lead_id = $3 OR booking_id = $4)`,
+        [booking.customerName.trim(), tenantId, lead.id, booking.id]
+      );
+    }
+    const websocketService = require('./websocketService');
+    websocketService.broadcastToTenant(tenantId, {
+      type: 'WHATSAPP_CHATS_UPDATED',
+      leadId: lead.id,
+      leadCode: leadId,
+      bookingId: booking.id,
+    });
+    websocketService.broadcastToTenant(tenantId, {
+      type: 'LEAD_UPDATED',
+      leadId: lead.id,
+      leadCode: leadId,
+    });
+  } catch (e) {}
 
   return { lead: await getLeadById(tenantId, leadId), booking };
 }

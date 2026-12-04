@@ -12,7 +12,7 @@ import { LEAD_STAGES, STAGE_STYLES } from './helpers';
  * `users` is null when this agent may not list the team (team members get a
  * 403 from /users) - the owner then shows as text instead of a picker.
  */
-export default function LeadQuickControls({ chat, users, onChanged, onCreateLead, creatingLead, layout = 'row' }) {
+export default function LeadQuickControls({ chat, users, onChanged, onCreateLead, creatingLead, onConvertToWon, layout = 'row' }) {
   const toast = useToast();
   const [saving, setSaving] = useState(null); // 'stage' | 'owner'
   const leadId = chat?.formatted_lead_id;
@@ -22,6 +22,10 @@ export default function LeadQuickControls({ chat, users, onChanged, onCreateLead
   const owner = chat.lead_assigned_to || chat.assigned_to || '';
 
   const save = async (field, value) => {
+    if (field === 'stage' && value === 'Won' && !chat?.booking_uuid && !chat?.formatted_booking_id && onConvertToWon) {
+      onConvertToWon();
+      return;
+    }
     setSaving(field);
     try {
       if (field === 'stage') {

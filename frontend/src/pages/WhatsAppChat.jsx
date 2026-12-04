@@ -305,6 +305,7 @@ export default function WhatsAppChat() {
     } catch {
       // the next poll will catch up
     }
+    setWorkspaceRefresh((n) => n + 1);
     loadChats();
   };
 
@@ -510,7 +511,12 @@ export default function WhatsAppChat() {
   // the Leads pipeline. Needs the full lead record (departure date, email,
   // travelers, interest) which the chat list join doesn't carry, so it's
   // fetched fresh by the formatted lead id already attached to the chat.
-  const handleOpenCreateBooking = async () => {
+  const handleOpenCreateBooking = async (leadOverride = null) => {
+    if (leadOverride && leadOverride.leadId) {
+      setLeadToConvert(leadOverride);
+      setConvertLeadOpen(true);
+      return;
+    }
     if (!selectedChat?.formatted_lead_id) return;
     setLoadingLeadToConvert(true);
     try {
@@ -525,7 +531,7 @@ export default function WhatsAppChat() {
   };
 
   const handleCreateLead = async () => {
-    if (!selectedChat?.id) return;
+    if (!selectedChat?.id) return null;
     setCreatingLead(true);
     try {
       const res = await whatsappWebService.createLeadFromChat(selectedChat.id);
@@ -535,8 +541,11 @@ export default function WhatsAppChat() {
       }
       toast.success('CRM Lead created and linked successfully!');
       await loadChats();
+      setWorkspaceRefresh((n) => n + 1);
+      return res?.chat || null;
     } catch (err) {
       toast.error(err?.response?.data?.message || 'Failed to create lead');
+      return null;
     } finally {
       setCreatingLead(false);
     }
@@ -960,6 +969,7 @@ export default function WhatsAppChat() {
                 onChanged={refreshChatContext}
                 onCreateLead={handleCreateLead}
                 creatingLead={creatingLead}
+                onConvertToWon={() => handleOpenCreateBooking()}
               />
             }
             hasMore={hasMoreMessages}
@@ -986,6 +996,7 @@ export default function WhatsAppChat() {
               onViewMedia={setViewingMedia}
               onCreateBooking={handleOpenCreateBooking}
               creatingBooking={loadingLeadToConvert}
+              onConvertToWon={() => handleOpenCreateBooking()}
               onCreateLead={handleCreateLead}
               creatingLead={creatingLead}
               onShareQuote={handleSendExistingLink}
@@ -1011,6 +1022,8 @@ export default function WhatsAppChat() {
           if (selectedChat) {
             loadChatMessages(selectedChat.id);
           }
+          loadChats();
+          setWorkspaceRefresh((n) => n + 1);
         }}
       />
 
