@@ -24,6 +24,7 @@ const logger = require('../utils/logger').child({ module: 'metaLeads' });
 const GRAPH = `https://graph.facebook.com/${env.metaLeads.graphVersion}`;
 const GRAPH_TIMEOUT_MS = 15_000;
 const MAX_ATTEMPTS = 5;
+const META_SOURCE_DEFAULT = 'Meta Ads';
 
 const OAUTH_SCOPES = [
   'leads_retrieval',
@@ -127,7 +128,7 @@ async function normalizeConfig(tenantId, body = {}) {
     assignMode,
     assignedTo,
     defaultStage: LEAD_STAGES.includes(body.defaultStage) ? body.defaultStage : 'New',
-    sourceLabel: clampText(body.sourceLabel, 60) || leadSheetService.SOURCE_DEFAULT,
+    sourceLabel: clampText(body.sourceLabel, 60) || META_SOURCE_DEFAULT,
   };
 }
 
@@ -140,7 +141,7 @@ async function listPages(tenantId) {
 
 async function formOptions(tenantId) {
   const [trips, team] = await Promise.all([leadSheetRepository.listTripNames(tenantId), leadSheetService.teamNames(tenantId)]);
-  return { trips, team, stages: LEAD_STAGES, defaultSource: leadSheetService.SOURCE_DEFAULT };
+  return { trips, team, stages: LEAD_STAGES, defaultSource: META_SOURCE_DEFAULT };
 }
 
 /** Starts (or re-saves) delivery of a page's leads. */

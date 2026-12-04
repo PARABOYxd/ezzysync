@@ -94,12 +94,12 @@ function initScheduler() {
     }
   });
 
-  // Job 5: Connected Google Sheets (every 10 minutes). Reads the rows added
-  // since the last pass and turns them into leads. A sheet is skipped while
-  // another sync holds it, so a slow run never overlaps itself.
-  cron.schedule('*/10 * * * *', async () => {
+  // Job 5: Connected Google Sheets (checks every 2 minutes for sheets whose
+  // configured sync interval has elapsed). A sheet is skipped while another
+  // sync holds it, so a slow run never overlaps itself.
+  cron.schedule('*/2 * * * *', async () => {
     try {
-      const totals = await leadSheetService.syncDueSheets(9);
+      const totals = await leadSheetService.syncDueSheets(10);
       if (totals.sheets > 0) logger.info(totals, 'Lead sheet sync complete');
     } catch (err) {
       logger.error({ err }, 'Error running lead sheet sync job');
