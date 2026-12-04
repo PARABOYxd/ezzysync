@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
@@ -77,6 +77,7 @@ export default function LeadSheetsTab() {
 
   const [googleStatus, setGoogleStatus] = useState(null);
   const [googleBusy, setGoogleBusy] = useState(false);
+  const redirectingAtRef = useRef(0);
 
   const [data, setData] = useState(null);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -105,17 +106,39 @@ export default function LeadSheetsTab() {
     load();
     const refresh = setInterval(load, 60_000);
     const tick = setInterval(() => setTick((n) => n + 1), 30_000);
+
+    // Clear the busy lock if the user clicks browser Back from Google OAuth
+    // (bfcache restores the page with React's googleBusy=true state intact).
+    const resetAfterOAuthReturn = (e) => {
+      if (e?.type === 'visibilitychange' && document.visibilityState !== 'visible') return;
+      if (e?.type === 'focus' && (!redirectingAtRef.current || Date.now() - redirectingAtRef.current < 500)) return;
+      if (e?.persisted || redirectingAtRef.current) {
+        redirectingAtRef.current = 0;
+        setGoogleBusy(false);
+        load();
+      }
+    };
+
+    window.addEventListener('pageshow', resetAfterOAuthReturn);
+    window.addEventListener('focus', resetAfterOAuthReturn);
+    document.addEventListener('visibilitychange', resetAfterOAuthReturn);
+
     return () => {
       clearInterval(refresh);
       clearInterval(tick);
+      window.removeEventListener('pageshow', resetAfterOAuthReturn);
+      window.removeEventListener('focus', resetAfterOAuthReturn);
+      document.removeEventListener('visibilitychange', resetAfterOAuthReturn);
     };
   }, [load]);
 
   const handleConnectGoogle = async () => {
     setGoogleBusy(true);
+    redirectingAtRef.current = Date.now();
     try {
       await googleService.connectGoogleSheets();
     } catch (err) {
+      redirectingAtRef.current = 0;
       toast.error(err.response?.data?.message || 'Could not start Google connection.');
       setGoogleBusy(false);
     }
