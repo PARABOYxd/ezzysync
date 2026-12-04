@@ -50,6 +50,19 @@ export default function SettingsPage() {
       window.history.replaceState({}, document.title, window.location.pathname);
     }
 
+    const tabParam = urlParams.get('tab');
+    const sheetsParam = urlParams.get('googleSheets');
+    if (tabParam === 'sheets' || tabParam === 'leadSheets' || sheetsParam) {
+      setActiveTab('leadSheets');
+    }
+    if (sheetsParam === 'connected') {
+      toast.success('Google account connected for private Google Sheets.');
+      window.history.replaceState({}, document.title, window.location.pathname);
+    } else if (sheetsParam === 'error') {
+      toast.error(urlParams.get('reason') || 'Could not connect Google Sheets. Please try again.');
+      window.history.replaceState({}, document.title, window.location.pathname);
+    }
+
     if (code || accessToken) {
       if (window.opener) {
         window.opener.postMessage({

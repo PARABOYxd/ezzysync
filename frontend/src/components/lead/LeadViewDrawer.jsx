@@ -202,7 +202,7 @@ export default function LeadViewDrawer({ open, onClose, lead, onRefresh, onEdit 
                 <span className="block text-[10px] text-slate-400 font-semibold mb-0.5">Trip Interest</span>
                 <span className="font-semibold text-slate-700">{currentLead.interest || <span className="text-slate-400 italic">Not specified</span>}</span>
               </div>
-              {(currentLead.departureDate || currentLead.travelers) && (
+              {(currentLead.departureDate || currentLead.travelers || currentLead.budget) && (
                 <div className="grid grid-cols-2 gap-4">
                   {currentLead.departureDate && (
                     <div>
@@ -216,6 +216,22 @@ export default function LeadViewDrawer({ open, onClose, lead, onRefresh, onEdit 
                       <span className="font-semibold text-slate-700">{currentLead.travelers} Pax</span>
                     </div>
                   )}
+                  {currentLead.budget && (
+                    <div>
+                      <span className="block text-[10px] text-slate-400 font-semibold mb-0.5">Budget</span>
+                      <span className="font-semibold text-slate-700">{currentLead.budget}</span>
+                    </div>
+                  )}
+                </div>
+              )}
+              {currentLead.customFields && Object.keys(currentLead.customFields).length > 0 && (
+                <div className="grid grid-cols-2 gap-3 pt-1">
+                  {Object.entries(currentLead.customFields).map(([k, v]) => (
+                    <div key={k}>
+                      <span className="block text-[10px] text-slate-400 font-semibold mb-0.5">{k}</span>
+                      <span className="font-medium text-slate-700 break-words">{String(v)}</span>
+                    </div>
+                  ))}
                 </div>
               )}
               {currentLead.convertedBookingId && (

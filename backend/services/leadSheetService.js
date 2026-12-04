@@ -1,31 +1,26 @@
+const crypto = require('crypto');
 const leadSheetRepository = require('../repositories/leadSheetRepository');
 const leadRepository = require('../repositories/leadRepository');
 const userRepository = require('../repositories/userRepository');
 const leadImportService = require('./leadImportService');
+const googleSheetsAuthService = require('./googleSheetsAuthService');
 const { LEAD_STAGES } = require('../models/leadSchema');
 const logger = require('../utils/logger').child({ module: 'leadSheets' });
 
 /**
- * Live Google Sheet lead sync.
+ * Private Google Sheet lead sync via Google Sheets API v4.
  *
- * An agency's Meta lead ads write every enquiry into a Google Sheet. Each
- * connected sheet is read on a schedule; rows added since the last read become
- * leads, using the same column matching, phone de-duplication and insert path
- * as the one-off spreadsheet import.
- *
- * The sheet is read through its CSV export, so the agency only has to set the
- * sheet to "Anyone with the link can view". No Google login or API key is held.
+ * Each tenant connects their own Google account via OAuth 2.0
+ * (`spreadsheets.readonly`), selects a private spreadsheet and worksheet tab,
+ * maps columns to CRM lead fields, and imports or syncs leads on a schedule
+ * without ever making the spreadsheet public.
  */
 
-/** Sheets one agency can connect. Each is fetched every cycle, so this bounds the work. */
 const MAX_SHEETS_PER_TENANT = 20;
-/** Rows read per sync. A sheet with more waiting catches up over the next runs. */
 const MAX_ROWS_PER_SYNC = 2000;
-const FETCH_TIMEOUT_MS = 20_000;
-const MAX_CSV_BYTES = 10 * 1024 * 1024;
-const SOURCE_DEFAULT = 'Meta Ads';
+const SOURCE_DEFAULT = 'Google Sheets';
+const VALID_INTERVALS = [5, 10, 15, 30, 60];
 
-/** Sheet columns that identify an ad rather than describe the customer; not worth putting in notes. */
 const NOISE_HEADERS = new Set(['id', 'adid', 'adsetid', 'campaignid', 'formid', 'isorganic']);
 const NOTE_VALUE_MAX = 200;
 const NOTES_MAX = 1500;
@@ -36,70 +31,189 @@ function badRequest(message) {
   return err;
 }
 
-/* ------------------------------------------------------------- the sheet */
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function hashRow(row) {
+  return crypto
+    .createHash('sha1')
+    .update(JSON.stringify((row || []).map((c) => String(c ?? '').trim())))
+    .digest('hex')
+    .slice(0, 16);
+}
+
+/* ----------------------------------------------------- Google Sheets API */
 
 /**
- * Pulls the sheet id and tab out of whatever the agent pasted: the address-bar
- * link, a share link, or the bare id. Only the id is ever used to build the
- * address that is fetched, so a pasted link cannot point the server elsewhere.
+ * Extracts the Spreadsheet ID (and optional gid) from a Google Sheets URL or bare ID.
  */
 function parseSheetRef(input) {
   const text = String(input || '').trim();
   if (!text) throw badRequest('Paste the Google Sheet link or its ID.');
 
   if (/\/spreadsheets\/d\/e\//.test(text)) {
-    throw badRequest('That is a "Publish to web" link. Use the normal link from the address bar or the Share button.');
+    throw badRequest('That is a "Publish to web" link. Paste the regular Google Sheet URL from your browser address bar.');
   }
 
   const fromUrl = text.match(/\/spreadsheets\/d\/([a-zA-Z0-9_-]+)/);
   const sheetId = fromUrl ? fromUrl[1] : (/^[a-zA-Z0-9_-]{20,}$/.test(text) ? text : '');
-  if (!sheetId) throw badRequest('That does not look like a Google Sheet link. Copy it from the address bar of the sheet.');
+  if (!sheetId) throw badRequest('That does not look like a Google Sheet link. Copy it from the address bar of Google Sheets.');
 
   const gid = text.match(/[#&?]gid=(\d+)/);
   return { sheetId, gid: gid ? gid[1] : '0' };
 }
 
-/** Reads one tab of a shared sheet as parsed CSV rows (header row included). */
-async function fetchSheetRows(sheetId, gid) {
-  const url = `https://docs.google.com/spreadsheets/d/${sheetId}/export?format=csv&gid=${gid}`;
+function isRetryableGoogleError(err) {
+  const status = err?.code || err?.status || err?.response?.status;
+  if ([429, 500, 502, 503, 504].includes(Number(status))) return true;
+  const code = String(err?.code || '').toUpperCase();
+  return ['ETIMEDOUT', 'ECONNRESET', 'EAI_AGAIN', 'ENOTFOUND'].includes(code);
+}
 
-  let res;
+async function withSheetsRetry(fn, attempts = 3) {
+  let lastErr;
+  for (let i = 0; i < attempts; i += 1) {
+    try {
+      return await fn();
+    } catch (err) {
+      lastErr = err;
+      if (i === attempts - 1 || !isRetryableGoogleError(err)) throw err;
+      const retryAfterSec = Number(err?.response?.headers?.['retry-after']);
+      const baseDelay = Number.isFinite(retryAfterSec) && retryAfterSec > 0
+        ? retryAfterSec * 1000
+        : 500 * (2 ** i);
+      const jitter = Math.floor(Math.random() * 250);
+      await sleep(Math.min(baseDelay + jitter, 10_000));
+    }
+  }
+  throw lastErr;
+}
+
+function translateGoogleApiError(err, googleEmail = '') {
+  if (err?.code === 'GOOGLE_SHEETS_NOT_CONNECTED' || err?.code === 'GOOGLE_SHEETS_RECONNECT_REQUIRED') {
+    return err;
+  }
+  if (googleSheetsAuthService.isTokenInvalidError(err)) {
+    const wrapped = new Error('Google authorization expired or was revoked. Please reconnect your Google account.');
+    wrapped.status = 401;
+    wrapped.code = 'GOOGLE_SHEETS_RECONNECT_REQUIRED';
+    return wrapped;
+  }
+  const status = Number(err?.code || err?.status || err?.response?.status);
+  if (status === 403) {
+    const accountHint = googleEmail ? ` (${googleEmail})` : '';
+    const wrapped = new Error(
+      `Your connected Google account${accountHint} does not have permission to read this spreadsheet. Share it with that Google account as Viewer, or reconnect with the account that owns it.`
+    );
+    wrapped.status = 403;
+    return wrapped;
+  }
+  if (status === 404) {
+    const wrapped = new Error('Spreadsheet not found. Check the URL or verify the file was not deleted.');
+    wrapped.status = 404;
+    return wrapped;
+  }
+  if (status === 429) {
+    const wrapped = new Error('Google Sheets API rate limit reached. Please wait a moment and try again.');
+    wrapped.status = 429;
+    return wrapped;
+  }
+  return new Error(err?.message || 'Could not reach Google Sheets.');
+}
+
+function escapeSheetTitle(title) {
+  return `'${String(title || '').replace(/'/g, "''")}'`;
+}
+
+/**
+ * Fetches spreadsheet title and all worksheet tabs for a private Google Sheet.
+ */
+async function inspectSpreadsheet(tenantId, sheetUrl) {
+  const ref = parseSheetRef(sheetUrl);
+  const { sheets, googleEmail } = await googleSheetsAuthService.getAuthenticatedSheetsClient(tenantId);
+
   try {
-    res = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS), redirect: 'follow' });
+    const { data } = await withSheetsRetry(() =>
+      sheets.spreadsheets.get({
+        spreadsheetId: ref.sheetId,
+        fields: 'properties.title,sheets.properties(sheetId,title,index,gridProperties(rowCount,columnCount))',
+      })
+    );
+
+    const worksheets = (data.sheets || [])
+      .map((s) => s.properties)
+      .filter(Boolean)
+      .sort((a, b) => (a.index ?? 0) - (b.index ?? 0))
+      .map((p) => ({
+        gid: String(p.sheetId ?? 0),
+        title: p.title || 'Sheet1',
+        index: p.index ?? 0,
+        rowCount: p.gridProperties?.rowCount ?? 0,
+        columnCount: p.gridProperties?.columnCount ?? 0,
+      }));
+
+    if (worksheets.length === 0) {
+      throw badRequest('This spreadsheet has no worksheets.');
+    }
+
+    const matched = worksheets.find((w) => w.gid === String(ref.gid));
+    return {
+      spreadsheetId: ref.sheetId,
+      title: data.properties?.title || 'Untitled Spreadsheet',
+      defaultGid: (matched || worksheets[0]).gid,
+      defaultTabName: (matched || worksheets[0]).title,
+      worksheets,
+    };
   } catch (err) {
-    const timedOut = err?.name === 'TimeoutError' || err?.name === 'AbortError';
-    throw new Error(timedOut ? 'Google took too long to answer.' : 'Could not reach Google Sheets.');
+    throw translateGoogleApiError(err, googleEmail);
   }
+}
 
-  const type = res.headers.get('content-type') || '';
-  // A sheet that is not shared answers 200 with a sign-in page, not an error code.
-  if (res.status === 401 || res.status === 403 || (res.ok && type.includes('text/html'))) {
-    throw new Error('The sheet is private. Open it, click Share and set "Anyone with the link" to Viewer.');
+/**
+ * Reads all non-empty rows (header + data) from one private worksheet tab via Sheets API v4.
+ */
+async function fetchPrivateSheetRows(tenantId, sheetId, gid = '0', knownTabName = '') {
+  const { sheets, googleEmail } = await googleSheetsAuthService.getAuthenticatedSheetsClient(tenantId);
+
+  try {
+    let tabTitle = knownTabName;
+    if (!tabTitle) {
+      const meta = await withSheetsRetry(() =>
+        sheets.spreadsheets.get({
+          spreadsheetId: sheetId,
+          fields: 'sheets.properties(sheetId,title)',
+        })
+      );
+      const list = (meta.data.sheets || []).map((s) => s.properties).filter(Boolean);
+      const byGid = list.find((s) => String(s.sheetId) === String(gid));
+      tabTitle = (byGid || list[0])?.title;
+      if (!tabTitle) throw new Error('Worksheet tab not found in this spreadsheet.');
+    }
+
+    const { data } = await withSheetsRetry(() =>
+      sheets.spreadsheets.values.get({
+        spreadsheetId: sheetId,
+        range: `${escapeSheetTitle(tabTitle)}!A1:ZZ${MAX_ROWS_PER_SYNC + 1}`,
+        valueRenderOption: 'FORMATTED_VALUE',
+      })
+    );
+
+    const rows = (data.values || []).filter((r) => r.some((c) => String(c ?? '').trim() !== ''));
+    return rows;
+  } catch (err) {
+    throw translateGoogleApiError(err, googleEmail);
   }
-  if (res.status === 404) throw new Error('Sheet not found. Check the link, or whether the sheet was deleted.');
-  if (!res.ok) throw new Error(`Google Sheets answered with an error (${res.status}).`);
-
-  const declared = Number(res.headers.get('content-length'));
-  if (declared > MAX_CSV_BYTES) throw new Error('The sheet is too large to read.');
-
-  const text = await res.text();
-  if (text.length > MAX_CSV_BYTES) throw new Error('The sheet is too large to read.');
-  return leadImportService.parseCsv(text);
 }
 
 /* ------------------------------------------------------- column matching */
 
 const lower = (v) => String(v ?? '').trim().toLowerCase();
 
-/** Header text for each column, blank headers named so they can still be pointed at. */
 function headersOf(matrix) {
   return (matrix[0] || []).map((c, i) => String(c ?? '').trim() || `Column ${i + 1}`);
 }
 
-/**
- * field -> column index. A header the agent chose wins; every field they left
- * alone is detected from the header row, so a new Meta form field still works.
- */
 function resolveMapping(columns, stored = {}) {
   const auto = leadImportService.suggestMapping(columns);
   const mapping = { ...auto };
@@ -108,23 +222,21 @@ function resolveMapping(columns, stored = {}) {
     if (!header) continue;
     const index = columns.findIndex((c) => lower(c) === lower(header));
     if (index !== -1) mapping[field] = index;
-    else delete mapping[field]; // the column was renamed or removed; don't fall back to a wrong guess
+    else delete mapping[field];
   }
   return mapping;
 }
 
-/** The same mapping as headers, for storing and showing. */
 function mappingAsHeaders(columns, mapping) {
-  return Object.fromEntries(Object.entries(mapping).map(([field, i]) => [field, columns[i]]));
+  return Object.fromEntries(
+    Object.entries(mapping)
+      .filter(([, i]) => i !== undefined && columns[i] !== undefined)
+      .map(([field, i]) => [field, columns[i]])
+  );
 }
 
 /* ------------------------------------------------------------- the lead */
 
-/**
- * Indian numbers come in as +91 98765 43210, 098765-43210, p:+919876543210
- * and so on. Those are stored as the bare 10 digits; anything else keeps its
- * country code.
- */
 function cleanPhone(raw) {
   const digits = String(raw || '').replace(/\D/g, '');
   if (!digits) return '';
@@ -140,23 +252,31 @@ function cellAt(row, index) {
   return index === undefined ? '' : String(row[index] ?? '').trim();
 }
 
-/** Everything the form asked that has no lead field of its own (budget, pax, dates...). */
-function extraNotes(row, columns, usedIndexes) {
+function buildCustomFields(row, columns, customFieldColumns = []) {
+  const out = {};
+  for (const colName of customFieldColumns || []) {
+    const idx = columns.findIndex((c) => lower(c) === lower(colName));
+    if (idx === -1) continue;
+    const val = cellAt(row, idx);
+    if (val) out[columns[idx]] = val.slice(0, NOTE_VALUE_MAX);
+  }
+  return out;
+}
+
+function extraNotes(row, columns, usedIndexes, customFieldColumns = []) {
+  const customSet = new Set((customFieldColumns || []).map(lower));
   const lines = [];
   columns.forEach((header, i) => {
     if (usedIndexes.has(i)) return;
     const value = cellAt(row, i);
-    if (!value || NOISE_HEADERS.has(leadImportService.headerKey(header))) return;
+    if (!value) return;
+    if (!customSet.has(lower(header)) && NOISE_HEADERS.has(leadImportService.headerKey(header))) return;
     lines.push(`${header}: ${value.slice(0, NOTE_VALUE_MAX)}`);
   });
   return lines.join('\n').slice(0, NOTES_MAX);
 }
 
-/**
- * Turns the raw rows into the fixed-shape rows the import takes, dropping the
- * ones that would not become a lead so round-robin only counts real leads.
- */
-function buildImportRows({ rows, columns, sheet, mapping, knownPhones }) {
+function buildImportRows({ rows, columns, sheet, mapping, knownPhones, startRowNumber = 1 }) {
   const tripIndex = sheet.tripMode === 'column' && sheet.tripColumn
     ? columns.findIndex((c) => lower(c) === lower(sheet.tripColumn))
     : -1;
@@ -164,49 +284,59 @@ function buildImportRows({ rows, columns, sheet, mapping, knownPhones }) {
   const used = new Set(Object.values(mapping));
   if (tripIndex !== -1) used.add(tripIndex);
 
+  const duplicateAction = sheet.duplicateAction || 'skip';
   const kept = [];
   const seen = new Set();
   const skipped = { invalid: 0, duplicates: 0 };
 
-  for (const row of rows) {
+  rows.forEach((item, offset) => {
+    const row = item && Array.isArray(item.cells) ? item.cells : item;
+    const rowNum = item && item.rowNum ? item.rowNum : startRowNumber + offset;
+
     const phone = cleanPhone(cellAt(row, mapping.phone));
     const key = leadImportService.phoneKey(phone);
-    if (key.length < 7) { skipped.invalid += 1; continue; }
-    if (seen.has(key) || knownPhones.has(key)) { skipped.duplicates += 1; continue; }
+    if (key.length < 7) { skipped.invalid += 1; return; }
+    if (seen.has(key)) { skipped.duplicates += 1; return; }
+    if (duplicateAction !== 'update' && knownPhones.has(key)) { skipped.duplicates += 1; return; }
     seen.add(key);
 
     const fromColumn = tripIndex !== -1 ? cellAt(row, tripIndex) : '';
     const interest = (sheet.tripMode === 'column' ? fromColumn || sheet.tripName : sheet.tripName)
       || cellAt(row, mapping.interest);
 
+    const explicitNotes = cellAt(row, mapping.notes);
+    const extra = extraNotes(row, columns, used, sheet.customFieldColumns);
+    const combinedNotes = [explicitNotes, extra].filter(Boolean).join('\n').slice(0, NOTES_MAX);
+    const customFields = buildCustomFields(row, columns, sheet.customFieldColumns);
+    const sourceRecordId = sheet.sheetId ? `${sheet.sheetId}:${sheet.gid || '0'}:row:${rowNum}` : '';
+
     kept.push([
       cellAt(row, mapping.customerName),
       phone,
       cellAt(row, mapping.email),
       interest,
-      extraNotes(row, columns, used),
+      combinedNotes,
       '', // assignee, filled in below
       cellAt(row, mapping.departureDate),
       cellAt(row, mapping.travelers),
       cellAt(row, mapping.createdAt),
+      cellAt(row, mapping.budget),
+      cellAt(row, mapping.source),
+      cellAt(row, mapping.stage),
+      customFields,
+      sourceRecordId,
     ]);
-  }
+  });
+
   return { kept, skipped };
 }
 
 const IMPORT_SHAPE = {
   customerName: 0, phone: 1, email: 2, interest: 3, notes: 4,
   assignedTo: 5, departureDate: 6, travelers: 7, createdAt: 8,
+  budget: 9, source: 10, stage: 11, customFields: 12, sourceRecordId: 13,
 };
 
-/**
- * Team in join order (oldest first), so round-robin walks the same loop every time.
- *
- * The order comes from Postgres (newest first, microsecond precision, id as the
- * tie-break) and is reversed here. Do not re-sort on `new Date(created_at)`:
- * a JS Date keeps only milliseconds, so members added in the same millisecond
- * tie and the loop order silently flips.
- */
 async function teamNames(tenantId) {
   const users = await userRepository.listUsersByTenant(tenantId);
   return users
@@ -218,18 +348,7 @@ async function teamNames(tenantId) {
 
 /* ------------------------------------------------------------------ sync */
 
-/**
- * Turns rows from any lead source (a Google Sheet, a Meta lead form) into
- * leads: column matching, trip, phone de-duplication against leads and
- * bookings, assignment, and the insert with its timeline note.
- *
- * `source` carries the settings the agent chose: tripMode, tripName,
- * tripColumn, columnMapping, assignMode, assignedTo, defaultStage, sourceLabel
- * and the round-robin position (rrCursor).
- *
- * @returns {Promise<{imported: number, skippedDuplicates: number, skippedInvalid: number, rrCursor: number}>}
- */
-async function importRows(source, columns, rows, { timelineNote, actor }) {
+async function importRows(source, columns, rows, { timelineNote, actor, startRowNumber = 1 }) {
   const mapping = resolveMapping(columns, source.columnMapping);
   if (mapping.phone === undefined) {
     const err = new Error('No phone column found. Open Edit and choose which column holds the phone number.');
@@ -238,6 +357,7 @@ async function importRows(source, columns, rows, { timelineNote, actor }) {
   }
 
   const tenantId = source.tenantId;
+  const duplicateAction = source.duplicateAction || 'skip';
   const [leadPhones, bookingPhones, team] = await Promise.all([
     leadRepository.listPhoneKeys(tenantId),
     leadRepository.listBookingPhoneKeys(tenantId),
@@ -245,12 +365,23 @@ async function importRows(source, columns, rows, { timelineNote, actor }) {
   ]);
 
   const { kept, skipped } = buildImportRows({
-    rows, columns, sheet: source, mapping,
+    rows,
+    columns,
+    sheet: source,
+    mapping,
     knownPhones: new Set([...leadPhones, ...bookingPhones]),
+    startRowNumber,
   });
-  const out = { imported: 0, skippedInvalid: skipped.invalid, skippedDuplicates: skipped.duplicates, rrCursor: source.rrCursor || 0 };
 
-  // A named agent who has since left the team would own leads nobody sees.
+  const out = {
+    total: rows.length,
+    imported: 0,
+    updated: 0,
+    skippedDuplicates: skipped.duplicates,
+    skippedInvalid: skipped.invalid,
+    rrCursor: source.rrCursor || 0,
+  };
+
   const fixedAgent = source.assignMode === 'agent' && team.includes(source.assignedTo) ? source.assignedTo : '';
   kept.forEach((cells, i) => {
     if (source.assignMode === 'agent') cells[IMPORT_SHAPE.assignedTo] = fixedAgent;
@@ -263,84 +394,136 @@ async function importRows(source, columns, rows, { timelineNote, actor }) {
     const imported = await leadImportService.importLeads(tenantId, {
       rows: kept,
       mapping: IMPORT_SHAPE,
-      defaults: { source: source.sourceLabel || SOURCE_DEFAULT, stage: source.defaultStage },
-      duplicateAction: 'skip',
+      defaults: {
+        source: source.sourceLabel || SOURCE_DEFAULT,
+        stage: source.defaultStage,
+        leadSheetId: source.id || null,
+      },
+      duplicateAction,
       timelineNote,
     }, actor);
     out.imported = imported.imported;
+    out.updated = imported.updated || 0;
     out.skippedDuplicates += imported.skippedDuplicates;
     out.skippedInvalid += imported.skippedInvalid;
 
-    await announceNewLeads(tenantId, kept.some((c) => !c[IMPORT_SHAPE.assignedTo]));
+    if (out.imported > 0) {
+      await announceNewLeads(tenantId, kept.some((c) => !c[IMPORT_SHAPE.assignedTo]));
+    }
   }
   return out;
 }
 
 /**
- * Reads the new rows of one sheet and turns them into leads.
- *
- * Never throws for a problem with the sheet itself (private, deleted, empty):
- * that is recorded on the sheet and shown on the Settings screen, which is
- * where the agent can fix it. `fetchRows` is a parameter so tests can run
- * without Google.
- *
- * @returns {Promise<{status: 'ok'|'error'|'busy', imported: number, skippedDuplicates: number, skippedInvalid: number, error?: string}>}
+ * Reads new (and modified, when duplicateAction === 'update') rows of one sheet
+ * via Google Sheets API v4 (or injected `fetchRows` in tests) and syncs them into CRM leads.
  */
-async function syncSheet(sheetId, { fetchRows = fetchSheetRows } = {}) {
+async function syncSheet(sheetId, { fetchRows } = {}) {
   const sheet = await leadSheetRepository.claim(sheetId);
-  if (!sheet) return { status: 'busy', imported: 0, skippedDuplicates: 0, skippedInvalid: 0 };
+  if (!sheet) return { status: 'busy', total: 0, imported: 0, updated: 0, skippedDuplicates: 0, skippedInvalid: 0 };
 
-  const result = { status: 'ok', imported: 0, skippedDuplicates: 0, skippedInvalid: 0 };
+  const result = { status: 'ok', total: 0, imported: 0, updated: 0, skippedDuplicates: 0, skippedInvalid: 0 };
   let lastRowCount = sheet.lastRowCount;
   let rrCursor = sheet.rrCursor;
+  let nextHashes = { ...(sheet.rowHashes || {}) };
 
   try {
-    const matrix = await fetchRows(sheet.sheetId, sheet.gid);
-    if (matrix.length === 0) throw new Error('The sheet is empty. Add a header row and the form columns.');
+    const matrix = fetchRows
+      ? await fetchRows(sheet.sheetId, sheet.gid, sheet)
+      : await fetchPrivateSheetRows(sheet.tenantId, sheet.sheetId, sheet.gid, sheet.sheetTabName);
+
+    if (matrix.length === 0) throw new Error('The worksheet is empty. Add a header row and lead columns.');
 
     const columns = headersOf(matrix);
     const body = matrix.slice(1);
 
-    // Connected with "only new leads": everything already in the sheet is history.
     if (!sheet.lastSyncedAt && sheet.skipExisting) {
       lastRowCount = body.length;
+      nextHashes = {};
+      body.forEach((row, idx) => {
+        nextHashes[String(idx + 1)] = hashRow(row);
+      });
     } else {
-      // Rows were deleted from the sheet; start counting from what is there now.
-      if (body.length < lastRowCount) lastRowCount = body.length;
+      // Rows deleted from the sheet: adjust cursor safely, NEVER delete CRM leads.
+      if (body.length < lastRowCount) {
+        lastRowCount = body.length;
+        for (const k of Object.keys(nextHashes)) {
+          if (Number(k) > body.length) delete nextHashes[k];
+        }
+      }
 
-      const fresh = body.slice(lastRowCount, lastRowCount + MAX_ROWS_PER_SYNC);
-      lastRowCount += fresh.length;
+      const changedRows = [];
+      if (sheet.duplicateAction === 'update' && lastRowCount > 0) {
+        for (let i = 0; i < Math.min(lastRowCount, body.length); i += 1) {
+          const rowNum = i + 1;
+          const h = hashRow(body[i]);
+          if (nextHashes[String(rowNum)] && nextHashes[String(rowNum)] !== h) {
+            changedRows.push({ rowNum, cells: body[i] });
+          }
+          nextHashes[String(rowNum)] = h;
+        }
+      }
 
-      if (fresh.length > 0) {
+      const freshSlice = body.slice(lastRowCount, lastRowCount + MAX_ROWS_PER_SYNC);
+      const freshRows = freshSlice.map((cells, i) => {
+        const rowNum = lastRowCount + i + 1;
+        nextHashes[String(rowNum)] = hashRow(cells);
+        return { rowNum, cells };
+      });
+      lastRowCount += freshSlice.length;
+
+      const batch = [...changedRows, ...freshRows];
+      result.total = batch.length;
+
+      if (batch.length > 0) {
         try {
-          const done = await importRows(sheet, columns, fresh, {
+          const done = await importRows(sheet, columns, batch, {
             timelineNote: `Lead automatically captured from Google Sheet: ${sheet.name}`,
-            actor: 'Google Sheet',
+            actor: 'Google Sheets',
           });
           Object.assign(result, done);
           rrCursor = done.rrCursor;
         } catch (err) {
-          // Rows are left unread so they import once the agent fixes the mapping.
-          if (err.unread) lastRowCount = sheet.lastRowCount;
+          if (err.unread) {
+            lastRowCount = sheet.lastRowCount;
+            nextHashes = { ...(sheet.rowHashes || {}) };
+          }
           throw err;
         }
       }
     }
 
+    const summary = {
+      total: result.total,
+      imported: result.imported,
+      updated: result.updated,
+      skipped: result.skippedDuplicates,
+      failed: result.skippedInvalid,
+    };
+
     await leadSheetRepository.finish(sheet.id, {
-      lastRowCount, rrCursor, imported: result.imported, status: 'ok',
+      lastRowCount,
+      rrCursor,
+      imported: result.imported,
+      rowHashes: nextHashes,
+      lastSummary: summary,
+      status: 'ok',
     });
   } catch (err) {
     result.status = 'error';
     result.error = err.message;
     logger.warn({ sheet: sheet.id, tenantId: sheet.tenantId, err: err.message }, 'Lead sheet sync failed');
-    await leadSheetRepository.finish(sheet.id, { lastRowCount, rrCursor, status: 'error', error: err.message });
+    await leadSheetRepository.finish(sheet.id, {
+      lastRowCount,
+      rrCursor,
+      status: 'error',
+      error: err.message,
+    });
   }
 
   return result;
 }
 
-/** Tells open browsers the unassigned-lead badge changed. A failure here must not undo the import. */
 async function announceNewLeads(tenantId, anyUnassigned) {
   if (!anyUnassigned) return;
   try {
@@ -353,15 +536,15 @@ async function announceNewLeads(tenantId, anyUnassigned) {
   }
 }
 
-/** Runs every active sheet that is due. Sheets go one after another to keep the load on Google and the database flat. */
 async function syncDueSheets(minutes = 10) {
   const due = await leadSheetRepository.listDue(minutes);
-  const totals = { sheets: due.length, imported: 0, failed: 0 };
+  const totals = { sheets: due.length, imported: 0, updated: 0, failed: 0 };
 
   for (const { id } of due) {
     try {
       const r = await syncSheet(id);
-      totals.imported += r.imported;
+      totals.imported += r.imported || 0;
+      totals.updated += r.updated || 0;
       if (r.status === 'error') totals.failed += 1;
     } catch (err) {
       totals.failed += 1;
@@ -377,7 +560,6 @@ function clampText(value, max) {
   return String(value ?? '').trim().slice(0, max);
 }
 
-/** Validates what the form sent and shapes it for storage. */
 async function normalizeConfig(tenantId, body = {}) {
   const name = clampText(body.name, 120);
   if (!name) throw badRequest('Give the sheet a name, e.g. "Chopta Trek October Leads".');
@@ -397,6 +579,9 @@ async function normalizeConfig(tenantId, body = {}) {
   }
 
   const defaultStage = LEAD_STAGES.includes(body.defaultStage) ? body.defaultStage : 'New';
+  const duplicateAction = body.duplicateAction === 'update' ? 'update' : 'skip';
+  const rawInterval = Number(body.syncIntervalMinutes || 10);
+  const syncIntervalMinutes = VALID_INTERVALS.includes(rawInterval) ? rawInterval : 10;
 
   const columnMapping = {};
   const knownFields = new Set(leadImportService.IMPORT_FIELDS.map((f) => f.key));
@@ -404,10 +589,16 @@ async function normalizeConfig(tenantId, body = {}) {
     if (knownFields.has(field) && header) columnMapping[field] = clampText(header, 200);
   }
 
+  const customFieldColumns = Array.isArray(body.customFieldColumns)
+    ? Array.from(new Set(body.customFieldColumns.map((c) => clampText(c, 120)).filter(Boolean))).slice(0, 20)
+    : [];
+
   return {
     name,
+    spreadsheetTitle: clampText(body.spreadsheetTitle, 200),
     sheetId: ref.sheetId,
-    gid: ref.gid,
+    gid: body.gid ? clampText(body.gid, 30) : ref.gid,
+    sheetTabName: clampText(body.sheetTabName, 200),
     tripMode,
     tripName,
     tripColumn: tripMode === 'column' ? tripColumn : '',
@@ -416,16 +607,20 @@ async function normalizeConfig(tenantId, body = {}) {
     defaultStage,
     sourceLabel: clampText(body.sourceLabel, 60) || SOURCE_DEFAULT,
     columnMapping,
+    customFieldColumns,
+    duplicateAction,
+    autoSync: body.autoSync !== false,
+    syncIntervalMinutes,
     skipExisting: Boolean(body.skipExisting),
   };
 }
 
-/** A sheet as the screen shows it: a link back to the real sheet, nothing internal. */
 function toPublic(sheet) {
   return {
     ...sheet,
     tenantId: undefined,
     rrCursor: undefined,
+    rowHashes: undefined,
     url: `https://docs.google.com/spreadsheets/d/${sheet.sheetId}/edit#gid=${sheet.gid}`,
   };
 }
@@ -435,7 +630,8 @@ async function createSheet(tenantId, body, actor) {
     throw badRequest(`You can connect up to ${MAX_SHEETS_PER_TENANT} sheets. Delete one you no longer use first.`);
   }
   const config = await normalizeConfig(tenantId, body);
-  return toPublic(await leadSheetRepository.insert(tenantId, config, actor));
+  const created = await leadSheetRepository.insert(tenantId, config, actor);
+  return toPublic(created);
 }
 
 async function updateSheet(tenantId, id, body) {
@@ -446,28 +642,33 @@ async function updateSheet(tenantId, id, body) {
 }
 
 /**
- * What the Add Sheet form shows after the link is pasted: the sheet's columns,
- * the mapping we would use and a few rows, so a wrong guess is visible before
- * anything is saved.
+ * Previews headers, sample rows, and suggested field mapping for a private worksheet.
  */
-async function previewSheet(tenantId, sheetUrl, { fetchRows = fetchSheetRows } = {}) {
-  const ref = parseSheetRef(sheetUrl);
+async function previewSheet(tenantId, input, { fetchRows } = {}) {
+  const payload = typeof input === 'string' ? { sheetUrl: input } : (input || {});
+  const ref = parseSheetRef(payload.sheetUrl);
+  const gid = payload.gid ? String(payload.gid) : ref.gid;
+  const tabName = payload.tabName ? String(payload.tabName) : '';
+
   let matrix;
   try {
-    matrix = await fetchRows(ref.sheetId, ref.gid);
+    matrix = fetchRows
+      ? await fetchRows(ref.sheetId, gid)
+      : await fetchPrivateSheetRows(tenantId, ref.sheetId, gid, tabName);
   } catch (err) {
+    if (err.status) throw err;
     throw badRequest(err.message);
   }
-  if (matrix.length === 0) throw badRequest('The sheet is empty. Add a header row and the form columns.');
+  if (matrix.length === 0) throw badRequest('This worksheet is empty. Add a header row and at least one lead row.');
 
   const columns = headersOf(matrix);
   const mapping = leadImportService.suggestMapping(columns);
   return {
     columns,
     mapping: mappingAsHeaders(columns, mapping),
-    sample: matrix.slice(1, 4).map((r) => columns.map((_, i) => String(r[i] ?? '').trim())),
+    sample: matrix.slice(1, 6).map((r) => columns.map((_, i) => String(r[i] ?? '').trim())),
     totalRows: Math.max(0, matrix.length - 1),
-    fields: leadImportService.PUBLIC_FIELDS.filter((f) => ['customerName', 'phone', 'email', 'interest', 'departureDate', 'travelers', 'notes'].includes(f.key)),
+    fields: leadImportService.PUBLIC_FIELDS.filter((f) => f.key !== 'createdAt'),
   };
 }
 
@@ -476,15 +677,22 @@ async function listSheets(tenantId) {
   return sheets.map(toPublic);
 }
 
-/** What the Add Sheet form offers in its dropdowns. */
 async function formOptions(tenantId) {
   const [trips, team] = await Promise.all([leadSheetRepository.listTripNames(tenantId), teamNames(tenantId)]);
-  return { trips, team, stages: LEAD_STAGES, defaultSource: SOURCE_DEFAULT };
+  return {
+    trips,
+    team,
+    stages: LEAD_STAGES,
+    defaultSource: SOURCE_DEFAULT,
+    syncIntervals: VALID_INTERVALS,
+  };
 }
 
 module.exports = {
   MAX_SHEETS_PER_TENANT,
+  VALID_INTERVALS,
   parseSheetRef,
+  inspectSpreadsheet,
   syncSheet,
   syncDueSheets,
   importRows,
@@ -496,7 +704,6 @@ module.exports = {
   listSheets,
   formOptions,
   toPublic,
-  // exported for tests
   cleanPhone,
   resolveMapping,
 };

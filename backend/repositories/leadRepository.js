@@ -16,8 +16,8 @@ async function insertLead(tenantId, leadId, data, now, createdBy, customerId) {
     `INSERT INTO leads (
        tenant_id, lead_id, customer_id, customer_name, email, phone, interest, source, stage,
        assigned_to, notes, next_follow_up_date, created_by, created_at, updated_at, deleted,
-       departure_date, travelers
-     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,FALSE,$16,$17)
+       departure_date, travelers, budget, custom_fields, lead_sheet_id, source_record_id
+     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,FALSE,$16,$17,$18,$19::jsonb,$20,$21)
      RETURNING *`,
     [
       tenantId, leadId, customerId || null, data.customerName, data.email || '', data.phone,
@@ -25,6 +25,8 @@ async function insertLead(tenantId, leadId, data, now, createdBy, customerId) {
       data.assignedTo || '', data.notes || '', data.nextFollowUpDate || null,
       createdBy || '', now, now,
       data.departureDate || '', data.travelers ? Number(data.travelers) : null,
+      data.budget || '', JSON.stringify(data.customFields || {}),
+      data.leadSheetId || null, data.sourceRecordId || '',
     ]
   );
   return rows[0];
@@ -36,14 +38,15 @@ async function updateLead(tenantId, leadId, merged, updatedAt, customerId) {
        customer_name = $1, email = $2, phone = $3, interest = $4, source = $5, stage = $6,
        assigned_to = $7, notes = $8, next_follow_up_date = $9, updated_at = $10, deleted = $11,
        converted_booking_id = $12, customer_id = COALESCE($13, customer_id),
-       departure_date = $14, travelers = $15
-     WHERE tenant_id = $16 AND lead_id = $17
+       departure_date = $14, travelers = $15, budget = $16, custom_fields = $17::jsonb
+     WHERE tenant_id = $18 AND lead_id = $19
      RETURNING *`,
     [
       merged.customerName, merged.email || '', merged.phone, merged.interest || '', merged.source || 'Manual',
       merged.stage || 'New', merged.assignedTo || '', merged.notes || '', merged.nextFollowUpDate || null,
       updatedAt, !!merged.deleted, merged.convertedBookingId || null, customerId,
       merged.departureDate || '', merged.travelers ? Number(merged.travelers) : null,
+      merged.budget || '', JSON.stringify(merged.customFields || {}),
       tenantId, leadId,
     ]
   );
@@ -393,24 +396,103 @@ async function bulkInsertLeads(tenantId, leads, createdBy) {
       lead.interest || '', lead.source || 'Excel Import', lead.stage || 'New', lead.assignedTo || '',
       lead.notes || '', lead.createdAt || new Date().toISOString(), lead.departureDate || '',
       lead.travelers !== null && lead.travelers !== undefined ? Number(lead.travelers) : null,
+      lead.budget || '', JSON.stringify(lead.customFields || {}),
+      lead.leadSheetId || null, lead.sourceRecordId || '',
     ];
     const first = values.length + 1;
     values.push(...cells);
     const p = (offset) => `$${first + offset}`;
     return `($1,${p(0)},${p(1)},${p(2)},${p(3)},${p(4)},${p(5)},${p(6)},${p(7)},${p(8)},${p(9)},$2,`
-      + `${p(10)}::timestamptz,${p(10)}::timestamptz,FALSE,${p(11)},${p(12)})`;
+      + `${p(10)}::timestamptz,${p(10)}::timestamptz,FALSE,${p(11)},${p(12)},${p(13)},${p(14)}::jsonb,${p(15)},${p(16)})`;
   });
 
   const { rows } = await query(
     `INSERT INTO leads (
        tenant_id, lead_id, customer_id, customer_name, email, phone, interest, source, stage,
-       assigned_to, notes, created_by, created_at, updated_at, deleted, departure_date, travelers
+       assigned_to, notes, created_by, created_at, updated_at, deleted, departure_date, travelers,
+       budget, custom_fields, lead_sheet_id, source_record_id
      ) VALUES ${placeholders.join(',')}
      ON CONFLICT (tenant_id, lead_id) DO NOTHING
      RETURNING *`,
     values
   );
   return rows;
+}
+
+/**
+ * Existing active leads indexed by normalized 10-digit phone key so duplicate
+ * handling ('update') can update existing records instead of duplicating them.
+ */
+async function listActiveByPhoneKey(tenantId) {
+  const { rows } = await query(
+    `SELECT *, RIGHT(regexp_replace(phone, '[^0-9]', '', 'g'), 10) AS phone_key
+     FROM leads
+     WHERE tenant_id = $1 AND deleted = FALSE AND phone IS NOT NULL AND phone <> ''
+     ORDER BY created_at DESC`,
+    [tenantId]
+  );
+  const byKey = new Map();
+  for (const r of rows) {
+    if (r.phone_key && !byKey.has(r.phone_key)) byKey.set(r.phone_key, r);
+  }
+  return byKey;
+}
+
+/** Existing leads from a specific sheet keyed by source_record_id. */
+async function listBySheetId(tenantId, sheetId) {
+  const { rows } = await query(
+    `SELECT * FROM leads
+     WHERE tenant_id = $1 AND lead_sheet_id = $2 AND deleted = FALSE AND source_record_id <> ''`,
+    [tenantId, sheetId]
+  );
+  const byRecord = new Map();
+  for (const r of rows) {
+    byRecord.set(r.source_record_id, r);
+  }
+  return byRecord;
+}
+
+/** Updates non-empty lead details in-place when duplicateAction === 'update'. */
+async function updateImportedLead(tenantId, id, patch) {
+  const { rows } = await query(
+    `UPDATE leads SET
+       customer_name = COALESCE(NULLIF($3, ''), customer_name),
+       email = COALESCE(NULLIF($4, ''), email),
+       interest = COALESCE(NULLIF($5, ''), interest),
+       departure_date = COALESCE(NULLIF($6, ''), departure_date),
+       travelers = COALESCE($7, travelers),
+       budget = COALESCE(NULLIF($8, ''), budget),
+       custom_fields = CASE
+         WHEN $9::jsonb = '{}'::jsonb THEN custom_fields
+         ELSE COALESCE(custom_fields, '{}'::jsonb) || $9::jsonb
+       END,
+       notes = CASE
+         WHEN $10 = '' THEN notes
+         WHEN notes = '' THEN $10
+         WHEN POSITION($10 IN notes) > 0 THEN notes
+         ELSE LEFT(notes || E'\n' || $10, 2000)
+       END,
+       lead_sheet_id = COALESCE($11, lead_sheet_id),
+       source_record_id = COALESCE(NULLIF($12, ''), source_record_id),
+       updated_at = now()
+     WHERE tenant_id = $1 AND id = $2
+     RETURNING *`,
+    [
+      tenantId,
+      id,
+      patch.customerName === 'Imported Lead' ? '' : (patch.customerName || ''),
+      patch.email || '',
+      patch.interest || '',
+      patch.departureDate || '',
+      patch.travelers !== null && patch.travelers !== undefined ? Number(patch.travelers) : null,
+      patch.budget || '',
+      JSON.stringify(patch.customFields || {}),
+      patch.notes || '',
+      patch.leadSheetId || null,
+      patch.sourceRecordId || '',
+    ]
+  );
+  return rows[0] || null;
 }
 
 /** One timeline entry per imported lead, so an imported lead has a history like any other. */
@@ -432,7 +514,10 @@ module.exports = {
   countLeadsByAssignee,
   listPhoneKeys,
   listBookingPhoneKeys,
+  listActiveByPhoneKey,
+  listBySheetId,
   bulkInsertLeads,
+  updateImportedLead,
   bulkInsertFollowUps,
   nextLeadSeq,
   getLeadByInstagramSenderId,

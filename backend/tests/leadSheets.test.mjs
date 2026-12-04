@@ -96,10 +96,10 @@ describe('Google Sheet lead sync', () => {
         phone: '9876510001',
         email: 'c1@example.com',
         interest: 'Chopta Tungnath',
-        source: 'Meta Ads',
+        source: 'Google Sheets',
         stage: 'New',
+        budget: '25000',
       });
-      expect(leads[0].notes).toContain('budget: 25000');
       expect(leads[0].notes).toContain('ad_name: Chopta Reel');
       expect(leads[0].notes).not.toContain('id: l:1'); // an ad id says nothing about the customer
     });
@@ -318,9 +318,9 @@ describe('Google Sheet lead sync', () => {
       await expect(connect(tenant.tenantId, { assignMode: 'agent', assignedTo: '' })).rejects.toThrow(/team member/i);
     });
 
-    it('falls back to the New stage and the Meta Ads source', async () => {
+    it('falls back to the New stage and the Google Sheets source', async () => {
       const sheet = await connect(tenant.tenantId, { defaultStage: 'Bogus', sourceLabel: '' });
-      expect(sheet).toMatchObject({ defaultStage: 'New', sourceLabel: 'Meta Ads' });
+      expect(sheet).toMatchObject({ defaultStage: 'New', sourceLabel: 'Google Sheets' });
     });
 
     it('restarts from the top when the sheet is changed to a different tab', async () => {
@@ -346,6 +346,36 @@ describe('Google Sheet lead sync', () => {
       expect(preview.mapping).toMatchObject({ customerName: 'full_name', phone: 'phone_number', email: 'email' });
       expect(preview.totalRows).toBe(1);
       expect(await sheetRepo.listByTenant(tenant.tenantId)).toHaveLength(0);
+    });
+
+    it('updates existing leads instead of duplicating when duplicateAction is update, and tracks custom fields', async () => {
+      await leadService.createLead(tenant.tenantId, { customerName: 'Old Name', phone: '+91 98765 10001' }, 'a@test.com');
+      const sheet = await connect(tenant.tenantId, {
+        duplicateAction: 'update',
+        customFieldColumns: ['ad_name', 'platform'],
+      });
+      const fake = fakeSheet([metaRow(1, { name: 'Updated Customer 1' })]);
+
+      const first = await sheetService.syncSheet(sheet.id, { fetchRows: fake.fetchRows });
+      expect(first).toMatchObject({ status: 'ok', imported: 0, updated: 1 });
+
+      const leads = await leadsOf(tenant.tenantId);
+      expect(leads).toHaveLength(1);
+      expect(leads[0]).toMatchObject({
+        customer_name: 'Updated Customer 1',
+        budget: '25000',
+        custom_fields: { ad_name: 'Chopta Reel', platform: 'ig' },
+      });
+
+      // Modifying the same row in Google Sheets triggers an in-place update on next sync.
+      fake.state.rows[0] = ['l:1', '2026-10-30T10:12:00+05:30', 'Chopta Winter Reel', 'fb', 'Updated Again', 'p:+919876510001', 'c1@example.com', 'January', '35000'];
+      const second = await sheetService.syncSheet(sheet.id, { fetchRows: fake.fetchRows });
+      expect(second).toMatchObject({ status: 'ok', imported: 0, updated: 1 });
+      expect((await leadsOf(tenant.tenantId))[0]).toMatchObject({
+        customer_name: 'Updated Again',
+        budget: '35000',
+        custom_fields: { ad_name: 'Chopta Winter Reel', platform: 'fb' },
+      });
     });
 
     it('turns a private sheet into a message the form can show', async () => {
