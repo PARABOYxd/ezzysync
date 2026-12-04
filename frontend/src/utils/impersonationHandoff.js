@@ -46,7 +46,8 @@ export default async function consumeImpersonationHandoff() {
     // Must go, or a 401 would silently refresh into the previous account.
     localStorage.removeItem('hf_refresh_token');
     window.history.replaceState(null, '', '/dashboard');
+    return null;
   } catch {
-    window.alert('Could not open the agency account. The link may have expired - try again from the admin panel.');
+    return 'Could not open the agency account. The link may have expired - try again from the admin panel.';
   }
 }

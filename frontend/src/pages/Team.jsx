@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth.jsx';
 import { useToast } from '../hooks/useToast.jsx';
+import { useConfirm } from '../hooks/useConfirm.jsx';
 import * as userService from '../services/userService';
 import { getMyPlanStatus } from '../services/planService';
 import Input from '../components/ui/Input.jsx';
@@ -49,6 +50,7 @@ function PermissionMatrix({ permissions, onToggle }) {
 export default function Team() {
   const { user } = useAuth();
   const toast = useToast();
+  const confirm = useConfirm();
   const navigate = useNavigate();
 
   const [members, setMembers] = useState([]);
@@ -227,7 +229,12 @@ export default function Team() {
   };
 
   const handleDelete = async (id) => {
-    if (!window.confirm('Are you sure you want to delete this team member?')) return;
+    const confirmed = await confirm({
+      title: 'Delete team member?',
+      message: 'Are you sure you want to delete this team member?',
+      confirmText: 'Delete',
+    });
+    if (!confirmed) return;
     try {
       await userService.deleteUser(id);
       toast.success('Team member deleted.');

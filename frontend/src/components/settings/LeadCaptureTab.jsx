@@ -3,6 +3,7 @@ import { copyText } from '../../utils/clipboard.js';
 import * as settingsService from '../../services/settingsService';
 import { API_BASE_URL } from '../../services/api';
 import { useToast } from '../../hooks/useToast.jsx';
+import { useConfirm } from '../../hooks/useConfirm.jsx';
 import { Copy, RefreshCw } from 'lucide-react';
 import Button from '../ui/Button.jsx';
 
@@ -65,6 +66,7 @@ function buildEmbedSnippet(publicLeadKey) {
 
 export default function LeadCaptureTab() {
   const toast = useToast();
+  const confirm = useConfirm();
   const [publicLeadKey, setPublicLeadKey] = useState(null);
   const [regenerating, setRegenerating] = useState(false);
 
@@ -74,7 +76,12 @@ export default function LeadCaptureTab() {
   }, []);
 
   const handleRegenerateKey = async () => {
-    if (!window.confirm('Regenerating will break any embed already published on your website. Continue?')) return;
+    const confirmed = await confirm({
+      title: 'Regenerate lead capture link?',
+      message: 'Regenerating will break any embed already published on your website. Continue?',
+      confirmText: 'Regenerate',
+    });
+    if (!confirmed) return;
     setRegenerating(true);
     try {
       const newKey = await settingsService.regeneratePublicLeadKey();

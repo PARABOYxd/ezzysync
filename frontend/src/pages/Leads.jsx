@@ -138,6 +138,8 @@ export default function Leads() {
         if (data.type === 'LEAD_POOL_UPDATED') {
           setPoolCount(data.count || 0);
           loadRef.current?.(); // Refresh the list
+        } else if (data.type === 'LEAD_CREATED' || data.type === 'LEAD_UPDATED') {
+          loadRef.current?.();
         }
       } catch (err) {
         console.error('Error parsing WS message', err);

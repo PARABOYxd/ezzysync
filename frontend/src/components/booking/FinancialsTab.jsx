@@ -5,6 +5,7 @@ import Select from '../ui/Select.jsx';
 import FormRow from '../ui/FormRow.jsx';
 import { formatCurrency, formatDate } from '../../utils/formatters';
 import { useToast } from '../../hooks/useToast.jsx';
+import { useConfirm } from '../../hooks/useConfirm.jsx';
 import * as bookingService from '../../services/bookingService';
 
 const PAYMENT_STATUSES = ['Pending', 'Partial', 'Paid'];
@@ -15,6 +16,7 @@ const PAYMENT_METHODS = ['Cash', 'UPI', 'Bank Transfer', 'Card', 'Cheque', 'Othe
  * new installment; the server rolls it into paid/remaining/status. */
 function PaymentLedger({ bookingId, paid, onTotalsChange }) {
   const toast = useToast();
+  const confirm = useConfirm();
   const [payments, setPayments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [adding, setAdding] = useState(false);
@@ -51,7 +53,12 @@ function PaymentLedger({ bookingId, paid, onTotalsChange }) {
   };
 
   const handleDelete = async (paymentId) => {
-    if (!window.confirm('Remove this payment entry? The booking total will be reduced to match.')) return;
+    const confirmed = await confirm({
+      title: 'Remove payment entry?',
+      message: 'Remove this payment entry? The booking total will be reduced to match.',
+      confirmText: 'Remove',
+    });
+    if (!confirmed) return;
     try {
       const result = await bookingService.deletePayment(bookingId, paymentId);
       toast.success('Payment removed.');

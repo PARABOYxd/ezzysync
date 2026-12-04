@@ -18,6 +18,7 @@ function toIsoOrNull(value) {
 function rowToLead(row) {
   if (!row) return null;
   return {
+    id: row.id ?? null,
     leadId: row.lead_id,
     customerId: row.customer_id || null,
     customerName: row.customer_name,

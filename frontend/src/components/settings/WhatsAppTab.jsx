@@ -3,6 +3,7 @@ import * as settingsService from '../../services/settingsService';
 import * as whatsappTemplateService from '../../services/whatsappTemplateService';
 import { whatsappWebService } from '../../services/whatsappWebService';
 import { useToast } from '../../hooks/useToast.jsx';
+import { useConfirm } from '../../hooks/useConfirm.jsx';
 import WhatsAppQRModal from '../whatsapp/WhatsAppQRModal.jsx';
 import ConfirmDialog from '../common/ConfirmDialog.jsx';
 import { FileCheck, Sparkles, RefreshCw, MessageSquare, ChevronDown, ChevronUp, Plus, Edit2, Trash2 } from 'lucide-react';
@@ -11,6 +12,7 @@ import Button from '../ui/Button.jsx';
 
 export default function WhatsAppTab({ settings, setSettings }) {
   const toast = useToast();
+  const confirm = useConfirm();
   const templateTextareaRef = useRef(null);
 
   const [confirmModal, setConfirmModal] = useState({ open: false, type: null, title: '', message: '' });
@@ -81,11 +83,15 @@ export default function WhatsAppTab({ settings, setSettings }) {
 
   const handleAiForAllChats = async (enabled) => {
     const count = overview?.ai?.totalChats || 0;
-    if (!window.confirm(
-      enabled
+    const confirmed = await confirm({
+      title: enabled ? 'Let AI answer all chats?' : 'Take all chats back?',
+      message: enabled
         ? `Hand all ${count} existing conversations to the AI? It will start replying to them on its own.`
-        : `Take all ${count} conversations back from the AI? You will reply to them yourself.`
-    )) return;
+        : `Take all ${count} conversations back from the AI? You will reply to them yourself.`,
+      danger: !enabled,
+      confirmText: enabled ? 'Hand over to AI' : 'Take them back',
+    });
+    if (!confirmed) return;
     setApplyingToAll(true);
     try {
       const res = await whatsappWebService.setAiForAllChats(enabled);
@@ -1186,7 +1192,12 @@ export default function WhatsAppTab({ settings, setSettings }) {
                         <button
                           type="button"
                           onClick={async () => {
-                            if (!window.confirm('Delete this template?')) return;
+                            const confirmed = await confirm({
+                              title: 'Delete template?',
+                              message: 'Delete this template? It will be removed from your saved WhatsApp templates.',
+                              confirmText: 'Delete',
+                            });
+                            if (!confirmed) return;
                             try {
                               await whatsappTemplateService.deleteTemplate(t.id);
                               setTemplates((prev) => prev.filter((item) => item.id !== t.id));
