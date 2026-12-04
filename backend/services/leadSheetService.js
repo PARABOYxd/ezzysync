@@ -282,6 +282,8 @@ function buildImportRows({ rows, columns, sheet, mapping, knownPhones, startRowN
     : -1;
 
   const used = new Set(Object.values(mapping));
+  // Non-sheet callers (e.g. Meta Lead Ads) expect form answers like budget in notes too.
+  if (!sheet.sheetId && mapping.budget !== undefined) used.delete(mapping.budget);
   if (tripIndex !== -1) used.add(tripIndex);
 
   const duplicateAction = sheet.duplicateAction || 'skip';
@@ -397,7 +399,7 @@ async function importRows(source, columns, rows, { timelineNote, actor, startRow
       defaults: {
         source: source.sourceLabel || SOURCE_DEFAULT,
         stage: source.defaultStage,
-        leadSheetId: source.id || null,
+        leadSheetId: source.sheetId && source.id ? source.id : null,
       },
       duplicateAction,
       timelineNote,
