@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Loader2, Plus, Wallet, BellRing, IndianRupee } from 'lucide-react';
 import * as bookingService from '../../../services/bookingService';
 import { useToast } from '../../../hooks/useToast.jsx';
+import { useConfirm } from '../../../hooks/useConfirm.jsx';
 import { inr, inputCls, sectionTitleCls, PAYMENT_METHODS, buildReminderText } from './helpers';
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -15,6 +16,7 @@ const today = () => new Date().toISOString().slice(0, 10);
  */
 export default function MoneyTab({ chat, onPaymentRecorded, onSendReminder, sendingReminderType }) {
   const toast = useToast();
+  const confirm = useConfirm();
   const bookingId = chat.formatted_booking_id;
   const [payments, setPayments] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -61,7 +63,13 @@ export default function MoneyTab({ chat, onPaymentRecorded, onSendReminder, send
     if (!(amount > 0)) { toast.error('Enter an amount greater than zero.'); return; }
     if (amount > remaining && remaining > 0) {
       // Allowed (a refund-less overpayment happens), but worth a second look.
-      if (!window.confirm(`${inr(amount)} is more than the ${inr(remaining)} due. Record it anyway?`)) return;
+      const confirmed = await confirm({
+        title: 'Overpayment confirmation',
+        message: `${inr(amount)} is more than the ${inr(remaining)} due. Record it anyway?`,
+        danger: false,
+        confirmText: 'Record payment',
+      });
+      if (!confirmed) return;
     }
     setSaving(true);
     try {

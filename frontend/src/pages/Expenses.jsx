@@ -4,6 +4,7 @@ import * as expenseService from '../services/expenseService';
 import * as bookingService from '../services/bookingService';
 import * as batchService from '../services/batchService';
 import { useToast } from '../hooks/useToast.jsx';
+import { useConfirm } from '../hooks/useConfirm.jsx';
 import { Table, Thead, Tbody, Tr, Th, Td } from '../components/common/Table.jsx';
 import Pagination from '../components/common/Pagination.jsx';
 import Drawer from '../components/common/Drawer.jsx';
@@ -12,6 +13,7 @@ const CATEGORIES = ['Hotel', 'Flight', 'Transport', 'Other'];
 
 export default function Expenses() {
   const toast = useToast();
+  const confirm = useConfirm();
   const [expenses, setExpenses] = useState([]);
   const [bookings, setBookings] = useState([]);
   const [batches, setBatches] = useState([]);
@@ -163,7 +165,12 @@ export default function Expenses() {
   };
 
   const handleDelete = async (id) => {
-    if (!window.confirm('Are you sure you want to delete this expense?')) return;
+    const confirmed = await confirm({
+      title: 'Delete expense?',
+      message: 'Are you sure you want to delete this expense?',
+      confirmText: 'Delete',
+    });
+    if (!confirmed) return;
     try {
       await expenseService.deleteExpense(id);
       toast.success('Expense deleted successfully.');
@@ -227,7 +234,12 @@ export default function Expenses() {
   };
 
   const handleDeleteTemplate = async (id) => {
-    if (!window.confirm('Delete this trip costing template?')) return;
+    const confirmed = await confirm({
+      title: 'Delete costing template?',
+      message: 'Delete this trip costing template?',
+      confirmText: 'Delete',
+    });
+    if (!confirmed) return;
     try {
       await expenseService.deleteTemplate(id);
       toast.success('Template deleted successfully.');

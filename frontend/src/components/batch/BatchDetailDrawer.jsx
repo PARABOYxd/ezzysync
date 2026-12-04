@@ -8,6 +8,7 @@ import * as batchService from '../../services/batchService';
 import * as bookingService from '../../services/bookingService';
 import * as quotationService from '../../services/quotationService';
 import { useToast } from '../../hooks/useToast.jsx';
+import { useConfirm } from '../../hooks/useConfirm.jsx';
 import { formatCurrency, formatDate } from '../../utils/formatters';
 import { Search, Link2, Unlink, Users, MapPin, Calendar, ExternalLink, Wallet, Hourglass, Target } from 'lucide-react';
 
@@ -50,6 +51,7 @@ export default function BatchDetailDrawer({ open, onClose, batchId, onChanged })
   const [searching, setSearching] = useState(false);
   const [itineraryUuid, setItineraryUuid] = useState(null);
   const toast = useToast();
+  const confirm = useConfirm();
 
   const load = () => {
     if (!batchId) return;
@@ -109,7 +111,13 @@ export default function BatchDetailDrawer({ open, onClose, batchId, onChanged })
       // A warning, not a hard stop - the agency decides whether losing the
       // customer is worse than overbooking the seat.
       if (err.response?.data?.code === 'BATCH_CAPACITY_EXCEEDED') {
-        if (window.confirm(`${err.response.data.message}\n\nLink anyway?`)) {
+        const confirmed = await confirm({
+          title: 'Batch capacity exceeded',
+          message: `${err.response.data.message}\n\nLink anyway?`,
+          danger: false,
+          confirmText: 'Link anyway',
+        });
+        if (confirmed) {
           handleLink(booking, true);
         }
         return;
@@ -119,7 +127,12 @@ export default function BatchDetailDrawer({ open, onClose, batchId, onChanged })
   };
 
   const handleUnlink = async (booking) => {
-    if (!window.confirm(`Remove ${booking.customerName} from this batch?`)) return;
+    const confirmed = await confirm({
+      title: 'Remove booking from batch?',
+      message: `Remove ${booking.customerName} from this batch?`,
+      confirmText: 'Remove',
+    });
+    if (!confirmed) return;
     try {
       await batchService.unlinkBooking(batchId, booking.bookingId);
       toast.success('Booking unlinked from batch.');
@@ -131,7 +144,12 @@ export default function BatchDetailDrawer({ open, onClose, batchId, onChanged })
   };
 
   const handleUnlinkLead = async (lead) => {
-    if (!window.confirm(`Remove ${lead.customerName} from this batch?`)) return;
+    const confirmed = await confirm({
+      title: 'Remove lead from batch?',
+      message: `Remove ${lead.customerName} from this batch?`,
+      confirmText: 'Remove',
+    });
+    if (!confirmed) return;
     try {
       await batchService.unlinkLead(batchId, lead.leadId);
       toast.success('Lead unlinked from batch.');
