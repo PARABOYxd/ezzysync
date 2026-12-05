@@ -390,7 +390,7 @@ async function clearUnread(tenantId, chatId) {
  */
 const { shouldScopeToSelf } = require('../config/permissions');
 
-async function listChats(tenantId, search, user = null) {
+async function listChats(tenantId, search, user = null, { limit = 100, offset = 0 } = {}) {
   let sql = `
     SELECT c.*,
            l.lead_id AS formatted_lead_id, l.stage AS lead_stage, l.interest AS lead_interest,
@@ -451,7 +451,12 @@ async function listChats(tenantId, search, user = null) {
     sql += ` AND (c.customer_name ILIKE $${sIdx} OR c.phone ILIKE $${sIdx} OR c.last_message ILIKE $${sIdx})`;
   }
 
-  sql += ` ORDER BY c.last_message_timestamp DESC LIMIT 100`;
+  const safeLimit = Math.min(Math.max(Number.parseInt(limit, 10) || 100, 1), 250);
+  const safeOffset = Math.max(Number.parseInt(offset, 10) || 0, 0);
+  params.push(safeLimit, safeOffset);
+  const limitIdx = params.length - 1;
+  const offsetIdx = params.length;
+  sql += ` ORDER BY c.last_message_timestamp DESC LIMIT $${limitIdx} OFFSET $${offsetIdx}`;
 
   const { rows } = await query(sql, params);
   return rows;
@@ -517,6 +522,7 @@ async function getChatWithContext(tenantId, chatId) {
             l.converted_booking_id AS lead_converted_booking_id,
             l.assigned_to AS lead_assigned_to, l.priority AS lead_priority,
             l.source AS lead_source, l.created_at AS lead_created_at,
+            l.travelers AS lead_travelers, l.departure_date AS lead_departure_date,
             -- The phone as the lead stores it. Customers are keyed on the exact
             -- string, and a chat's number is normalised to 91XXXXXXXXXX, so
             -- anything created from the chat must use this to land on the same

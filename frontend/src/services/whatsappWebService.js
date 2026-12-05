@@ -39,8 +39,18 @@ export const whatsappWebService = {
     return res.data;
   },
 
-  listChats: async (search = '') => {
-    const res = await api.get(`/whatsapp-web/chats${search ? `?search=${encodeURIComponent(search)}` : ''}`);
+  listChats: async (searchOrOpts = '', opts = {}) => {
+    const isObj = typeof searchOrOpts === 'object' && searchOrOpts !== null;
+    const search = isObj ? (searchOrOpts.search || '') : (searchOrOpts || '');
+    const limit = isObj ? searchOrOpts.limit : opts.limit;
+    const offset = isObj ? searchOrOpts.offset : opts.offset;
+
+    const params = {};
+    if (search) params.search = search;
+    if (limit) params.limit = limit;
+    if (offset) params.offset = offset;
+
+    const res = await api.get('/whatsapp-web/chats', { params });
     return res.data;
   },
 

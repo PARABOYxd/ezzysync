@@ -156,7 +156,30 @@ export default function ChatThread({
   };
 
   const applyQuickReply = (reply) => {
-    setInputText(reply.message);
+    const customerName = (selectedChat?.lead_name || selectedChat?.customer_name || '').trim();
+    const firstName = customerName ? customerName.split(/\s+/)[0] : '';
+    const trip = (selectedChat?.lead_interest || selectedChat?.booking_trip || '').trim();
+    const rawPax = selectedChat?.lead_travelers || selectedChat?.booking_members;
+    const pax = rawPax ? String(rawPax) : '';
+    const date = (selectedChat?.lead_departure_date || selectedChat?.booking_departure || '').trim();
+    const company = (user?.companyName || user?.agencyName || user?.tenantName || '').trim();
+
+    const vars = {
+      name: firstName || customerName || 'there',
+      fullname: customerName || 'there',
+      trip,
+      pax,
+      date,
+      company: company || 'our team',
+    };
+
+    const filled = String(reply.message || '').replace(/\{\{?\s*([a-zA-Z_]+)\s*\}?\}/g, (match, rawKey) => {
+      const key = rawKey.toLowerCase();
+      if (!(key in vars)) return match;
+      return vars[key] ? vars[key] : match;
+    });
+
+    setInputText(filled);
     setQuickReplyQuery(null);
   };
 
@@ -384,9 +407,22 @@ export default function ChatThread({
                 {msg.media_url && (
                   <div className="mb-1.5 w-full">
                     {msg.message_type === 'audio' || mediaTypeOf(msg).startsWith('audio/') ? (
-                      <div className="py-1 min-w-[220px]" onClick={(e) => e.stopPropagation()}>
-                        <audio controls className="w-full h-8" preload="metadata">
-                          <source src={msg.media_url} type={mediaTypeOf(msg)} />
+                      <div className="py-1 min-w-[230px] space-y-1.5" onClick={(e) => e.stopPropagation()}>
+                        <div className="flex items-center justify-between gap-2 text-[11px] font-semibold opacity-80">
+                          <span>Voice Note / Audio</span>
+                          {msg.media_url && (
+                            <a
+                              href={msg.media_url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              download
+                              className="underline hover:opacity-100"
+                            >
+                              Download
+                            </a>
+                          )}
+                        </div>
+                        <audio controls src={msg.media_url} className="w-full h-9" preload="metadata">
                           Your browser does not support audio playback.
                         </audio>
                       </div>
