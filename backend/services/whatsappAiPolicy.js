@@ -119,11 +119,17 @@ const DEFAULT_HANDOFF_MESSAGE = 'Connecting you with our travel team right away 
  * Normalises an AI reply that may contain the escalation marker so the tag
  * never leaks to the customer, regardless of which transport sends it.
  */
+function formatForWhatsapp(text) {
+  return String(text || '')
+    .replace(/\*\*([^*\n]+)\*\*/g, '*$1*')
+    .trim();
+}
+
 function parseAiHandoff(rawText) {
-  const text = String(rawText || '').trim();
+  const text = formatForWhatsapp(rawText);
   if (!text) return { reply: null, needsHuman: false };
   if (text.includes(HUMAN_HANDOFF_MARKER)) {
-    const cleaned = text.replace(/\[FALLBACK_HUMAN_NEEDED\]/g, '').trim();
+    const cleaned = formatForWhatsapp(text.replace(/\[FALLBACK_HUMAN_NEEDED\]/g, ''));
     return { reply: cleaned || DEFAULT_HANDOFF_MESSAGE, needsHuman: true };
   }
   return { reply: text, needsHuman: false };
@@ -135,6 +141,7 @@ module.exports = {
   withReplyLock,
   claim,
   release,
+  formatForWhatsapp,
   parseAiHandoff,
   HUMAN_HANDOFF_MARKER,
   DEFAULT_HANDOFF_MESSAGE,
