@@ -62,7 +62,11 @@ async function listTourBatchesForPrompt(tenantId, limit = 10) {
      WHERE tb.tenant_id = $1
        AND tb.deleted = FALSE
        AND COALESCE(tb.status, 'Planning') NOT IN ('Cancelled', 'Completed')
-       AND (tb.departure_date IS NULL OR tb.departure_date >= CURRENT_DATE)
+       AND (
+         tb.departure_date IS NULL
+         OR tb.departure_date !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+         OR tb.departure_date >= TO_CHAR(CURRENT_DATE, 'YYYY-MM-DD')
+       )
      ORDER BY tb.departure_date ASC NULLS LAST
      LIMIT $2`,
     [tenantId, limit]
