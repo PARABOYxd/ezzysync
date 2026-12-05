@@ -19,8 +19,34 @@ const logger = require('../utils/logger').child({ module: 'whatsapp_send' });
  * leaves by the right road.
  */
 
-async function sendText(tenantId, { chat, messageText, mediaBuffer, fileName, mimeType, userId, storedMediaRef = null }) {
+async function assertReadyToSend(tenantId, chat) {
   if (chat.transport === 'cloud_api') {
+    const settings = await settingsService.getSettingsWithSecrets(tenantId);
+    const { phoneNumberId, accessToken } = whatsappService.resolveCloudCredentials(settings);
+    if (phoneNumberId && accessToken) {
+      whatsappWindow.assertCanSendFreeform(chat);
+      return 'cloud_api';
+    }
+    if (await whatsappWebService.hasLiveOrResumableSocket(tenantId)) {
+      return 'web';
+    }
+    const err = new Error('WhatsApp is not connected. Connect QR Web in WhatsApp Live Chat or Cloud API in Settings to send messages.');
+    err.status = 400;
+    throw err;
+  }
+
+  if (await whatsappWebService.hasLiveOrResumableSocket(tenantId)) {
+    return 'web';
+  }
+
+  const err = new Error('WhatsApp is not connected right now. Open WhatsApp Live Chat and scan the QR code to reconnect.');
+  err.status = 400;
+  throw err;
+}
+
+async function sendText(tenantId, { chat, messageText, mediaBuffer, fileName, mimeType, userId, storedMediaRef = null }) {
+  const transport = await assertReadyToSend(tenantId, chat);
+  if (transport === 'cloud_api') {
     // Meta refuses free-form outside the 24-hour window; checked here as well
     // as in the controller because this is the last point before the network.
     whatsappWindow.assertCanSendFreeform(chat);
@@ -212,4 +238,4 @@ async function findOrStartChat(tenantId, { phone, customerName = '', aiEnabled =
   });
 }
 
-module.exports = { isDialablePhone, sendText, sendTemplate, chooseTransportForNewChat, toWhatsAppNumber, findOrStartChat };
+module.exports = { isDialablePhone, assertReadyToSend, sendText, sendTemplate, chooseTransportForNewChat, toWhatsAppNumber, findOrStartChat };

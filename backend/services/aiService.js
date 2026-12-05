@@ -5,7 +5,7 @@ const settingsService = require('./settingsService');
 const logger = require('../utils/logger');
 
 const PRIMARY_GEMINI_MODEL = env.gemini.model;
-const FALLBACK_GEMINI_MODELS = ['gemini-3.5-flash', 'gemini-flash-lite-latest', 'gemini-3.7-flash', 'gemini-3.6-flash'];
+const FALLBACK_GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-flash-lite-latest'];
 const GEMINI_TIMEOUT_MS = env.gemini.timeoutMs;
 
 // JSON schema for Gemini structured output

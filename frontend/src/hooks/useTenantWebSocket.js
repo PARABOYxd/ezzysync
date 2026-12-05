@@ -1,9 +1,26 @@
 import { useEffect, useRef } from 'react';
 import { useAuth } from './useAuth.jsx';
+import { API_BASE_URL } from '../services/api';
 
 let sharedSocket = null;
 const listeners = new Set();
 let reconnectTimer = null;
+
+/**
+ * Resolves the WebSocket endpoint from the configured backend API URL so
+ * Vercel-hosted frontends connect to the backend host rather than themselves.
+ */
+export function resolveWebSocketUrl() {
+  try {
+    if (/^https?:\/\//i.test(API_BASE_URL)) {
+      return `${API_BASE_URL.replace(/^http/i, 'ws').replace(/\/api\/?$/, '')}/ws`;
+    }
+  } catch {
+    // fall back to current origin
+  }
+  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${protocol}//${window.location.host}/ws`;
+}
 
 export function useTenantWebSocket(onMessage) {
   const { user } = useAuth();
@@ -28,9 +45,7 @@ export function useTenantWebSocket(onMessage) {
         return;
       }
 
-      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const host = window.location.host;
-      const wsUrl = `${protocol}//${host}/ws`;
+      const wsUrl = resolveWebSocketUrl();
 
       try {
         sharedSocket = new WebSocket(wsUrl);
@@ -78,6 +93,10 @@ export function useTenantWebSocket(onMessage) {
 
     return () => {
       listeners.delete(listener);
+      if (listeners.size === 0 && reconnectTimer) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
     };
   }, [user?.tenantId]);
 }

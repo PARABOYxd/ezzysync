@@ -817,7 +817,7 @@ async function processInboundMessage(tenantId, { senderJid, senderPhone, pushNam
     }
 
     try {
-      await sock.sendPresenceUpdate('composing', senderJid);
+      await sock.sendPresenceUpdate('composing', senderJid).catch(() => {});
       try {
         const websocketService = require('./websocketService');
         websocketService.broadcastToTenant(tenantId, {
@@ -860,12 +860,18 @@ async function processInboundMessage(tenantId, { senderJid, senderPhone, pushNam
             });
           } catch (e) {}
         }
-        await sock.sendPresenceUpdate('paused', senderJid);
+        await sock.sendPresenceUpdate('paused', senderJid).catch(() => {});
         await whatsappWebRepository.flagChatForHuman(chat.id, 'AI escalated: needs a human');
         logger.warn({ tenantId, senderPhone, chatId: chat.id }, 'AI escalated this chat to a human');
 
         try {
           const websocketService = require('./websocketService');
+          websocketService.broadcastToTenant(tenantId, {
+            type: 'WHATSAPP_HUMAN_HANDOFF_TRIGGERED',
+            chatId: chat.id,
+            phone: senderPhone,
+            customerName: chat.customer_name || 'Customer',
+          });
           websocketService.broadcastToTenant(tenantId, {
             type: 'WHATSAPP_MESSAGE_RECEIVED',
             chatId: chat.id,
@@ -902,7 +908,9 @@ async function processInboundMessage(tenantId, { senderJid, senderPhone, pushNam
           });
         } catch (e) {}
 
-        await sock.sendPresenceUpdate('paused', senderJid);
+        await sock.sendPresenceUpdate('paused', senderJid).catch(() => {});
+      } else {
+        logger.warn({ tenantId, senderPhone, chatId: chat.id }, 'AI reply generation returned empty response');
       }
     } catch (aiErr) {
       logger.error({ err: aiErr, tenantId, senderPhone }, 'Error generating AI WhatsApp auto-reply');
@@ -921,6 +929,8 @@ async function processInboundMessage(tenantId, { senderJid, senderPhone, pushNam
         // ignore
       }
     }
+  } else {
+    logger.info({ tenantId, chatId: chat.id, reason: verdict.reason }, 'Skipping AI auto-reply');
   }
 
   // Auto-fill lead details (trip destination, travelers, dates, name, pickup)
@@ -959,19 +969,47 @@ async function generateAiReplyForChat(tenantId, phone, message) {
   }
 
   // The one point the model is called, so the one point an action is spent.
-  const allowance = await require('./aiUsageService').tryConsume(tenantId, 'autopilot_reply');
+  const aiUsageService = require('./aiUsageService');
+  const allowance = await aiUsageService.tryConsume(tenantId, 'autopilot_reply');
   if (!allowance.ok) {
     logger.info({ tenantId }, 'Monthly AI allowance used up - leaving the chat for a person');
     return { reply: null, needsHuman: false };
   }
 
-  const { reply } = await aiService.generateWhatsappReply(
-    tenantId,
-    { phone, message },
-    { onHistoryError: (err) => logger.warn({ err, tenantId, phone }, 'Could not load chat history for AI context') }
-  );
+  try {
+    const { reply } = await aiService.generateWhatsappReply(
+      tenantId,
+      { phone, message },
+      { onHistoryError: (err) => logger.warn({ err, tenantId, phone }, 'Could not load chat history for AI context') }
+    );
 
-  return aiPolicy.parseAiHandoff(reply);
+    const parsed = aiPolicy.parseAiHandoff(reply);
+    if (!parsed.reply) {
+      await aiUsageService.refund(tenantId);
+    }
+    return parsed;
+  } catch (err) {
+    await aiUsageService.refund(tenantId);
+    throw err;
+  }
+}
+
+function hasLiveSocket(tenantId) {
+  return Boolean(activeSockets.get(tenantId)?.sock?.user);
+}
+
+async function hasLiveOrResumableSocket(tenantId) {
+  if (hasLiveSocket(tenantId)) return true;
+  const stored = await whatsappWebRepository.getSession(tenantId);
+  if (stored?.status === 'connected' || stored?.status === 'connecting') {
+    try {
+      await initWhatsAppSession(tenantId);
+    } catch (err) {
+      logger.warn({ err, tenantId }, 'Resume socket check failed');
+    }
+    return hasLiveSocket(tenantId);
+  }
+  return false;
 }
 
 /**
@@ -1010,14 +1048,18 @@ async function sendManualMessage(tenantId, { chatId, phone, jid: storedJid, mess
 
   const sock = socketData?.sock;
   if (!sock?.user) {
-    throw new Error('WhatsApp is not connected right now. Open the chat page and scan the QR code to reconnect.');
+    const err = new Error('WhatsApp is not connected right now. Open WhatsApp Live Chat and scan the QR code to reconnect.');
+    err.status = 400;
+    throw err;
   }
 
   const caption = (messageText || '').trim();
   const hasMedia = Boolean(mediaBuffer && mimeType);
 
   if (!hasMedia && !caption) {
-    throw new Error('Nothing to send. Type a message or attach a file.');
+    const err = new Error('Nothing to send. Type a message or attach a file.');
+    err.status = 400;
+    throw err;
   }
 
   // Prefer the address the customer actually wrote in from. Deriving it from
@@ -1152,10 +1194,50 @@ async function sendAiCatchUpMessage(tenantId, chatId) {
 
     const replyData = await generateAiReplyForChat(tenantId, chat.phone, last.message_text);
     if (replyData.needsHuman) {
-      // The agent handed this to AI, but AI judged it a human's job. Hand it
-      // straight back rather than leaving autopilot on to fail again.
+      // The agent handed this to AI, but AI judged it a human's job. Send any
+      // brief handoff reply and hand it straight back rather than leaving
+      // autopilot on.
+      if (replyData.reply) {
+        let handoffMsgId;
+        if (onCloudApi) {
+          const settingsService = require('./settingsService');
+          const whatsappService = require('./whatsappService');
+          const settings = await settingsService.getSettingsWithSecrets(tenantId);
+          const result = await whatsappService.sendWhatsAppMessage(
+            { phone: chat.phone, bookingId: 'CHAT' }, settings, null, replyData.reply
+          );
+          handoffMsgId = result?.messages?.[0]?.id || `out_${Date.now()}`;
+        } else {
+          const jid = chat.jid || getJidFromPhone(chat.phone);
+          const sentResult = await sock.sendMessage(jid, { text: replyData.reply });
+          handoffMsgId = sentResult?.key?.id || `out_${Date.now()}`;
+        }
+        await whatsappWebRepository.insertMessage(tenantId, {
+          chatId,
+          messageId: handoffMsgId,
+          direction: 'outbound',
+          sender: 'ai_bot',
+          messageText: replyData.reply,
+          status: 'sent',
+        });
+        await whatsappWebRepository.recordAiReplyOnChat(chatId, replyData.reply);
+      }
       await whatsappWebRepository.flagChatForHuman(chatId, 'AI escalated: needs a human');
       logger.warn({ tenantId, chatId }, 'AI declined takeover and escalated back to a human');
+      try {
+        const websocketService = require('./websocketService');
+        websocketService.broadcastToTenant(tenantId, {
+          type: 'WHATSAPP_HUMAN_HANDOFF_TRIGGERED',
+          chatId,
+          phone: chat.phone,
+          customerName: chat.customer_name || 'Customer',
+        });
+        websocketService.broadcastToTenant(tenantId, {
+          type: 'WHATSAPP_MESSAGE_RECEIVED',
+          chatId,
+          needsHuman: true,
+        });
+      } catch (e) {}
       return { sent: false, reason: 'needs_human' };
     }
     if (!replyData.reply) return { sent: false, reason: 'no_reply' };
@@ -1193,6 +1275,24 @@ async function sendAiCatchUpMessage(tenantId, chatId) {
     }
     aiPolicy.release(chatId);
   }
+}
+
+/**
+ * Replies to recent waiting customer conversations after "Let AI answer all
+ * existing chats" is turned ON, spaced cleanly through the rate limiter.
+ */
+async function catchUpWaitingChats(tenantId, { limit = 10, hours = 12 } = {}) {
+  const waitingIds = await whatsappWebRepository.listWaitingAiChatIds(tenantId, { limit, hours });
+  let replied = 0;
+  for (const chatId of waitingIds) {
+    try {
+      const res = await sendAiCatchUpMessage(tenantId, chatId);
+      if (res?.sent) replied += 1;
+    } catch (err) {
+      logger.warn({ err, tenantId, chatId }, 'Catch-up AI reply failed for chat');
+    }
+  }
+  return { checked: waitingIds.length, replied };
 }
 
 /**
@@ -1393,8 +1493,11 @@ module.exports = {
   shutdownAllSessions,
   initWhatsAppSession,
   getSessionStatus,
+  hasLiveSocket,
+  hasLiveOrResumableSocket,
   disconnectSession,
   sendManualMessage,
   sendAiCatchUpMessage,
+  catchUpWaitingChats,
   autoInitConnectedSessions,
 };
