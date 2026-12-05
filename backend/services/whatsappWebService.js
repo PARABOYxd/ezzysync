@@ -38,6 +38,10 @@ const RESUME_STAGGER_MS = env.whatsapp.resumeStaggerMs;
 // Map to hold active Baileys socket connections per tenantId
 const activeSockets = new Map();
 
+// Single-flight lock so concurrent callers never dial duplicate sockets for one tenant.
+const connectingSessions = new Map();
+const reconnectTimers = new Map();
+
 // Each live session's "write any queued keys now" function, kept so shutdown
 // can persist them instead of losing the last 200ms of key updates.
 const authFlushers = new Map();
@@ -74,23 +78,56 @@ function getJidFromPhone(phone) {
  * a LID -> phone number mapping we can ask instead; if it has not learned the
  * pair yet we fall back to the raw digits so the chat is still recorded.
  */
-async function resolvePhoneFromJid(sock, jid) {
-  // jidNormalizedUser strips the device suffix. Without it a mapped number
-  // comes back as "918928252400:0@s.whatsapp.net" and cleanPhone silently
-  // folds that ":0" into the digits, yielding a 13-digit number that matches
-  // no lead and cannot be dialled.
-  const rawDigits = cleanPhone(jidNormalizedUser(jid).split('@')[0]);
+async function resolvePhoneFromJid(sock, jid, altJid = '') {
+  if (!jid) return '';
+  const normalized = jidNormalizedUser(jid);
+  const rawDigits = cleanPhone(normalized.split('@')[0]);
 
-  if (!isLidUser(jid)) return rawDigits;
+  if (!isLidUser(normalized)) return rawDigits;
+
+  if (altJid) {
+    const normalizedAlt = jidNormalizedUser(altJid);
+    if (!isLidUser(normalizedAlt)) {
+      const altDigits = cleanPhone(normalizedAlt.split('@')[0]);
+      if (altDigits) return altDigits;
+    }
+  }
 
   try {
-    const pn = await sock.signalRepository?.lidMapping?.getPNForLID(jid);
+    const pn = await sock?.signalRepository?.lidMapping?.getPNForLID(normalized);
     if (pn) return cleanPhone(jidNormalizedUser(pn).split('@')[0]);
   } catch (err) {
     logger.warn({ err, jid }, 'Could not map LID to phone number');
   }
 
   return rawDigits;
+}
+
+/**
+ * Resolves normalized Baileys v7 addressing (remoteJid + remoteJidAlt / LID mapping)
+ * into a canonical phone number and routable JID so inbound/outbound threads stay unified.
+ */
+async function resolveMessageAddressing(sock, key = {}) {
+  const rawRemote = key.remoteJid || '';
+  const senderJid = rawRemote ? jidNormalizedUser(rawRemote) : '';
+  const rawAlt = key.remoteJidAlt || key.participantAlt || key.senderPn || key.participantPn || '';
+  const altJid = rawAlt ? jidNormalizedUser(rawAlt) : '';
+
+  const senderPhone = await resolvePhoneFromJid(sock, senderJid, altJid);
+  const pnJid = !isLidUser(senderJid) && senderJid.endsWith('@s.whatsapp.net')
+    ? senderJid
+    : (altJid && !isLidUser(altJid) && altJid.endsWith('@s.whatsapp.net')
+      ? altJid
+      : (senderPhone && (!isLidUser(senderJid) || senderPhone !== cleanPhone(senderJid.split('@')[0]))
+        ? getJidFromPhone(senderPhone)
+        : ''));
+
+  return {
+    senderJid,
+    altJid,
+    senderPhone,
+    preferredSendJid: pnJid || senderJid,
+  };
 }
 
 /**
@@ -152,18 +189,20 @@ function mediaPreview(messageType) {
 function getRawMessage(msg) {
   if (!msg?.message) return {};
   let m = msg.message;
-  while (
-    m.ephemeralMessage?.message ||
-    m.viewOnceMessage?.message ||
-    m.viewOnceMessageV2?.message ||
-    m.documentWithCaptionMessage?.message
-  ) {
-    m = (
+  for (let depth = 0; depth < 6; depth += 1) {
+    const next =
       m.ephemeralMessage?.message ||
       m.viewOnceMessage?.message ||
       m.viewOnceMessageV2?.message ||
-      m.documentWithCaptionMessage?.message
-    );
+      m.viewOnceMessageV2Extension?.message ||
+      m.documentWithCaptionMessage?.message ||
+      m.deviceSentMessage?.message ||
+      m.associatedChildMessage?.message ||
+      m.botInvokeMessage?.message ||
+      m.editedMessage?.message?.protocolMessage?.editedMessage ||
+      m.editedMessage?.message;
+    if (!next) break;
+    m = next;
   }
   return m;
 }
@@ -278,321 +317,336 @@ async function storeInboundMedia(sock, msg, media, tenantId = null) {
   }
 }
 
+function clearReconnectTimer(tenantId) {
+  const timer = reconnectTimers.get(tenantId);
+  if (timer) {
+    clearTimeout(timer);
+    reconnectTimers.delete(tenantId);
+  }
+}
+
+function closeSocketQuietly(sock) {
+  if (!sock) return;
+  try {
+    sock.ev?.removeAllListeners?.();
+    sock.end?.();
+  } catch (e) {}
+}
+
 /**
  * Initializes or gets the active WhatsApp Web Baileys socket for a tenant.
  */
 async function initWhatsAppSession(tenantId, forceNew = false) {
   if (!tenantId) throw new Error('tenantId is required');
 
-  if (activeSockets.has(tenantId) && !forceNew) {
-    const existing = activeSockets.get(tenantId);
-    if (existing.sock?.user) {
-      return existing.sock;
-    }
-  }
-
-  // A session that predates database storage still has its keys on disk.
-  // Importing them here is what stops this change from logging every already
-  // linked agency out and making them scan a fresh QR code.
-  if (!(await whatsappAuthState.hasStoredCreds(tenantId))) {
-    try {
-      await whatsappAuthState.importFromDisk(tenantId, getSessionPath(tenantId));
-    } catch (err) {
-      logger.warn({ tenantId, err }, 'Could not import the on-disk WhatsApp session; a QR scan may be needed');
-    }
+  if (!forceNew && hasLiveSocket(tenantId)) {
+    return activeSockets.get(tenantId).sock;
   }
 
   if (forceNew) {
+    clearReconnectTimer(tenantId);
+  } else if (connectingSessions.has(tenantId)) {
+    return connectingSessions.get(tenantId);
+  }
+
+  const connectPromise = (async () => {
+    clearReconnectTimer(tenantId);
+
+    // A session that predates database storage still has its keys on disk.
+    // Importing them here is what stops this change from logging every already
+    // linked agency out and making them scan a fresh QR code.
+    if (!(await whatsappAuthState.hasStoredCreds(tenantId))) {
+      try {
+        await whatsappAuthState.importFromDisk(tenantId, getSessionPath(tenantId));
+      } catch (err) {
+        logger.warn({ tenantId, err }, 'Could not import the on-disk WhatsApp session; a QR scan may be needed');
+      }
+    }
+
     const existing = activeSockets.get(tenantId);
     if (existing?.sock) {
-      try {
-        existing.sock.ev.removeAllListeners();
-        existing.sock.end();
-      } catch (e) {}
+      closeSocketQuietly(existing.sock);
     }
     activeSockets.delete(tenantId);
 
-    // Only discard the stored keys when there is no usable pairing to keep.
-    //
-    // NOTE: do not test creds.registered here - Baileys only ever sets that
-    // flag on the pairing-code path (Socket/messages-recv.js), so for the QR
-    // flow it stays false forever and this check would delete a perfectly
-    // good session on every reconnect. creds.me.id is what QR pairing fills in.
-    if (!(await whatsappAuthState.isPaired(tenantId))) {
-      await whatsappAuthState.clearAuthState(tenantId);
-    }
-  }
-
-  const { state, saveCreds, flush: flushAuth } = await whatsappAuthState.usePostgresAuthState(tenantId);
-  authFlushers.set(tenantId, flushAuth);
-  const { version, isLatest } = await fetchLatestBaileysVersion();
-  logger.info({ tenantId, version, isLatest }, 'Using Baileys version');
-
-  const sockLogger = logger.child({ module: `baileys_${tenantId}` });
-  sockLogger.level = 'warn';
-
-  const sock = makeWASocket({
-    version,
-    auth: {
-      creds: state.creds,
-      keys: makeCacheableSignalKeyStore(state.keys, sockLogger),
-    },
-    printQRInTerminal: false,
-    logger: sockLogger,
-    browser: Browsers.macOS('Desktop'),
-    syncFullHistory: false,
-    generateHighQualityLinkPreview: false,
-    connectTimeoutMs: 60000,
-    keepAliveIntervalMs: 25000,
-    qrTimeout: 60000,
-    markOnlineOnConnect: true,
-    getMessage: async (key) => {
-      return { conversation: 'Welcome to LeadCRM' };
-    },
-  });
-
-  activeSockets.set(tenantId, { sock, qr: null, status: 'connecting' });
-
-  sock.ev.on('creds.update', saveCreds);
-
-  sock.ev.on('connection.update', async (update) => {
-    const { connection, lastDisconnect, qr } = update;
-
-    if (qr) {
-      try {
-        const qrBase64 = await QRCode.toDataURL(qr, { width: 320, margin: 2 });
-        activeSockets.set(tenantId, { sock, qr: qrBase64, status: 'qrcode' });
-        await whatsappWebRepository.saveQrCode(tenantId, qrBase64);
-      } catch (err) {
-        logger.error({ err }, 'Error generating QR Code data URL');
+    if (forceNew) {
+      // Only discard the stored keys when there is no usable pairing to keep.
+      //
+      // NOTE: do not test creds.registered here - Baileys only ever sets that
+      // flag on the pairing-code path (Socket/messages-recv.js), so for the QR
+      // flow it stays false forever and this check would delete a perfectly
+      // good session on every reconnect. creds.me.id is what QR pairing fills in.
+      if (!(await whatsappAuthState.isPaired(tenantId))) {
+        await whatsappAuthState.clearAuthState(tenantId);
       }
     }
 
-    if (connection === 'close') {
-      const statusCode = lastDisconnect?.error?.output?.statusCode;
+    const { state, saveCreds, flush: flushAuth } = await whatsappAuthState.usePostgresAuthState(tenantId);
+    authFlushers.set(tenantId, flushAuth);
+    const { version, isLatest } = await fetchLatestBaileysVersion();
+    logger.info({ tenantId, version, isLatest }, 'Using Baileys version');
 
-      // 440 (connectionReplaced) means something else has taken over this
-      // session - a second server instance, or WhatsApp Web in a browser.
-      // Reconnecting here just takes it back, the other side takes it again,
-      // and the two spin against each other forever (observed at one cycle
-      // every six seconds). Whoever connected last should keep it, so this
-      // one stands down and waits for a person to reconnect deliberately.
-      const wasReplaced = statusCode === DisconnectReason.connectionReplaced;
-      const shouldReconnect = statusCode !== DisconnectReason.loggedOut && !wasReplaced;
+    const sockLogger = logger.child({ module: `baileys_${tenantId}` });
+    sockLogger.level = 'warn';
 
-      logger.warn(
-        { tenantId, statusCode, shouldReconnect, wasReplaced },
-        'WhatsApp Web socket connection closed'
-      );
-
-      if (wasReplaced) {
+    const sock = makeWASocket({
+      version,
+      auth: {
+        creds: state.creds,
+        keys: makeCacheableSignalKeyStore(state.keys, sockLogger),
+      },
+      printQRInTerminal: false,
+      logger: sockLogger,
+      browser: Browsers.macOS('Desktop'),
+      syncFullHistory: false,
+      generateHighQualityLinkPreview: false,
+      connectTimeoutMs: 60000,
+      keepAliveIntervalMs: 25000,
+      qrTimeout: 60000,
+      markOnlineOnConnect: true,
+      getMessage: async (key) => {
         try {
-          sock.ev.removeAllListeners();
-          sock.end();
-        } catch (e) {}
-        activeSockets.delete(tenantId);
-        await whatsappWebRepository.setSessionStatus(tenantId, 'disconnected');
-        logger.error(
-          { tenantId },
-          'WhatsApp session was taken over by another client. Not reconnecting - check for a second server instance or WhatsApp Web open elsewhere.'
-        );
-        return;
-      }
-
-      if (statusCode === DisconnectReason.loggedOut) {
-        // WhatsApp has revoked this device from the phone's side. The keys are
-        // dead, so they go - keeping them would only make the next boot try to
-        // resume a login that no longer exists.
-        try {
-          await whatsappAuthState.clearAuthState(tenantId);
-        } catch (err) {
-          logger.warn({ tenantId, err }, 'Could not clear stored WhatsApp auth after logout');
+          const text = await whatsappWebRepository.getMessageTextByMessageId(tenantId, key?.id);
+          return text ? { conversation: text } : undefined;
+        } catch {
+          return undefined;
         }
-        try {
-          fs.rmSync(getSessionPath(tenantId), { recursive: true, force: true });
-        } catch (e) {}
-        activeSockets.delete(tenantId);
-        await whatsappWebRepository.markLoggedOut(tenantId);
-      } else {
-        // 515 (restartRequired) is the normal step right after a QR scan:
-        // WhatsApp pairs the device, drops the socket, and expects us to dial
-        // back with the freshly saved creds. Reporting it as 'disconnected'
-        // would both flash the QR back up in the UI and hide the session from
-        // autoInitConnectedSessions(), which only resumes 'connected' rows.
-        const isRestart = statusCode === DisconnectReason.restartRequired;
-        const nextStatus = isRestart ? 'connecting' : 'disconnected';
+      },
+    });
 
-        // Never paired: a QR was shown and nobody scanned it before it
-        // expired. Reconnecting here minted a fresh session and QR every five
-        // seconds, forever - for an agency that clicked Connect and walked
-        // away, and even for a tenant that had since been deleted. Each round
-        // does Signal key work on the main thread; in the QA run a handful of
-        // these loops froze the whole API for up to 46 seconds at a time.
-        // Stop, and let the person ask for a new QR when they are ready.
-        const paired = Boolean(state.creds?.me?.id);
-        if (!paired && !isRestart) {
-          try {
-            sock.ev.removeAllListeners();
-            sock.end();
-          } catch (e) {}
-          activeSockets.delete(tenantId);
-          await whatsappWebRepository.setSessionStatus(tenantId, 'disconnected').catch(() => {});
-          logger.info({ tenantId, statusCode }, 'WhatsApp QR expired without a scan - not reconnecting until the user asks for a new one');
+    activeSockets.set(tenantId, { sock, qr: null, status: 'connecting' });
+
+    sock.ev.on('creds.update', saveCreds);
+
+    sock.ev.on('connection.update', async (update) => {
+      const { connection, lastDisconnect, qr } = update;
+
+      if (qr) {
+        try {
+          const qrBase64 = await QRCode.toDataURL(qr, { width: 320, margin: 2 });
+          activeSockets.set(tenantId, { sock, qr: qrBase64, status: 'qrcode' });
+          await whatsappWebRepository.saveQrCode(tenantId, qrBase64);
+        } catch (err) {
+          logger.error({ err }, 'Error generating QR Code data URL');
+        }
+      }
+
+      if (connection === 'close') {
+        const currentEntry = activeSockets.get(tenantId);
+        // Ignore close events emitted by an older socket already replaced by a newer attempt.
+        if (currentEntry?.sock && currentEntry.sock !== sock) {
+          closeSocketQuietly(sock);
           return;
         }
 
-        activeSockets.set(tenantId, { sock: null, qr: null, status: nextStatus });
-        await whatsappWebRepository.setSessionStatus(tenantId, nextStatus);
-        if (shouldReconnect) {
-          setTimeout(() => {
-            initWhatsAppSession(tenantId).catch((err) => {
-              logger.error({ err, tenantId }, 'WhatsApp Web reconnect attempt failed');
-            });
-          }, isRestart ? 1000 : 5000);
+        const statusCode = lastDisconnect?.error?.output?.statusCode;
+        const wasReplaced = statusCode === DisconnectReason.connectionReplaced;
+        const shouldReconnect = statusCode !== DisconnectReason.loggedOut && !wasReplaced;
+
+        logger.warn(
+          { tenantId, statusCode, shouldReconnect, wasReplaced },
+          'WhatsApp Web socket connection closed'
+        );
+
+        closeSocketQuietly(sock);
+
+        if (wasReplaced) {
+          clearReconnectTimer(tenantId);
+          activeSockets.delete(tenantId);
+          await whatsappWebRepository.setSessionStatus(tenantId, 'disconnected');
+          logger.error(
+            { tenantId },
+            'WhatsApp session was taken over by another client. Not reconnecting - check for a second server instance or WhatsApp Web open elsewhere.'
+          );
+          return;
         }
+
+        if (statusCode === DisconnectReason.loggedOut) {
+          clearReconnectTimer(tenantId);
+          try {
+            await whatsappAuthState.clearAuthState(tenantId);
+          } catch (err) {
+            logger.warn({ tenantId, err }, 'Could not clear stored WhatsApp auth after logout');
+          }
+          try {
+            fs.rmSync(getSessionPath(tenantId), { recursive: true, force: true });
+          } catch (e) {}
+          activeSockets.delete(tenantId);
+          await whatsappWebRepository.markLoggedOut(tenantId);
+        } else {
+          const isRestart = statusCode === DisconnectReason.restartRequired;
+          const nextStatus = isRestart ? 'connecting' : 'disconnected';
+
+          const paired = Boolean(state.creds?.me?.id);
+          if (!paired && !isRestart) {
+            clearReconnectTimer(tenantId);
+            activeSockets.delete(tenantId);
+            await whatsappWebRepository.setSessionStatus(tenantId, 'disconnected').catch(() => {});
+            logger.info({ tenantId, statusCode }, 'WhatsApp QR expired without a scan - not reconnecting until the user asks for a new one');
+            return;
+          }
+
+          activeSockets.set(tenantId, { sock: null, qr: null, status: nextStatus });
+          await whatsappWebRepository.setSessionStatus(tenantId, nextStatus);
+          if (shouldReconnect && !reconnectTimers.has(tenantId)) {
+            const timer = setTimeout(() => {
+              reconnectTimers.delete(tenantId);
+              initWhatsAppSession(tenantId).catch((err) => {
+                logger.error({ err, tenantId }, 'WhatsApp Web reconnect attempt failed');
+              });
+            }, isRestart ? 1000 : 5000);
+            reconnectTimers.set(tenantId, timer);
+          }
+        }
+      } else if (connection === 'open') {
+        clearReconnectTimer(tenantId);
+        // sock.user.id is "919136520538:66@s.whatsapp.net" — jidNormalizedUser strips
+        // the device suffix (:66) so cleanPhone only keeps the actual phone digits.
+        const phoneNumber = cleanPhone(jidNormalizedUser(sock.user?.id || '').split('@')[0]);
+        logger.info({ tenantId, phoneNumber }, 'WhatsApp Web connected successfully!');
+
+        activeSockets.set(tenantId, { sock, qr: null, status: 'connected' });
+        await whatsappWebRepository.markConnected(tenantId, phoneNumber);
       }
-    } else if (connection === 'open') {
-      // sock.user.id is "919136520538:66@s.whatsapp.net" — jidNormalizedUser strips
-      // the device suffix (:66) so cleanPhone only keeps the actual phone digits.
-      const phoneNumber = cleanPhone(jidNormalizedUser(sock.user?.id || '').split('@')[0]);
-      logger.info({ tenantId, phoneNumber }, 'WhatsApp Web connected successfully!');
+    });
 
-      activeSockets.set(tenantId, { sock, qr: null, status: 'connected' });
-      await whatsappWebRepository.markConnected(tenantId, phoneNumber);
-    }
-  });
+    // Handle incoming messages
+    sock.ev.on('messages.upsert', async ({ messages, type }) => {
+      if (type !== 'notify' && type !== 'append') return;
+      const isOfflineBacklog = type === 'append';
 
-  // Handle incoming messages
-  sock.ev.on('messages.upsert', async ({ messages, type }) => {
-    // Baileys labels a message 'notify' when it arrives live and 'append' when
-    // WhatsApp is delivering one that queued while this device was offline
-    // (Socket/messages-recv.js: `node.attrs.offline ? 'append' : 'notify'`).
-    //
-    // Only accepting 'notify' meant every message sent while the session was
-    // down - a restart, a dropped socket, a night with the server off - was
-    // thrown away on reconnect. It never reached the inbox, never created a
-    // lead, and the agent had no idea it existed.
-    if (type !== 'notify' && type !== 'append') return;
-    const isOfflineBacklog = type === 'append';
+      for (const msg of messages) {
+        if (!msg.message) {
+          if (msg.messageStubType) {
+            logger.warn(
+              {
+                tenantId,
+                remoteJid: msg.key?.remoteJid,
+                remoteJidAlt: msg.key?.remoteJidAlt,
+                fromMe: msg.key?.fromMe,
+                stubType: msg.messageStubType,
+                stubParams: msg.messageStubParameters,
+              },
+              'WhatsApp message arrived without decrypted payload (stub)'
+            );
+          }
+          continue;
+        }
 
-    for (const msg of messages) {
-      if (!msg.message) continue;
+        const rawRemoteJid = msg.key.remoteJid;
+        if (!rawRemoteJid) continue;
 
-      const senderJid = msg.key.remoteJid;
-      if (!senderJid) continue;
+        if (
+          isJidGroup(rawRemoteJid) ||
+          isJidBroadcast(rawRemoteJid) ||
+          isJidNewsletter(rawRemoteJid)
+        ) {
+          continue;
+        }
 
-      // Only 1:1 customer conversations become CRM chats/leads. Groups,
-      // status updates, broadcast lists and newsletters all carry a JID whose
-      // user part is not a person's number, so ingesting them created leads
-      // keyed on a group id (the "120363..." rows) that no one can call.
-      if (
-        isJidGroup(senderJid) ||
-        isJidBroadcast(senderJid) ||
-        isJidNewsletter(senderJid)
-      ) {
-        continue;
-      }
+        const { senderJid, altJid, senderPhone, preferredSendJid } = await resolveMessageAddressing(sock, msg.key);
+        const messageText = extractMessageText(msg);
+        const pushName = msg.pushName || 'WhatsApp Contact';
+        const messageId = (msg.key?.id && String(msg.key.id).trim())
+          ? String(msg.key.id).trim()
+          : `in_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+        const media = extractMediaInfo(msg);
 
-      const senderPhone = await resolvePhoneFromJid(sock, senderJid);
-      const messageText = extractMessageText(msg);
-      const pushName = msg.pushName || 'WhatsApp Contact';
-      const messageId = (msg.key?.id && String(msg.key.id).trim())
-        ? String(msg.key.id).trim()
-        : `in_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
-      const media = extractMediaInfo(msg);
+        if (!messageText && !media) {
+          logger.debug(
+            { tenantId, senderPhone, messageKeys: Object.keys(msg.message || {}) },
+            'Skipping non-renderable WhatsApp message with no text or media'
+          );
+          continue;
+        }
 
-      // A photo with no caption is a real message. Only skip when there is
-      // neither text nor an attachment - reactions, receipts and the like.
-      if (!messageText && !media) continue;
+        if (msg.key.fromMe) {
+          try {
+            const mediaUrl = media ? await storeInboundMedia(sock, msg, media, tenantId) : null;
+            await recordOwnOutgoingMessage(tenantId, {
+              senderPhone,
+              senderJid: preferredSendJid || senderJid,
+              altJid,
+              messageText,
+              messageId,
+              messageType: media ? media.type : 'text',
+              mediaUrl,
+              sentAt: msg.messageTimestamp ? Number(msg.messageTimestamp) : null,
+            });
+          } catch (err) {
+            logger.error({ err, tenantId, senderPhone }, 'Error recording message sent from the phone');
+          }
+          continue;
+        }
 
-      // A message the linked account sent itself. That is either the agent
-      // replying from their own phone - which the CRM was dropping entirely,
-      // so the thread looked one-sided - or an echo of something this server
-      // just sent, which the message_id conflict swallows.
-      if (msg.key.fromMe) {
         try {
           const mediaUrl = media ? await storeInboundMedia(sock, msg, media, tenantId) : null;
-          await recordOwnOutgoingMessage(tenantId, {
+
+          const ageSeconds = msg.messageTimestamp
+            ? Math.max(0, Math.floor(Date.now() / 1000) - Number(msg.messageTimestamp))
+            : 0;
+          const allowAiReply = !isOfflineBacklog || ageSeconds < AI_REPLY_MAX_AGE_SECONDS;
+
+          if (isOfflineBacklog) {
+            logger.info(
+              { tenantId, senderPhone, ageSeconds, allowAiReply },
+              'Recording a message that arrived while the session was offline'
+            );
+          }
+
+          await processInboundMessage(tenantId, {
+            senderJid: preferredSendJid || senderJid,
+            altJid: altJid || (preferredSendJid !== senderJid ? senderJid : null),
             senderPhone,
+            pushName,
             messageText,
             messageId,
+            sock,
             messageType: media ? media.type : 'text',
             mediaUrl,
-            // The time WhatsApp sent it. Without this these were stamped at
-            // ingest, so on a backlog sync every message the agent had sent
-            // from their own phone landed at the moment of the sync - after
-            // all the customer's messages, which do carry real times. The
-            // thread then read as "everything they said, then everything I
-            // said" instead of a conversation.
+            allowAiReply,
             sentAt: msg.messageTimestamp ? Number(msg.messageTimestamp) : null,
+            ad: adReferral.fromBaileys(getRawMessage(msg)),
           });
         } catch (err) {
-          logger.error({ err, tenantId, senderPhone }, 'Error recording message sent from the phone');
+          logger.error({ err, tenantId, senderPhone }, 'Error processing inbound WhatsApp message');
         }
-        continue;
       }
+    });
 
-      try {
-        const mediaUrl = media ? await storeInboundMedia(sock, msg, media, tenantId) : null;
+    // Handle message status updates (Delivery & Blue Ticks)
+    sock.ev.on('messages.update', async (updates) => {
+      for (const update of updates) {
+        if (update.update?.status) {
+          let statusStr = 'sent';
+          if (update.update.status === 3) statusStr = 'delivered';
+          if (update.update.status === 4) statusStr = 'read'; // Blue Ticks!
 
-        // Backlog messages are always recorded, but the AI only answers ones
-        // that are still fresh. Coming back after an hour and firing a reply
-        // at every queued message at once reads as a malfunction to the
-        // customer, and the older ones deserve a person anyway.
-        const ageSeconds = msg.messageTimestamp
-          ? Math.max(0, Math.floor(Date.now() / 1000) - Number(msg.messageTimestamp))
-          : 0;
-        const allowAiReply = !isOfflineBacklog || ageSeconds < AI_REPLY_MAX_AGE_SECONDS;
-
-        if (isOfflineBacklog) {
-          logger.info(
-            { tenantId, senderPhone, ageSeconds, allowAiReply },
-            'Recording a message that arrived while the session was offline'
-          );
+          try {
+            await whatsappWebRepository.updateMessageStatus(tenantId, update.key.id, statusStr);
+          } catch (err) {
+            logger.warn({ err, messageId: update.key.id }, 'Error updating message status');
+          }
         }
-
-        await processInboundMessage(tenantId, {
-          senderJid,
-          senderPhone,
-          pushName,
-          messageText,
-          messageId,
-          sock,
-          messageType: media ? media.type : 'text',
-          mediaUrl,
-          allowAiReply,
-          sentAt: msg.messageTimestamp ? Number(msg.messageTimestamp) : null,
-          ad: adReferral.fromBaileys(getRawMessage(msg)),
-        });
-      } catch (err) {
-        logger.error({ err, tenantId, senderPhone }, 'Error processing inbound WhatsApp message');
       }
+    });
+
+    // The agent's address book, so a message from family is not mistaken for an enquiry.
+    sock.ev.on('contacts.upsert', (contacts) => { rememberAddressBook(sock, tenantId, contacts); });
+    sock.ev.on('contacts.update', (contacts) => { rememberAddressBook(sock, tenantId, contacts); });
+    sock.ev.on('messaging-history.set', ({ contacts }) => { rememberAddressBook(sock, tenantId, contacts); });
+
+    return sock;
+  })();
+
+  connectingSessions.set(tenantId, connectPromise);
+  try {
+    return await connectPromise;
+  } finally {
+    if (connectingSessions.get(tenantId) === connectPromise) {
+      connectingSessions.delete(tenantId);
     }
-  });
-
-  // Handle message status updates (Delivery & Blue Ticks)
-  sock.ev.on('messages.update', async (updates) => {
-    for (const update of updates) {
-      if (update.update?.status) {
-        let statusStr = 'sent';
-        if (update.update.status === 3) statusStr = 'delivered';
-        if (update.update.status === 4) statusStr = 'read'; // Blue Ticks!
-
-        try {
-          await whatsappWebRepository.updateMessageStatus(tenantId, update.key.id, statusStr);
-        } catch (err) {
-          logger.warn({ err, messageId: update.key.id }, 'Error updating message status');
-        }
-      }
-    }
-  });
-
-  // The agent's address book, so a message from family is not mistaken for an enquiry.
-  sock.ev.on('contacts.upsert', (contacts) => { rememberAddressBook(sock, tenantId, contacts); });
-  sock.ev.on('contacts.update', (contacts) => { rememberAddressBook(sock, tenantId, contacts); });
-  sock.ev.on('messaging-history.set', ({ contacts }) => { rememberAddressBook(sock, tenantId, contacts); });
-
-  return sock;
+  }
 }
 
 /**
@@ -607,8 +661,8 @@ async function initWhatsAppSession(tenantId, forceNew = false) {
  * for every number they message from their phone would fill the CRM with
  * people who are not customers.
  */
-async function recordOwnOutgoingMessage(tenantId, { senderPhone, messageText, messageId, messageType = 'text', mediaUrl = null, sentAt = null }) {
-  const chat = await whatsappWebRepository.findChatByPhone(tenantId, senderPhone);
+async function recordOwnOutgoingMessage(tenantId, { senderPhone, senderJid = null, altJid = null, messageText, messageId, messageType = 'text', mediaUrl = null, sentAt = null }) {
+  const chat = await whatsappWebRepository.findChatByPhone(tenantId, senderPhone, senderJid, altJid);
   if (!chat) return;
 
   const inserted = await whatsappWebRepository.insertMessage(tenantId, {
@@ -683,11 +737,11 @@ async function isPersonalContact(tenantId, phone) {
   return whatsappWebRepository.isSavedContact(tenantId, phone);
 }
 
-async function processInboundMessage(tenantId, { senderJid, senderPhone, pushName, messageText, messageId, sock, messageType = 'text', mediaUrl = null, allowAiReply = true, sentAt = null, ad = null }) {
+async function processInboundMessage(tenantId, { senderJid, altJid = null, senderPhone, pushName, messageText, messageId, sock, messageType = 'text', mediaUrl = null, allowAiReply = true, sentAt = null, ad = null }) {
   // What the chat list shows. A caption when there is one, otherwise a short
   // stand-in so an attachment-only message is not a blank row.
   const preview = messageText || mediaPreview(messageType);
-  let chat = await whatsappWebRepository.findChatByPhone(tenantId, senderPhone, senderJid);
+  let chat = await whatsappWebRepository.findChatByPhone(tenantId, senderPhone, senderJid, altJid);
 
   if (!chat) {
     let leadId = await whatsappWebRepository.findLeadIdByPhone(tenantId, senderPhone);
@@ -1032,7 +1086,8 @@ async function generateAiReplyForChat(tenantId, phone, message) {
 }
 
 function hasLiveSocket(tenantId) {
-  return Boolean(activeSockets.get(tenantId)?.sock?.user);
+  const sock = activeSockets.get(tenantId)?.sock;
+  return Boolean(sock?.user && sock?.ws?.isOpen !== false);
 }
 
 async function hasLiveOrResumableSocket(tenantId) {
@@ -1099,9 +1154,18 @@ async function sendManualMessage(tenantId, { chatId, phone, jid: storedJid, mess
     throw err;
   }
 
-  // Prefer the address the customer actually wrote in from. Deriving it from
-  // the phone number only works for plain @s.whatsapp.net chats.
-  const jid = storedJid || getJidFromPhone(phone);
+  // Prefer canonical phone-number routing whenever a real phone number is known
+  // so a stale @lid from a previous pairing never strands outbound delivery on 1 tick.
+  const phoneDigits = cleanPhone(phone);
+  const normalizedStored = storedJid ? jidNormalizedUser(storedJid) : '';
+  const storedIsLidForKnownPhone = Boolean(
+    normalizedStored &&
+    isLidUser(normalizedStored) &&
+    phoneDigits.length >= 10 &&
+    phoneDigits.length <= 13 &&
+    phoneDigits !== cleanPhone(normalizedStored.split('@')[0])
+  );
+  const jid = (normalizedStored && !storedIsLidForKnownPhone) ? normalizedStored : getJidFromPhone(phone);
 
   let sentResult;
   let messageType = 'text';
@@ -1167,11 +1231,13 @@ async function sendManualMessage(tenantId, { chatId, phone, jid: storedJid, mess
 }
 
 async function disconnectSession(tenantId) {
+  clearReconnectTimer(tenantId);
   const socketData = activeSockets.get(tenantId);
   if (socketData?.sock) {
     try {
       await socketData.sock.logout();
     } catch (e) {}
+    closeSocketQuietly(socketData.sock);
   }
   activeSockets.delete(tenantId);
   whatsappRateLimiter.forget(tenantId);
@@ -1344,10 +1410,10 @@ async function catchUpWaitingChats(tenantId, { limit = 10, hours = 12 } = {}) {
 async function getSessionStatus(tenantId) {
   const dbSession = await whatsappWebRepository.getSession(tenantId);
   const inMemory = activeSockets.get(tenantId);
-  const hasLiveSocket = Boolean(inMemory?.sock?.user);
+  const hasLive = hasLiveSocket(tenantId);
 
   let status;
-  if (hasLiveSocket) {
+  if (hasLive) {
     status = 'connected';
   } else if (inMemory?.status && inMemory.status !== 'connected') {
     // Mid-handshake states the socket itself reported: qrcode, connecting.
@@ -1360,7 +1426,7 @@ async function getSessionStatus(tenantId) {
 
   return {
     status,
-    canSend: hasLiveSocket,
+    canSend: hasLive,
     qrCode: inMemory?.qr || dbSession?.qr_code_data || null,
     phoneNumber: dbSession?.phone_number || cleanPhone(jidNormalizedUser(inMemory?.sock?.user?.id || '').split('@')[0]) || '',
     connectedAt: dbSession?.connected_at || null,
@@ -1408,6 +1474,9 @@ async function autoInitConnectedSessions() {
  * single deploy - the exact opposite of the point.
  */
 async function shutdownAllSessions() {
+  for (const tenantId of [...reconnectTimers.keys()]) {
+    clearReconnectTimer(tenantId);
+  }
   const tenantIds = [...activeSockets.keys()];
   if (!tenantIds.length) return;
 
@@ -1524,6 +1593,7 @@ async function getConnectionOverview(tenantId) {
 module.exports = {
   // Exported for tests: these decide whether a message is recorded at all.
   extractMessageText,
+  resolveMessageAddressing,
   processInboundMessage,
   rememberAddressBook,
   getConnectionOverview,
