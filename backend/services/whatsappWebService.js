@@ -910,11 +910,29 @@ async function processInboundMessage(tenantId, { senderJid, senderPhone, pushNam
 
         await sock.sendPresenceUpdate('paused', senderJid).catch(() => {});
       } else {
-        logger.warn({ tenantId, senderPhone, chatId: chat.id }, 'AI reply generation returned empty response');
+        logger.warn({ tenantId, senderPhone, chatId: chat.id }, 'AI reply generation returned empty response - escalating chat to human');
+        await whatsappWebRepository.flagChatForHuman(chat.id, 'AI unavailable: check AI API key or billing');
+        try {
+          const websocketService = require('./websocketService');
+          websocketService.broadcastToTenant(tenantId, {
+            type: 'WHATSAPP_HUMAN_HANDOFF_TRIGGERED',
+            chatId: chat.id,
+            phone: senderPhone,
+            customerName: chat.customer_name || 'Customer',
+          });
+          websocketService.broadcastToTenant(tenantId, {
+            type: 'WHATSAPP_MESSAGE_RECEIVED',
+            chatId: chat.id,
+            phone: senderPhone,
+            customerName: chat.customer_name || 'Customer',
+            needsHuman: true,
+          });
+        } catch (e) {}
       }
     } catch (aiErr) {
       logger.error({ err: aiErr, tenantId, senderPhone }, 'Error generating AI WhatsApp auto-reply');
     } finally {
+      await sock.sendPresenceUpdate('paused', senderJid).catch(() => {});
       aiPolicy.release(chat.id);
       try {
         const websocketService = require('./websocketService');
