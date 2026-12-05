@@ -46,7 +46,7 @@ export default function LeadTab({
 
   return (
     <div className="space-y-5">
-      <AtAGlance chat={chat} waitingSince={waitingSince} onGoToTab={onGoToTab} />
+      <AtAGlance chat={chat} waitingSince={waitingSince} onGoToTab={onGoToTab} onChanged={onChanged} />
 
       {!leadId ? (
         <div className="p-4 rounded-xl border border-dashed border-amber-300 dark:border-amber-800 bg-amber-50/40 dark:bg-amber-950/20 text-center space-y-2.5">

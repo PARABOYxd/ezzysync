@@ -1,7 +1,224 @@
-import React from 'react';
-import { X, Layers, Edit3, Search, Compass, ExternalLink, FileText, Copy, Loader2 } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { X, Layers, Edit3, Search, Compass, ExternalLink, FileText, Copy, Loader2, Calculator } from 'lucide-react';
 import { formatCurrency } from '../../utils/formatters';
 import { getItineraryImage } from '../../utils/whatsappMessageFormatters';
+
+function CatalogQuotationCard({
+  q,
+  defaultPax,
+  chatPickup,
+  sendingQuotationId,
+  sendingActionType,
+  onSendExistingLink,
+  onSendExistingPdf,
+  onInsertExistingLink,
+  onCustomizeExisting,
+}) {
+  const pickupChoices = useMemo(() => {
+    const raw = Array.isArray(q.pickupOptions) ? q.pickupOptions : [];
+    const options = raw
+      .map((opt, idx) => ({
+        key: `pickup-${idx}`,
+        label: String(opt?.location || opt?.city || opt?.label || `Option ${idx + 1}`).trim(),
+        price: Number(opt?.price || opt?.rate || opt?.amount || 0),
+      }))
+      .filter((opt) => opt.label && opt.price > 0);
+    if (Number(q.priceQuote) > 0) {
+      options.unshift({ key: 'base', label: 'Standard / Base', price: Number(q.priceQuote) });
+    }
+    return options;
+  }, [q.pickupOptions, q.priceQuote]);
+
+  const initialKey = useMemo(() => {
+    if (chatPickup && pickupChoices.length > 0) {
+      const lower = String(chatPickup).toLowerCase();
+      const matched = pickupChoices.find((opt) => opt.key !== 'base' && opt.label.toLowerCase().includes(lower));
+      if (matched) return matched.key;
+    }
+    const firstPickup = pickupChoices.find((opt) => opt.key !== 'base');
+    return firstPickup ? firstPickup.key : (pickupChoices[0]?.key || 'base');
+  }, [chatPickup, pickupChoices]);
+
+  const [selectedPriceKey, setSelectedPriceKey] = useState(initialKey);
+  const [pax, setPax] = useState(defaultPax);
+
+  const selectedOption = pickupChoices.find((opt) => opt.key === selectedPriceKey) || pickupChoices[0] || null;
+  const perPerson = selectedOption ? Number(selectedOption.price) : Number(q.priceQuote || 0);
+  const safePax = Math.max(1, Number.parseInt(pax, 10) || 1);
+  const totalAmount = perPerson > 0 ? perPerson * safePax : 0;
+  const pricingPayload = perPerson > 0
+    ? {
+        pax: safePax,
+        perPerson,
+        total: totalAmount,
+        pickupLocation: selectedOption && selectedOption.key !== 'base' ? selectedOption.label : '',
+      }
+    : null;
+
+  const nights = q.itineraryDays?.length > 1 ? q.itineraryDays.length - 1 : 0;
+  const durationText = `${q.itineraryDays?.length || 1}D${nights > 0 ? ` / ${nights}N` : ''}`;
+  const isSendingThis = sendingQuotationId === (q.id || q.quotationId);
+
+  return (
+    <div className="p-3 rounded-2xl border border-slate-200/80 dark:border-slate-800 hover:border-emerald-300 dark:hover:border-emerald-800/80 bg-white dark:bg-slate-800/40 hover:bg-emerald-50/20 dark:hover:bg-emerald-950/10 transition-all space-y-2.5 shadow-xs">
+      <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-center justify-between">
+        {/* Image & Details */}
+        <div className="flex items-center gap-3 min-w-0 flex-1">
+          <img
+            src={getItineraryImage(q.bannerUrl)}
+            alt={q.tripName}
+            className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl object-cover shrink-0 border border-slate-100 dark:border-slate-700 shadow-2xs"
+          />
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h4 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">
+                {q.tripName}
+              </h4>
+              <span className="px-1.5 py-0.5 text-[10px] font-bold rounded bg-brand-50 text-brand-700 dark:bg-brand-950/60 dark:text-brand-300 shrink-0">
+                {durationText}
+              </span>
+            </div>
+            <div className="flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+              {q.priceQuote > 0 && (
+                <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                  {formatCurrency(q.priceQuote)}
+                </span>
+              )}
+              <span>•</span>
+              <span>{q.itineraryDays?.length || 1} Days Timeline</span>
+            </div>
+            {q.highlights && q.highlights.length > 0 && (
+              <p className="text-[10px] text-slate-400 dark:text-slate-500 truncate mt-0.5">
+                ✨ {q.highlights.slice(0, 2).join(' • ')}
+              </p>
+            )}
+          </div>
+        </div>
+
+        {/* Quick Action Buttons */}
+        <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-center w-full sm:w-auto justify-end border-t sm:border-t-0 pt-2 sm:pt-0 border-slate-100 dark:border-slate-800">
+          {/* Send Quote / Link Button */}
+          <button
+            type="button"
+            disabled={isSendingThis}
+            onClick={() => onSendExistingLink(q, pricingPayload)}
+            title="Send quote & interactive itinerary link directly on WhatsApp"
+            className="px-2.5 py-1.5 text-xs font-semibold rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white flex items-center gap-1 shadow-xs transition-all disabled:opacity-50 cursor-pointer"
+          >
+            {isSendingThis && sendingActionType === 'link' ? (
+              <Loader2 size={12} className="animate-spin" />
+            ) : (
+              <ExternalLink size={12} />
+            )}
+            <span>{pricingPayload ? 'Send Quote' : 'Send Link'}</span>
+          </button>
+
+          {/* Send as PDF */}
+          <button
+            type="button"
+            disabled={isSendingThis}
+            onClick={() => onSendExistingPdf(q)}
+            title="Generate PDF from this itinerary and send to WhatsApp"
+            className="px-2.5 py-1.5 text-xs font-semibold rounded-xl bg-teal-600 hover:bg-teal-500 text-white flex items-center gap-1 shadow-xs transition-all disabled:opacity-50 cursor-pointer"
+          >
+            {isSendingThis && sendingActionType === 'pdf' ? (
+              <Loader2 size={12} className="animate-spin" />
+            ) : (
+              <FileText size={12} />
+            )}
+            <span>Send PDF</span>
+          </button>
+
+          {/* Insert Into Chat */}
+          <button
+            type="button"
+            onClick={() => onInsertExistingLink(q, pricingPayload)}
+            title="Paste calculated quote, link & highlights into composer"
+            className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors cursor-pointer"
+          >
+            <Copy size={14} />
+          </button>
+
+          {/* Customize in Custom Tab */}
+          <button
+            type="button"
+            onClick={() => onCustomizeExisting(q)}
+            title="Edit day-by-day text in custom PDF generator"
+            className="p-1.5 text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 rounded-xl transition-colors cursor-pointer"
+          >
+            <Edit3 size={14} />
+          </button>
+        </div>
+      </div>
+
+      {/* 1-Click Quote Pricing Bar */}
+      {(perPerson > 0 || pickupChoices.length > 0) && (
+        <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-700/70 text-[11px]">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1 font-semibold text-slate-500 dark:text-slate-400">
+              <Calculator size={12} className="text-emerald-600" />
+              Quote:
+            </span>
+            {pickupChoices.length > 1 ? (
+              <select
+                value={selectedPriceKey}
+                onChange={(e) => setSelectedPriceKey(e.target.value)}
+                className="px-2 py-1 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-medium outline-none focus:border-emerald-500"
+              >
+                {pickupChoices.map((opt) => (
+                  <option key={opt.key} value={opt.key}>
+                    {opt.label} ({formatCurrency(opt.price)})
+                  </option>
+                ))}
+              </select>
+            ) : selectedOption && selectedOption.key !== 'base' ? (
+              <span className="px-2 py-0.5 rounded-md bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-medium">
+                {selectedOption.label}
+              </span>
+            ) : null}
+
+            <div className="inline-flex items-center gap-1 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-1.5 py-0.5">
+              <span className="text-slate-400 font-medium">Pax</span>
+              <button
+                type="button"
+                onClick={() => setPax((p) => Math.max(1, (Number.parseInt(p, 10) || 1) - 1))}
+                className="w-4 h-4 rounded hover:bg-slate-100 dark:hover:bg-slate-700 font-bold text-slate-600 dark:text-slate-300 cursor-pointer"
+                aria-label="Decrease pax"
+              >
+                -
+              </button>
+              <input
+                type="number"
+                min={1}
+                max={99}
+                value={safePax}
+                onChange={(e) => setPax(Math.max(1, Number.parseInt(e.target.value, 10) || 1))}
+                className="w-8 text-center font-bold text-slate-800 dark:text-slate-100 bg-transparent outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => setPax((p) => Math.min(99, (Number.parseInt(p, 10) || 1) + 1))}
+                className="w-4 h-4 rounded hover:bg-slate-100 dark:hover:bg-slate-700 font-bold text-slate-600 dark:text-slate-300 cursor-pointer"
+                aria-label="Increase pax"
+              >
+                +
+              </button>
+            </div>
+          </div>
+
+          {totalAmount > 0 && (
+            <div className="flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-200">
+              <span className="text-slate-400">{formatCurrency(perPerson)} × {safePax} =</span>
+              <span className="text-emerald-600 dark:text-emerald-400 font-extrabold text-xs">
+                {formatCurrency(totalAmount)}
+              </span>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function ItineraryShareModal({
   open,
@@ -150,106 +367,20 @@ export default function ItineraryShareModal({
                   </button>
                 </div>
               ) : (
-                filteredQuotations.map((q) => {
-                  const nights = q.itineraryDays?.length > 1 ? q.itineraryDays.length - 1 : 0;
-                  const durationText = `${q.itineraryDays?.length || 1}D${nights > 0 ? ` / ${nights}N` : ''}`;
-                  const isSendingThis = sendingQuotationId === (q.id || q.quotationId);
-
-                  return (
-                    <div
-                      key={q.quotationId || q.id}
-                      className="p-3 rounded-2xl border border-slate-200/80 dark:border-slate-800 hover:border-emerald-300 dark:hover:border-emerald-800/80 bg-white dark:bg-slate-800/40 hover:bg-emerald-50/20 dark:hover:bg-emerald-950/10 transition-all flex flex-col sm:flex-row gap-3 items-start sm:items-center justify-between shadow-xs"
-                    >
-                      {/* Image & Details */}
-                      <div className="flex items-center gap-3 min-w-0 flex-1">
-                        <img
-                          src={getItineraryImage(q.bannerUrl)}
-                          alt={q.tripName}
-                          className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl object-cover shrink-0 border border-slate-100 dark:border-slate-700 shadow-2xs"
-                        />
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <h4 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">
-                              {q.tripName}
-                            </h4>
-                            <span className="px-1.5 py-0.5 text-[10px] font-bold rounded bg-brand-50 text-brand-700 dark:bg-brand-950/60 dark:text-brand-300 shrink-0">
-                              {durationText}
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-                            {q.priceQuote > 0 && (
-                              <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-                                {formatCurrency(q.priceQuote)}
-                              </span>
-                            )}
-                            <span>•</span>
-                            <span>{q.itineraryDays?.length || 1} Days Timeline</span>
-                          </div>
-                          {q.highlights && q.highlights.length > 0 && (
-                            <p className="text-[10px] text-slate-400 dark:text-slate-500 truncate mt-0.5">
-                              ✨ {q.highlights.slice(0, 2).join(' • ')}
-                            </p>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Quick Action Buttons */}
-                      <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-center w-full sm:w-auto justify-end border-t sm:border-t-0 pt-2 sm:pt-0 border-slate-100 dark:border-slate-800">
-                        {/* Send Link Button */}
-                        <button
-                          type="button"
-                          disabled={isSendingThis}
-                          onClick={() => onSendExistingLink(q)}
-                          title="Send interactive preview link directly to customer on WhatsApp"
-                          className="px-2.5 py-1.5 text-xs font-semibold rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white flex items-center gap-1 shadow-xs transition-all disabled:opacity-50 cursor-pointer"
-                        >
-                          {isSendingThis && sendingActionType === 'link' ? (
-                            <Loader2 size={12} className="animate-spin" />
-                          ) : (
-                            <ExternalLink size={12} />
-                          )}
-                          <span>Send Link</span>
-                        </button>
-
-                        {/* Send as PDF */}
-                        <button
-                          type="button"
-                          disabled={isSendingThis}
-                          onClick={() => onSendExistingPdf(q)}
-                          title="Generate PDF from this itinerary and send to WhatsApp"
-                          className="px-2.5 py-1.5 text-xs font-semibold rounded-xl bg-teal-600 hover:bg-teal-500 text-white flex items-center gap-1 shadow-xs transition-all disabled:opacity-50 cursor-pointer"
-                        >
-                          {isSendingThis && sendingActionType === 'pdf' ? (
-                            <Loader2 size={12} className="animate-spin" />
-                          ) : (
-                            <FileText size={12} />
-                          )}
-                          <span>Send PDF</span>
-                        </button>
-
-                        {/* Insert Into Chat */}
-                        <button
-                          type="button"
-                          onClick={() => onInsertExistingLink(q)}
-                          title="Paste link & highlights into composer so you can edit before sending"
-                          className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors cursor-pointer"
-                        >
-                          <Copy size={14} />
-                        </button>
-
-                        {/* Customize in Custom Tab */}
-                        <button
-                          type="button"
-                          onClick={() => onCustomizeExisting(q)}
-                          title="Edit day-by-day text in custom PDF generator"
-                          className="p-1.5 text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 rounded-xl transition-colors cursor-pointer"
-                        >
-                          <Edit3 size={14} />
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })
+                filteredQuotations.map((q) => (
+                  <CatalogQuotationCard
+                    key={q.quotationId || q.id}
+                    q={q}
+                    defaultPax={Math.max(1, Number(selectedChat?.lead_travelers || selectedChat?.booking_members || 1))}
+                    chatPickup={selectedChat?.booking_pickup || ''}
+                    sendingQuotationId={sendingQuotationId}
+                    sendingActionType={sendingActionType}
+                    onSendExistingLink={onSendExistingLink}
+                    onSendExistingPdf={onSendExistingPdf}
+                    onInsertExistingLink={onInsertExistingLink}
+                    onCustomizeExisting={onCustomizeExisting}
+                  />
+                ))
               )}
             </div>
           </div>

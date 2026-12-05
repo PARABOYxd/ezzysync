@@ -26,6 +26,8 @@ import { useTenantWebSocket } from '../hooks/useTenantWebSocket.js';
 
 // Messages per page. Polls fetch only this newest page; older ones load on demand.
 const PAGE_SIZE = 50;
+// Chats per inbox page; capped at backend max (200) per batch increment.
+const CHAT_PAGE_SIZE = 100;
 // Chats and the open thread are what make the inbox feel live, so they poll
 // fast. Connection status rarely changes and the overview asks Meta, so they
 // run on every Nth tick instead of every one.
@@ -92,6 +94,9 @@ export default function WhatsAppChat() {
     refreshOverview();
   }, []);
   const [chats, setChats] = useState([]);
+  const [hasMoreChats, setHasMoreChats] = useState(false);
+  const [loadingMoreChats, setLoadingMoreChats] = useState(false);
+  const chatLimitRef = React.useRef(CHAT_PAGE_SIZE);
   const [selectedChat, setSelectedChat] = useState(null);
   const [messages, setMessages] = useState([]);
   const [inputText, setInputText] = useState('');
@@ -222,12 +227,26 @@ export default function WhatsAppChat() {
     }
   };
 
-  const loadChats = async (search = searchQuery) => {
+  const loadChats = async (search = searchQuery, limitOverride = null) => {
     try {
-      const data = await whatsappWebService.listChats(search);
+      const limit = limitOverride ?? chatLimitRef.current;
+      const data = await whatsappWebService.listChats({ search, limit });
       setChats(data.chats || []);
+      setHasMoreChats(Boolean(data.hasMore));
     } catch {
       // ignore - the poller will retry
+    }
+  };
+
+  const handleLoadMoreChats = async () => {
+    if (loadingMoreChats) return;
+    setLoadingMoreChats(true);
+    try {
+      const nextLimit = Math.min(chatLimitRef.current + CHAT_PAGE_SIZE, 200);
+      chatLimitRef.current = nextLimit;
+      await loadChats(searchQuery, nextLimit);
+    } finally {
+      setLoadingMoreChats(false);
     }
   };
 
@@ -697,28 +716,41 @@ export default function WhatsAppChat() {
     loadCatalogQuotations();
   };
 
-  const handleSendExistingLink = async (q) => {
+  const buildItineraryQuoteMessage = (q, pricing = null, includeClosing = false) => {
+    const link = `${window.location.origin}/quote-preview/${q.id}`;
+    const nights = q.itineraryDays?.length > 1 ? q.itineraryDays.length - 1 : 0;
+    const duration = `${q.itineraryDays?.length || 1}D / ${nights}N`;
+
+    let msg = `Hi ${selectedChat?.customer_name || 'there'}! Here is the customized travel itinerary for *${q.tripName}* (${duration}) ✈️\n\n`;
+    msg += `🌐 *Interactive Itinerary Link:*\n${link}\n`;
+
+    if (pricing && pricing.perPerson > 0 && pricing.pax >= 1) {
+      if (pricing.pickupLocation) {
+        msg += `\n📍 *Pickup:* ${pricing.pickupLocation}`;
+      }
+      msg += `\n💰 *Package Quote (${pricing.pax} ${pricing.pax === 1 ? 'person' : 'persons'}):* ₹${Number(pricing.perPerson).toLocaleString('en-IN')}/person × ${pricing.pax} = *₹${Number(pricing.total).toLocaleString('en-IN')}*`;
+    } else if (q.priceQuote > 0) {
+      msg += `\n💰 *Price Quote:* ₹${Number(q.priceQuote).toLocaleString('en-IN')}`;
+    }
+
+    if (q.highlights && q.highlights.length > 0) {
+      msg += `\n\n✨ *Key Highlights:*\n` + q.highlights.slice(0, 4).map((h) => `• ${h}`).join('\n');
+    }
+    if (includeClosing) {
+      msg += `\n\nFeel free to review and let us know if you'd like any customizations!`;
+    }
+    return msg;
+  };
+
+  const handleSendExistingLink = async (q, pricing = null) => {
     if (!selectedChat) return;
     if (!ensureWhatsappConnected()) return;
     setSendingQuotationId(q.id || q.quotationId);
     setSendingActionType('link');
     try {
-      const link = `${window.location.origin}/quote-preview/${q.id}`;
-      const nights = q.itineraryDays?.length > 1 ? q.itineraryDays.length - 1 : 0;
-      const duration = `${q.itineraryDays?.length || 1}D / ${nights}N`;
-
-      let msg = `Hi ${selectedChat.customer_name || 'there'}! Here is the customized travel itinerary for *${q.tripName}* (${duration}) ✈️\n\n`;
-      msg += `🌐 *Interactive Itinerary Link:*\n${link}\n`;
-      if (q.priceQuote > 0) {
-        msg += `\n💰 *Price Quote:* ₹${Number(q.priceQuote).toLocaleString('en-IN')}`;
-      }
-      if (q.highlights && q.highlights.length > 0) {
-        msg += `\n\n✨ *Key Highlights:*\n` + q.highlights.slice(0, 4).map((h) => `• ${h}`).join('\n');
-      }
-      msg += `\n\nFeel free to review and let us know if you'd like any customizations!`;
-
+      const msg = buildItineraryQuoteMessage(q, pricing, true);
       await whatsappWebService.sendMessage(selectedChat.id, msg);
-      toast.success(`Itinerary link for "${q.tripName}" sent to WhatsApp!`);
+      toast.success(`Itinerary quote for "${q.tripName}" sent to WhatsApp!`);
       setItineraryModalOpen(false);
       await loadChatMessages(selectedChat.id);
     } catch (err) {
@@ -729,22 +761,10 @@ export default function WhatsAppChat() {
     }
   };
 
-  const handleInsertExistingLink = (q) => {
-    const link = `${window.location.origin}/quote-preview/${q.id}`;
-    const nights = q.itineraryDays?.length > 1 ? q.itineraryDays.length - 1 : 0;
-    const duration = `${q.itineraryDays?.length || 1}D / ${nights}N`;
-
-    let msg = `Hi ${selectedChat?.customer_name || 'there'}! Here is the customized travel itinerary for *${q.tripName}* (${duration}) ✈️\n\n`;
-    msg += `🌐 *Interactive Itinerary Link:*\n${link}\n`;
-    if (q.priceQuote > 0) {
-      msg += `\n💰 *Price Quote:* ₹${Number(q.priceQuote).toLocaleString('en-IN')}`;
-    }
-    if (q.highlights && q.highlights.length > 0) {
-      msg += `\n\n✨ *Key Highlights:*\n` + q.highlights.slice(0, 4).map((h) => `• ${h}`).join('\n');
-    }
-
+  const handleInsertExistingLink = (q, pricing = null) => {
+    const msg = buildItineraryQuoteMessage(q, pricing, false);
     setInputText((prev) => (prev.trim() ? `${prev}\n\n${msg}` : msg));
-    toast.success('Itinerary link and details pasted into chat composer!');
+    toast.success('Itinerary quote and link pasted into chat composer!');
     setItineraryModalOpen(false);
   };
 
@@ -929,7 +949,8 @@ export default function WhatsAppChat() {
             searchQuery={searchQuery}
             onSearchChange={(value) => {
               setSearchQuery(value);
-              loadChats(value);
+              chatLimitRef.current = CHAT_PAGE_SIZE;
+              loadChats(value, CHAT_PAGE_SIZE);
             }}
             sessionStatus={session.status}
             cloudApiConfigured={cloudApiConfigured}
@@ -944,6 +965,9 @@ export default function WhatsAppChat() {
             }}
             typingChats={typingChats}
             currentUserName={user?.name || ''}
+            hasMore={hasMoreChats && chats.length < 200}
+            loadingMore={loadingMoreChats}
+            onLoadMore={handleLoadMoreChats}
           />
         </div>
 

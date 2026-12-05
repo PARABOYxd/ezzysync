@@ -904,7 +904,7 @@ export default function WhatsAppTab({ settings, setSettings }) {
                 <div className="sm:col-span-2 space-y-2">
                   <div className="flex justify-between items-center">
                     <label className="block text-xs font-semibold text-slate-500 font-medium">Template Content (Body)</label>
-                    {newTemplate.type === 'template' && (
+                    {newTemplate.type === 'template' ? (
                       <div className="flex items-center gap-1.5 text-[11px]">
                         <span className="text-slate-400 font-semibold">Quick Variable Insert:</span>
                         {[1, 2, 3, 4].map((num) => (
@@ -915,6 +915,23 @@ export default function WhatsAppTab({ settings, setSettings }) {
                             className="px-2 py-0.5 rounded bg-white hover:bg-slate-200 text-brand-700 border border-slate-200 font-mono font-bold transition cursor-pointer"
                           >
                             + &#123;&#123;{num}&#125;&#125;
+                          </button>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-1 text-[10px] text-slate-500">
+                        <span className="font-semibold text-slate-400">Variables:</span>
+                        {['name', 'trip', 'pax', 'date', 'company'].map((v) => (
+                          <button
+                            key={v}
+                            type="button"
+                            onClick={() => setNewTemplate((prev) => ({
+                              ...prev,
+                              body: `${prev.body}${prev.body && !prev.body.endsWith(' ') ? ' ' : ''}{{${v}}}`,
+                            }))}
+                            className="px-1.5 py-0.5 rounded bg-white hover:bg-slate-100 text-brand-700 border border-slate-200 font-mono font-semibold transition cursor-pointer"
+                          >
+                            +&#123;&#123;{v}&#125;&#125;
                           </button>
                         ))}
                       </div>

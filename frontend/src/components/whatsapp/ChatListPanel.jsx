@@ -11,6 +11,8 @@ import { dueState, STAGE_STYLES } from './workspace/helpers';
 const FILTERS = [
   { key: 'all', label: 'All', match: () => true },
   { key: 'unread', label: 'Unread', match: (c) => c.unread_count > 0 || c.needs_human },
+  { key: 'needs_human', label: 'Needs You', match: (c) => Boolean(c.needs_human) },
+  { key: 'unassigned', label: 'Unassigned', match: (c) => !c.lead_assigned_to && !c.assigned_to },
   { key: 'mine', label: 'Mine', match: (c, me) => Boolean(me) && c.lead_assigned_to === me },
   { key: 'due', label: 'Due', match: (c) => ['overdue', 'today'].includes(dueState(c.lead_next_follow_up_date)) },
   { key: 'hot', label: 'Hot', match: (c) => c.lead_priority === 'Hot' },
@@ -27,6 +29,9 @@ export default function ChatListPanel({
   onStartNewChat,
   typingChats = {},
   currentUserName = '',
+  hasMore = false,
+  loadingMore = false,
+  onLoadMore,
 }) {
   const [filter, setFilter] = useState('all');
 
@@ -53,7 +58,7 @@ export default function ChatListPanel({
           />
         </div>
 
-        <div className="grid grid-cols-5 gap-1" role="tablist" aria-label="Chat filters">
+        <div className="grid grid-cols-4 gap-1" role="tablist" aria-label="Chat filters">
           {FILTERS.map((f) => {
             const isActive = filter === f.key;
             return (
@@ -64,13 +69,13 @@ export default function ChatListPanel({
                 aria-selected={isActive}
                 onClick={() => setFilter(f.key)}
                 title={`${f.label} (${counts[f.key]})`}
-                className={`flex flex-col items-center justify-center py-1 rounded-lg leading-tight transition cursor-pointer ${
+                className={`flex flex-col items-center justify-center px-1 py-1 rounded-lg leading-tight transition cursor-pointer ${
                   isActive
                     ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
                     : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700'
                 }`}
               >
-                <span className="text-[11px] font-bold">{f.label}</span>
+                <span className="text-[10px] font-bold truncate max-w-full">{f.label}</span>
                 <span className={`text-[10px] font-semibold ${isActive ? 'opacity-80' : counts[f.key] && f.key !== 'all' ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'}`}>
                   {counts[f.key]}
                 </span>
@@ -217,6 +222,19 @@ export default function ChatListPanel({
               </button>
             );
           })
+        )}
+
+        {hasMore && onLoadMore && (
+          <div className="p-2.5 text-center bg-slate-50/70 dark:bg-slate-800/30">
+            <button
+              type="button"
+              disabled={loadingMore}
+              onClick={onLoadMore}
+              className="w-full py-1.5 px-3 rounded-lg text-xs font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-emerald-400 hover:text-emerald-700 dark:hover:text-emerald-300 transition disabled:opacity-50 cursor-pointer"
+            >
+              {loadingMore ? 'Loading chats…' : 'Load more chats'}
+            </button>
+          </div>
         )}
       </div>
     </div>

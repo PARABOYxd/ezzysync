@@ -90,6 +90,14 @@ async function processIncomingWebhook(body) {
         messageType = 'document';
         text = message.document?.caption || message.document?.filename || '[Document]';
         mediaUrl = await whatsappService.downloadMetaMedia(message.document.id, settings);
+      } else if (message.type === 'audio' && message.audio?.id) {
+        messageType = 'audio';
+        text = '[Voice Note]';
+        mediaUrl = await whatsappService.downloadMetaMedia(message.audio.id, settings);
+      } else if (message.type === 'video' && message.video?.id) {
+        messageType = 'video';
+        text = message.video?.caption || '[Video]';
+        mediaUrl = await whatsappService.downloadMetaMedia(message.video.id, settings);
       } else {
         text = `[Unsupported Media: ${message.type}]`;
       }

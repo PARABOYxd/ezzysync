@@ -98,8 +98,17 @@ async function setIgnoreSavedContacts(req, res, next) {
 async function listChats(req, res, next) {
   try {
     const { search } = req.query;
-    const chats = await whatsappWebRepository.listChats(req.user.tenantId, search, req.user);
-    res.json({ chats });
+    const rawLimit = Number.parseInt(req.query.limit, 10);
+    const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(rawLimit, 1), 200) : 100;
+    const rawOffset = Number.parseInt(req.query.offset, 10);
+    const offset = Number.isFinite(rawOffset) ? Math.max(rawOffset, 0) : 0;
+
+    const rows = await whatsappWebRepository.listChats(req.user.tenantId, search, req.user, {
+      limit: limit + 1,
+      offset,
+    });
+    const hasMore = rows.length > limit;
+    res.json({ chats: rows.slice(0, limit), hasMore });
   } catch (err) {
     next(err);
   }
