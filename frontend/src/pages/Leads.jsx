@@ -18,7 +18,7 @@ import * as leadService from '../services/leadService';
 import { useToast } from '../hooks/useToast.jsx';
 import { usePermission } from '../hooks/usePermission.js';
 import { useAuth } from '../hooks/useAuth.jsx';
-import { API_BASE_URL } from '../services/api';
+import { resolveWebSocketUrl } from '../hooks/useTenantWebSocket';
 
 const STAGES = ['New', 'Contacted', 'Negotiating', 'Won', 'Lost'];
 
@@ -120,9 +120,7 @@ export default function Leads() {
       })
       .catch(() => {});
 
-    const apiVal = API_BASE_URL;
-    const wsUrl = apiVal.replace(/^http/, 'ws').replace(/\/api$/, '');
-    
+    const wsUrl = resolveWebSocketUrl();
     const socket = new WebSocket(wsUrl);
     socketRef.current = socket;
 

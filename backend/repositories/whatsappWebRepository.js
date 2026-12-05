@@ -259,6 +259,34 @@ async function recordInboundOnChat(chatId, { lastMessage, pushName, jid }) {
   );
 }
 
+/**
+ * Chats that currently have AI enabled, have not opted out or escalated, and
+ * whose latest message is an inbound message from the customer within `hours`.
+ */
+async function listWaitingAiChatIds(tenantId, { limit = 10, hours = 12 } = {}) {
+  const { rows } = await query(
+    `SELECT c.id
+       FROM whatsapp_chats c
+      CROSS JOIN LATERAL (
+        SELECT m.direction, m.message_timestamp
+          FROM whatsapp_messages m
+         WHERE m.tenant_id = c.tenant_id AND m.chat_id = c.id
+         ORDER BY m.message_timestamp DESC, m.seq DESC
+         LIMIT 1
+      ) last_msg
+      WHERE c.tenant_id = $1
+        AND c.ai_enabled = TRUE
+        AND COALESCE(c.opted_out, FALSE) = FALSE
+        AND COALESCE(c.needs_human, FALSE) = FALSE
+        AND last_msg.direction = 'inbound'
+        AND last_msg.message_timestamp >= now() - ($2::int * interval '1 hour')
+      ORDER BY last_msg.message_timestamp DESC
+      LIMIT $3`,
+    [tenantId, hours, limit]
+  );
+  return rows.map((r) => r.id);
+}
+
 /** Applies one AI decision to every existing conversation at once.
  * The tenant-level default only ever decided the starting point for chats
  * created after it was set, so an owner who switched it on saw nothing happen
@@ -806,6 +834,7 @@ module.exports = {
   createChat,
   recordInboundOnChat,
   countChatsByAiState,
+  listWaitingAiChatIds,
   setAiEnabledForAllChats,
   recordAiReplyOnChat,
   recordHumanReplyOnChat,

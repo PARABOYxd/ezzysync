@@ -32,8 +32,22 @@ async function getConnectionOverview(req, res, next) {
  * tenant-level default deliberately does not touch. */
 async function setAiForAllChats(req, res, next) {
   try {
-    const updated = await whatsappWebRepository.setAiEnabledForAllChats(req.user.tenantId, req.body.enabled);
-    res.json({ updated, enabled: Boolean(req.body.enabled) });
+    const enabled = Boolean(req.body.enabled);
+    const tenantId = req.user.tenantId;
+    const updated = await whatsappWebRepository.setAiEnabledForAllChats(tenantId, enabled);
+
+    // When an owner hands existing conversations to the AI, immediately
+    // reply to recent chats where the customer is already waiting instead
+    // of leaving them unanswered until the customer writes again.
+    if (enabled) {
+      setImmediate(() => {
+        whatsappWebService.catchUpWaitingChats(tenantId).catch((err) => {
+          req.log?.warn?.({ err, tenantId }, 'Catch-up AI pass after setAiForAllChats failed');
+        });
+      });
+    }
+
+    res.json({ updated, enabled });
   } catch (err) {
     next(err);
   }
@@ -273,10 +287,9 @@ async function sendMessage(req, res, next) {
       return res.status(400).json({ message: 'Nothing to send. Type a message or attach a file.' });
     }
 
-    // Meta refuses free-form messages outside the 24-hour window with error
-    // 131047, and that refusal never reaches the agent - the message just does
-    // not arrive. Failing here instead means they get told why, and what to do.
-    whatsappWindow.assertCanSendFreeform(chat);
+    // Fails upfront with 400 (disconnected) or 409 (24h window closed) before
+    // uploading/pacing attachments.
+    await whatsappSendService.assertReadyToSend(req.user.tenantId, chat);
 
     const base = { chatId, phone: chat.phone, jid: chat.jid };
     const results = [];
@@ -359,11 +372,9 @@ async function sendItineraryPdf(req, res, next) {
 
     const pdfBuffer = await itineraryPdfService.buildSimpleWhatsappItineraryPdf({ tripName, itineraryText });
 
-    const result = await whatsappWebService.sendManualMessage(req.user.tenantId, {
+    const result = await whatsappSendService.sendText(req.user.tenantId, {
+      chat,
       userId: req.user.userId,
-      chatId,
-      phone: chat.phone,
-      jid: chat.jid,
       messageText: `Hi! Please find attached the customized travel itinerary for *${tripName}* ✈️`,
       mediaBuffer: pdfBuffer,
       fileName: itineraryPdfService.itineraryFileName(tripName),
@@ -459,7 +470,7 @@ async function startChat(req, res, next) {
     if (message && message.trim()) {
       // Transport-aware: routes to Cloud API or the QR socket depending on
       // chat.transport, instead of always assuming the QR path.
-      whatsappWindow.assertCanSendFreeform(chat);
+      await whatsappSendService.assertReadyToSend(tenantId, chat);
       await whatsappSendService.sendText(tenantId, {
         chat,
         messageText: message.trim(),

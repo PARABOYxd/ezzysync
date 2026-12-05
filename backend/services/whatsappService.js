@@ -305,4 +305,4 @@ async function checkCloudApiHealth(settings) {
   }
 }
 
-module.exports = { sendWhatsAppMessage, buildMessageText, downloadMetaMedia, checkCloudApiHealth };
+module.exports = { sendWhatsAppMessage, buildMessageText, downloadMetaMedia, checkCloudApiHealth, resolveCloudCredentials };

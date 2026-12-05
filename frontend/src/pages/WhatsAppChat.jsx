@@ -241,8 +241,25 @@ export default function WhatsAppChat() {
       .catch(() => {});
   }, [chatWindow, templates.length]);
 
+  const isQrConnected = session.status === 'connected';
+  const isCloudConnected = Boolean(overview?.cloud?.healthy || cloudReady);
+  const channelType = isCloudConnected && !isQrConnected
+    ? 'Cloud API'
+    : (isQrConnected ? 'QR Web' : (overview?.cloud?.configured || cloudApiConfigured ? 'Cloud API' : 'QR Web'));
+  const isConnected = isQrConnected || isCloudConnected;
+  const connectedNumber = isQrConnected
+    ? (session.phoneNumber ? `+${session.phoneNumber.replace(/^\+/, '')}` : '')
+    : (overview?.cloud?.displayPhoneNumber || overview?.cloud?.number || '');
+
+  const ensureWhatsappConnected = () => {
+    if (isConnected) return true;
+    toast.error('WhatsApp is disconnected. Connect QR Web or Cloud API before sending.');
+    return false;
+  };
+
   const handleSendTemplate = async (template) => {
     if (sendingTemplateId) return;
+    if (!ensureWhatsappConnected()) return;
     setSendingTemplateId(template.id);
     try {
       await whatsappWebService.sendTemplate(selectedChat.id, template.id);
@@ -432,6 +449,7 @@ export default function WhatsAppChat() {
     e?.preventDefault();
     if (sending) return false;
     if ((!inputText.trim() && !attachments.length) || !selectedChat) return false;
+    if (!ensureWhatsappConnected()) return false;
 
     setSending(true);
     try {
@@ -489,11 +507,14 @@ export default function WhatsAppChat() {
       toast.error('No booking linked to this conversation.');
       return;
     }
+    if (!ensureWhatsappConnected()) return;
     setSendingVoucherType(type);
     try {
       const res = await bookingService.sendVoucherToWhatsApp(bookingId, { type });
       if (res.sentToWhatsApp) {
         toast.success(`Official ${type === 'hotel' ? 'Hotel' : 'Transport'} Voucher PDF dispatched to ${selectedChat.customer_name || 'customer'}!`);
+      } else if (res.whatsappError) {
+        toast.error(res.whatsappError);
       } else {
         toast.success('Voucher PDF generated and ready.');
       }
@@ -678,6 +699,7 @@ export default function WhatsAppChat() {
 
   const handleSendExistingLink = async (q) => {
     if (!selectedChat) return;
+    if (!ensureWhatsappConnected()) return;
     setSendingQuotationId(q.id || q.quotationId);
     setSendingActionType('link');
     try {
@@ -728,6 +750,7 @@ export default function WhatsAppChat() {
 
   const handleSendExistingPdf = async (q) => {
     if (!selectedChat) return;
+    if (!ensureWhatsappConnected()) return;
     const formattedText = formatDaysToText(q);
     if (!formattedText) {
       toast.error('This itinerary has no day-by-day details to generate a PDF.');
@@ -759,6 +782,7 @@ export default function WhatsAppChat() {
   const handleSendItinerary = async (e) => {
     e.preventDefault();
     if (!itineraryForm.tripName || !itineraryForm.itineraryText || !selectedChat) return;
+    if (!ensureWhatsappConnected()) return;
 
     setSendingItinerary(true);
     try {
@@ -780,6 +804,7 @@ export default function WhatsAppChat() {
   const handleStartChat = async (e) => {
     e.preventDefault();
     if (!startChatPhone.trim()) return;
+    if (startChatMsg.trim() && !ensureWhatsappConnected()) return;
     setStartingChat(true);
     try {
       const { chatId } = await whatsappWebService.startChat(startChatPhone.trim(), startChatMsg.trim());
@@ -796,6 +821,7 @@ export default function WhatsAppChat() {
 
   const handleSendReminder = async (type) => {
     if (!selectedChat?.id) return;
+    if (!ensureWhatsappConnected()) return;
     setSendingReminderType(type);
     try {
       // Same text the Money tab previews, so what the agent read is what goes.
@@ -808,16 +834,6 @@ export default function WhatsAppChat() {
       setSendingReminderType(null);
     }
   };
-
-  const isQrConnected = session.status === 'connected';
-  const isCloudConnected = Boolean(overview?.cloud?.healthy || cloudReady);
-  const channelType = isCloudConnected && !isQrConnected 
-    ? 'Cloud API' 
-    : (isQrConnected ? 'QR Web' : (overview?.cloud?.configured || cloudApiConfigured ? 'Cloud API' : 'QR Web'));
-  const isConnected = isQrConnected || isCloudConnected;
-  const connectedNumber = isQrConnected
-    ? (session.phoneNumber ? `+${session.phoneNumber.replace(/^\+/, '')}` : '')
-    : (overview?.cloud?.displayPhoneNumber || overview?.cloud?.number || '');
 
   return (
     <div className="flex flex-col h-full flex-1 min-h-0 bg-white dark:bg-slate-950 rounded-none sm:rounded-2xl border-0 sm:border border-slate-200 dark:border-slate-800 overflow-hidden relative shadow-xs">
