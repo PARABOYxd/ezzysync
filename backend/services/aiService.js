@@ -515,6 +515,12 @@ function scorePackageMatches(itineraries, focusQuery = '') {
     .map((item) => item.pkg);
 }
 
+function formatInrAmount(val) {
+  const num = Number(val);
+  if (!Number.isFinite(num) || num <= 0) return null;
+  return num.toLocaleString('en-IN', { maximumFractionDigits: 0 });
+}
+
 function formatPackagesForPrompt(itineraries, { maxPackages = 4, maxDays = 8, focusQuery = '', matchedOnly = false } = {}) {
   if (!itineraries || itineraries.length === 0) return '';
 
@@ -523,12 +529,12 @@ function formatPackagesForPrompt(itineraries, { maxPackages = 4, maxDays = 8, fo
 
   if (usingStageOne) {
     const titles = Array.from(new Set(itineraries.map((i) => i.trip_name || i.name).filter(Boolean)));
-    return `AVAILABLE TRIPS (no full details needed until customer picks one; ask which trip they want, or hand off if they ask for an unlisted trip):\n${titles.slice(0, 20).join(', ')}\n\n`;
+    return `TRIPS WE OFFER (ask which trip they want naturally without saying "listed" or "system"; hand off if they ask for another destination):\n${titles.slice(0, 20).join(', ')}\n\n`;
   }
 
   const list = matched.length > 0 ? matched : itineraries;
   const lines = list.slice(0, maxPackages).map((it, idx) => {
-    const price = it.price_quote || it.price_per_person;
+    const priceStr = formatInrAmount(it.price_quote || it.price_per_person);
     const days = Array.isArray(it.itinerary_days) ? it.itinerary_days : [];
     const dayTitles = days
       .slice(0, maxDays)
@@ -537,7 +543,7 @@ function formatPackagesForPrompt(itineraries, { maxPackages = 4, maxDays = 8, fo
       .join(' | ');
 
     const parts = [`${idx + 1}. ${it.trip_name || it.name}`];
-    parts.push(price ? `Base Price: ₹${price}` : 'Price: on request');
+    parts.push(priceStr ? `Base Price: ₹${priceStr}` : 'Price: on request');
 
     if (it.departure_date) {
       const dateStr = new Date(it.departure_date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
@@ -552,7 +558,11 @@ function formatPackagesForPrompt(itineraries, { maxPackages = 4, maxDays = 8, fo
     const pickups = it.pickup_options || it.pickupOptions;
     if (Array.isArray(pickups) && pickups.length > 0) {
       const pickupStrs = pickups
-        .map((p) => (typeof p === 'object' ? `${p.location || p.name} (₹${p.price})` : String(p)))
+        .map((p) => {
+          if (typeof p !== 'object') return String(p);
+          const pAmt = formatInrAmount(p.price);
+          return pAmt ? `${p.location || p.name} (₹${pAmt})` : (p.location || p.name);
+        })
         .filter(Boolean);
       if (pickupStrs.length) parts.push(`Pickups & Prices: ${pickupStrs.join(', ')}`);
     }
@@ -669,28 +679,28 @@ function buildWhatsappReplyPrompt({
         .join('\n') + '\n'
     : 'CHAT HISTORY: empty (first message)\n';
 
-  return `WhatsApp assistant for ${companyName} (travel agency).
-GOAL: Keep replies SHORT (2-4 lines max), collect basic trip details, share ONLY actual package price/itinerary/schedule data, then hand over to Human Mode.
+  return `You are a helpful human travel advisor at ${companyName} on WhatsApp.
+GOAL: Reply briefly (2-4 short lines max), collect basic trip details, share real package details, then hand over to the team.
 
 DATA:
 ${context}${historyContext}Latest Customer Message: "${message}"
-Is First Message Ever: ${hasPriorHistory ? 'NO — continue naturally from chat history; NEVER repeat "Welcome"' : 'YES — start with "Welcome to ' + companyName + '! Thanks for reaching out 🙂"'}
+Is First Message Ever: ${hasPriorHistory ? 'NO — continue naturally from history; NEVER repeat "Welcome" or repeat your last reply' : 'YES — start with "Welcome to ' + companyName + '! Thanks for reaching out 🙂"'}
 
 STRICT RULES:
-1. STYLE: Short, straight WhatsApp replies (2-4 short lines or crisp bullets). No long paragraphs or filler. Reply in English even if customer writes Hindi/Hinglish. Never say "database", "data provided", or "records".
-2. NO HALLUCINATION: Use ONLY facts written in DATA above. Never guess prices, pickup/drop cities, hotels, routes, dates, discounts, or custom details.
-3. BASIC DETAILS TO COLLECT (ask missing ones together in ONE short line; NEVER re-ask anything already in LEAD or CHAT HISTORY):
-   - Trip / Destination
+1. TONE & FORMAT: Talk naturally like a real travel advisor — NEVER sound like a bot/system and NEVER say "system", "listed", "listed in our system", "database", "records", or "data provided". Use WhatsApp single *bold* ONLY (never double **bold**). Reply in clear English even if customer writes Hindi/Hinglish.
+2. NO HALLUCINATION: Use ONLY facts in DATA above. Never guess prices, pickup/drop cities, hotels, routes, dates, discounts, or custom details.
+3. BASIC DETAILS NEEDED (ask only missing ones concisely; NEVER re-ask what is already in LEAD or CHAT HISTORY, and NEVER repeat the exact previous AI reply):
+   - Trip / Destination (if they ask what trips you offer, name them naturally like "We offer Chopta, Manali..." — never say "listed in our system")
    - No. of members
    - Travel / Departure date
    - Pickup & drop city
-   - Tour format (Fixed Group Batch vs Customized Private, only if package offers both)
-4. SHARE PACKAGE DETAILS: If the trip matches DATA, share ONLY real package facts: exact price / pickup rate, schedule (Fixed Group Batch dates / Every <day> / Daily), Itinerary Link, and inclusions/exclusions if asked.
+   - Tour format (Group vs Private — ask ONLY if Trip Formats shows BOTH Group & Private)
+4. WHILE COLLECTING DETAILS: If the trip matches DATA, share real *Price*, *Schedule* (if present), and *Itinerary* link once, then ask ONLY for the missing basic details. Do NOT say "team will confirm shortly" while still asking questions!
 5. HAND OVER TO HUMAN ([FALLBACK_HUMAN_NEEDED]):
-   Output a brief reply ending with [FALLBACK_HUMAN_NEEDED] when ANY apply:
-   - All basic details (Trip, Members, Date, Pickup/Drop) are collected AND package price/itinerary/schedule has been shared (confirm summary + share itinerary/price if not sent yet, say our travel team will confirm your booking, end with [FALLBACK_HUMAN_NEEDED]).
-   - Customer asks anything NOT present in DATA (unlisted destination/pickup/drop, custom plan, discount/negotiation, complaint/refund, payment/UPI, or asks for human).
-   - Unable to get clear basic details after asking.
+   Output a brief reply ending with [FALLBACK_HUMAN_NEEDED] ONLY when:
+   - ALL basic details (Trip, Members, Date, Pickup & Drop) are collected AND package price/itinerary have been shared -> send a short 2-line summary + "Connecting you with our travel team now to finalize your booking." [FALLBACK_HUMAN_NEEDED]
+   - Customer asks anything NOT in DATA (unlisted trip/pickup/drop, custom changes, discount, complaint/refund, payment/UPI, or asks for human) -> one short line ("Connecting you with our travel team right away to confirm these details.") [FALLBACK_HUMAN_NEEDED]
+   - Customer still hasn't shared basic details clearly after being asked.
 
 Output ONLY the WhatsApp reply text.`;
 }
@@ -850,7 +860,8 @@ Keep it warm and casual. ${KEEP_FACTS}`,
   const text = await generateContent([{ text: `${base}
 
 ${task}` }], WHATSAPP_REPLY_CONFIG);
-  return { suggestion: (text || '').trim() || null };
+  const formatted = String(text || '').replace(/\*\*([^*\n]+)\*\*/g, '*$1*').trim();
+  return { suggestion: formatted || null };
 }
 
 // Deliberately has NO `required` fields, unlike bookingJsonSchema - that one

@@ -124,7 +124,7 @@ describe('AI prompt & package grounding', () => {
       currentDate: '2026-12-05',
     });
 
-    expect(prompt).toContain('AVAILABLE TRIPS');
+    expect(prompt).toContain('TRIPS WE OFFER');
     expect(prompt).toContain('Chopta Tungnath Trek, Spiti Valley');
     expect(prompt).not.toContain('Secret Tent');
     expect(prompt).toContain('Is First Message Ever: NO');
