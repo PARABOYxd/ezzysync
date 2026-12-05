@@ -159,23 +159,25 @@ async function listResumableTenantIds() {
  * Chats
  * ------------------------------------------------------------------ */
 
-async function findChatByPhone(tenantId, phone, jid = null) {
+async function findChatByPhone(tenantId, phone, jid = null, altJid = null) {
   const rawDigits = String(phone || '').replace(/[^\d]/g, '');
   const last10 = rawDigits.slice(-10);
   const cleanJid = String(jid || '').trim();
+  const cleanAltJid = String(altJid || '').trim();
 
   const { rows } = await query(
     `SELECT * FROM whatsapp_chats
      WHERE tenant_id = $1
        AND (
          ($2 <> '' AND jid = $2)
+         OR ($6 <> '' AND jid = $6)
          OR phone = $3
          OR ($4 <> '' AND regexp_replace(phone, '[^0-9]', '', 'g') = $4)
          OR ($5 <> '' AND RIGHT(regexp_replace(phone, '[^0-9]', '', 'g'), 10) = $5)
        )
      ORDER BY COALESCE(last_message_timestamp, updated_at) DESC
      LIMIT 1`,
-    [tenantId, cleanJid, phone, rawDigits, last10]
+    [tenantId, cleanJid, phone, rawDigits, last10, cleanAltJid]
   );
   return rows[0] || null;
 }
@@ -680,6 +682,15 @@ async function getLastInboundMessage(tenantId, chatId) {
   return rows[0]?.message_text || '';
 }
 
+async function getMessageTextByMessageId(tenantId, messageId) {
+  if (!messageId) return null;
+  const { rows } = await query(
+    `SELECT message_text FROM whatsapp_messages WHERE tenant_id = $1 AND message_id = $2 LIMIT 1`,
+    [tenantId, String(messageId)]
+  );
+  return rows[0]?.message_text || null;
+}
+
 /** Recent turns for AI context, oldest first. */
 async function getRecentHistory(tenantId, phone, limit = 10) {
   const { rows } = await query(
@@ -853,6 +864,7 @@ module.exports = {
   listMessages,
   getLastMessage,
   getLastInboundMessage,
+  getMessageTextByMessageId,
   getRecentHistory,
   updateMessageStatus,
   findLeadIdByPhone,
