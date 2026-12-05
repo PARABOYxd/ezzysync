@@ -449,7 +449,7 @@ const PLAIN_GREETING_RE = /^(hi+|hello+|hey+|hii+|hlo+|helo+|namaste|hola|good\s
 function isPlainGreetingOnly(text) {
   const norm = String(text || '')
     .trim()
-    .replace(/[!.,?🙏👋🙂😊]+/g, '')
+    .replace(/[!.,?🙏👋🙂😊]+/gu, '')
     .replace(/\s+/g, ' ')
     .trim();
   return Boolean(norm) && PLAIN_GREETING_RE.test(norm);
