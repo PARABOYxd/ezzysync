@@ -447,6 +447,7 @@ async function autoFillFromConversation(tenantId, phone, conversationText, { lat
   const extracted = await aiService.extractLeadFieldsFromConversation(conversationText, {
     currentDate,
     knownPackages: knownTitles,
+    adContext: lead.notes || '',
   });
   if (!extracted) return;
 
@@ -507,7 +508,7 @@ async function autoFillFromConversation(tenantId, phone, conversationText, { lat
 }
 
 /** Loads recent WhatsApp turns for a contact phone and runs auto-fill. */
-async function autoFillFromChatHistory(tenantId, phone, { latestMessage = '', limit = 20 } = {}) {
+async function autoFillFromChatHistory(tenantId, phone, { latestMessage = '', limit = 12 } = {}) {
   const aiContextRepository = require('../repositories/aiContextRepository');
   const historyRows = await aiContextRepository.getChatHistoryByPhone(tenantId, phone, limit);
   const conversationText = historyRows
