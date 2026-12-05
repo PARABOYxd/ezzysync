@@ -4,6 +4,7 @@ import { db, appRequire, helpers } from './app.mjs';
 const { query } = db;
 const aiPolicy = appRequire('../services/whatsappAiPolicy');
 const aiService = appRequire('../services/aiService');
+const adReferral = appRequire('../services/whatsappAdReferral');
 const leadService = appRequire('../services/leadService');
 const leadRepository = appRequire('../repositories/leadRepository');
 const { createTenant, resetTenantData } = helpers;
@@ -92,16 +93,59 @@ describe('AI prompt & package grounding', () => {
       currentDate: '2026-12-04',
     });
 
-    expect(prompt).toContain('Interested Trip: Chopta Trek');
-    expect(prompt).toContain('Travellers: 4');
-    expect(prompt).toContain('Departure Date: 2026-12-18');
+    expect(prompt).toContain('Interested Trip=Chopta Trek');
+    expect(prompt).toContain('Travellers=4');
+    expect(prompt).toContain('Departure Date=2026-12-18');
     expect(prompt).toContain('Departures: Every Fri');
-    expect(prompt).toContain('Departures: Daily (All 7 days)');
+    expect(prompt).not.toContain('Daily Rishikesh Rafting');
     expect(prompt).toContain('Fixed Group Batch & Customized Private');
-    expect(prompt).toContain('15 seats open');
     expect(prompt).toContain('Exclusions: Personal expenses');
-    expect(prompt).toContain('2 to 4 short lines max');
+    expect(prompt).toContain('2-4 short lines');
     expect(prompt).toContain('[FALLBACK_HUMAN_NEEDED]');
+  });
+
+  it('uses Stage 1 names-only when no trip matches and marks returning Hi as NOT first message', () => {
+    const prompt = aiService.buildWhatsappReplyPrompt({
+      booking: null,
+      lead: null,
+      itineraries: [
+        { trip_name: 'Chopta Tungnath Trek', price_quote: 5500, inclusions: ['Secret Tent'] },
+        { trip_name: 'Spiti Valley', price_quote: 18000, inclusions: ['Homestay'] },
+      ],
+      followUpHistory: 'none',
+      chatHistory: [
+        { direction: 'inbound', message_text: 'Hi' },
+        { direction: 'outbound', sender: 'ai_bot', message_text: 'Welcome!' },
+        { direction: 'inbound', message_text: 'Hi' },
+      ],
+      phone: '919876543210',
+      message: 'Hi',
+      companyName: 'Himalayan Trails',
+      currentDate: '2026-12-05',
+    });
+
+    expect(prompt).toContain('AVAILABLE TRIPS');
+    expect(prompt).toContain('Chopta Tungnath Trek, Spiti Valley');
+    expect(prompt).not.toContain('Secret Tent');
+    expect(prompt).toContain('Is First Message Ever: NO');
+  });
+});
+
+describe('Meta Ad primary text & plain greeting checks', () => {
+  it('resolves trip name from ad primary text when headline is generic CTA', () => {
+    const trip = adReferral.resolveAdTripInterest(
+      { headline: 'Book Now', body: 'Join our 3D/2N Chopta Tungnath trek every Friday!' },
+      'Hi, details?',
+      ['Manali Weekend', 'Chopta Tungnath Trek']
+    );
+    expect(trip).toBe('Chopta Tungnath Trek');
+  });
+
+  it('recognizes plain greetings only for 0-token welcome', () => {
+    expect(aiService.isPlainGreetingOnly('Hi!')).toBe(true);
+    expect(aiService.isPlainGreetingOnly('Hello sir')).toBe(true);
+    expect(aiService.isPlainGreetingOnly('Hi Chopta')).toBe(false);
+    expect(aiService.isPlainGreetingOnly('Which trip available?')).toBe(false);
   });
 });
 

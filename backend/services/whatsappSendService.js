@@ -94,10 +94,16 @@ async function sendText(tenantId, { chat, messageText, mediaBuffer, fileName, mi
     });
     await whatsappWebRepository.recordHumanReplyOnChat(chat.id, messageText);
 
+    if (messageText && String(messageText).trim().length > 1) {
+      setImmediate(() => {
+        require('./leadService').autoFillFromChatHistory(tenantId, chat.phone, { latestMessage: messageText }).catch(() => {});
+      });
+    }
+
     return { sent: true, via: 'cloud_api', messageId };
   }
 
-  return whatsappWebService.sendManualMessage(tenantId, {
+  const webRes = await whatsappWebService.sendManualMessage(tenantId, {
     chatId: chat.id,
     phone: chat.phone,
     jid: chat.jid,
@@ -108,6 +114,14 @@ async function sendText(tenantId, { chat, messageText, mediaBuffer, fileName, mi
     userId,
     storedMediaRef,
   });
+
+  if (messageText && String(messageText).trim().length > 1) {
+    setImmediate(() => {
+      require('./leadService').autoFillFromChatHistory(tenantId, chat.phone, { latestMessage: messageText }).catch(() => {});
+    });
+  }
+
+  return webRes;
 }
 
 /**

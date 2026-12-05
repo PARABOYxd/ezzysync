@@ -93,7 +93,7 @@ async function listKnownTripTitles(tenantId, limit = 50) {
  * agent's own messages from the AI's - which is what lets AI pick up a chat a
  * human was handling without repeating what they already said.
  */
-async function getChatHistoryByPhone(tenantId, phone, limit = 20) {
+async function getChatHistoryByPhone(tenantId, phone, limit = 10) {
   const rawDigits = (phone || '').replace(/[^\d]/g, '');
   const last10 = rawDigits.slice(-10);
 

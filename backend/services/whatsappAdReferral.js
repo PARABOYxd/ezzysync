@@ -86,4 +86,54 @@ function notesFor(ad, firstMessage) {
   return lines.join('\n');
 }
 
-module.exports = { AD_SOURCE, fromBaileys, fromCloud, describe, notesFor };
+const GENERIC_AD_HEADLINES = new Set([
+  'book now', 'learn more', 'send message', 'chat with us', 'contact us',
+  'get quote', 'sign up', 'enquire now', 'whatsapp us', 'apply now', 'dm us',
+]);
+
+const AD_STOP_WORDS = new Set([
+  'the', 'and', 'for', 'with', 'from', 'trip', 'tour', 'trek', 'package',
+  'days', 'nights', 'day', 'night', 'book', 'now', 'your', 'our', 'best', 'special', 'offer',
+]);
+
+/**
+ * Resolves the trip name for a Meta Click-to-WhatsApp ad by scanning `ad.headline`,
+ * Meta's primary text (`ad.body`), and the first message against the tenant's
+ * active itinerary/batch titles before falling back to a non-generic headline.
+ */
+function resolveAdTripInterest(ad, firstMessage = '', knownTitles = []) {
+  const haystack = `${ad?.headline || ''} ${ad?.body || ''} ${firstMessage || ''}`.toLowerCase();
+  if (haystack.trim() && Array.isArray(knownTitles) && knownTitles.length > 0) {
+    let bestTitle = '';
+    let bestScore = 0;
+
+    for (const rawTitle of knownTitles) {
+      const title = String(rawTitle || '').trim();
+      if (!title) continue;
+      const lowerTitle = title.toLowerCase();
+      if (haystack.includes(lowerTitle)) {
+        return title;
+      }
+      const tokens = lowerTitle
+        .split(/[^a-z0-9]+/)
+        .filter((w) => w.length >= 3 && !AD_STOP_WORDS.has(w));
+      if (tokens.length === 0) continue;
+
+      const matched = tokens.filter((tok) => haystack.includes(tok)).length;
+      if (matched > bestScore) {
+        bestScore = matched;
+        bestTitle = title;
+      }
+    }
+
+    if (bestTitle && bestScore > 0) return bestTitle;
+  }
+
+  const headline = String(ad?.headline || '').trim();
+  if (headline && !GENERIC_AD_HEADLINES.has(headline.toLowerCase())) {
+    return headline;
+  }
+  return '';
+}
+
+module.exports = { AD_SOURCE, fromBaileys, fromCloud, describe, notesFor, resolveAdTripInterest };

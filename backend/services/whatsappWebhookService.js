@@ -137,6 +137,12 @@ async function processIncomingWebhook(body) {
 
         // A message from a Meta "Click to WhatsApp" ad names the ad it came from.
         const ad = adReferral.fromCloud(message.referral);
+        let adTripInterest = '';
+        if (ad) {
+          const aiContextRepository = require('../repositories/aiContextRepository');
+          const knownTitles = await aiContextRepository.listKnownTripTitles(tenantId).catch(() => []);
+          adTripInterest = adReferral.resolveAdTripInterest(ad, text, knownTitles);
+        }
 
         if (!leadExists && !bookingExists) {
           const leadService = require('./leadService');
@@ -145,7 +151,7 @@ async function processIncomingWebhook(body) {
             {
               customerName: contactName || 'WhatsApp Contact',
               phone: cleanPhone,
-              interest: ad?.headline || 'Inquiry via WhatsApp',
+              interest: adTripInterest || 'Inquiry via WhatsApp',
               source: ad ? adReferral.AD_SOURCE : 'WhatsApp',
               stage: 'New',
               notes: ad ? adReferral.notesFor(ad, text) : `Auto-captured from first WhatsApp message: "${text}"`,
@@ -240,13 +246,19 @@ async function processIncomingWebhook(body) {
           const recentInbound = await whatsappRepo.listRecentInboundMessages(tenantId, saved.chat.id, 3);
           const latestText = recentInbound.length > 0 ? recentInbound.join(' ') : text;
 
-          // Spent here, after the burst has been waited out, so a customer
-          // sending three quick messages costs one action, not three.
-          const allowance = await require('./aiUsageService').tryConsume(tenantId, 'autopilot_reply');
-          if (!allowance.ok) {
-            logger.info({ tenantId, from }, '[WhatsApp Webhook] Monthly AI allowance used up - leaving the chat for a person');
-            aiPolicy.release(saved.chat.id);
-            continue;
+          // Zero-token fast-path for a customer's very first plain greeting ("Hi", "Hello").
+          const fastGreeting = await aiService.tryFastGreetingReply(tenantId, { phone: from, message: latestText });
+          let aiReplyResult = fastGreeting ? { reply: fastGreeting } : null;
+
+          if (!aiReplyResult) {
+            // Spent here, after the burst has been waited out, so a customer
+            // sending three quick messages costs one action, not three.
+            const allowance = await require('./aiUsageService').tryConsume(tenantId, 'autopilot_reply');
+            if (!allowance.ok) {
+              logger.info({ tenantId, from }, '[WhatsApp Webhook] Monthly AI allowance used up - leaving the chat for a person');
+              aiPolicy.release(saved.chat.id);
+              continue;
+            }
           }
 
           logger.info({ tenantId, from }, '[WhatsApp Webhook] Initiating AI auto-reply generation');
@@ -259,11 +271,13 @@ async function processIncomingWebhook(body) {
           });
 
           try {
-            const aiReplyResult = await aiService.generateWhatsappReply(
-              tenantId,
-              { phone: from, message: latestText },
-              { onHistoryError: (err) => logger.warn({ err }, 'Error fetching follow-up history for live webhook context') }
-            );
+            if (!aiReplyResult) {
+              aiReplyResult = await aiService.generateWhatsappReply(
+                tenantId,
+                { phone: from, message: latestText },
+                { onHistoryError: (err) => logger.warn({ err }, 'Error fetching follow-up history for live webhook context') }
+              );
+            }
 
             if (aiReplyResult && aiReplyResult.reply) {
               const parsed = aiPolicy.parseAiHandoff(aiReplyResult.reply);

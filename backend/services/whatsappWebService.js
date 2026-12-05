@@ -632,6 +632,12 @@ async function recordOwnOutgoingMessage(tenantId, { senderPhone, messageText, me
   await whatsappWebRepository.recordHumanReplyOnChat(chat.id, messageText || mediaPreview(messageType));
 
   logger.info({ tenantId, chatId: chat.id }, 'Recorded a reply sent from the linked phone');
+
+  if (messageText && messageText.trim().length > 1) {
+    setImmediate(() => {
+      require('./leadService').autoFillFromChatHistory(tenantId, senderPhone, { latestMessage: messageText }).catch(() => {});
+    });
+  }
 }
 
 /**
@@ -639,16 +645,23 @@ async function recordOwnOutgoingMessage(tenantId, { senderPhone, messageText, me
  */
 /**
  * Creates the lead for a number that has just written in. A message that came
- * from a Meta ad is filed as Meta Ads, with the ad's headline as the trip the
- * person is interested in and the ad on the lead's timeline.
+ * from a Meta ad is filed as Meta Ads, resolving the trip name from the ad's
+ * headline, primary text (`body`), and first message against active packages.
  */
 async function captureLeadFromWhatsapp(tenantId, { pushName, senderPhone, messageText, ad }) {
+  let adInterest = '';
+  if (ad) {
+    const aiContextRepository = require('../repositories/aiContextRepository');
+    const knownTitles = await aiContextRepository.listKnownTripTitles(tenantId).catch(() => []);
+    adInterest = adReferral.resolveAdTripInterest(ad, messageText, knownTitles);
+  }
+
   const created = await whatsappWebRepository.createLeadFromWhatsapp(tenantId, ad
     ? {
       customerName: pushName,
       phone: senderPhone,
       source: adReferral.AD_SOURCE,
-      interest: ad.headline,
+      interest: adInterest,
       notes: adReferral.notesFor(ad, messageText),
     }
     : { customerName: pushName, phone: senderPhone });
@@ -980,6 +993,12 @@ async function generateAiReplyForChat(tenantId, phone, message) {
       return { reply: null, needsHuman: false };
     }
   } catch (e) {}
+
+  // Zero-token fast-path for a customer's very first plain greeting ("Hi", "Hello").
+  const fastGreeting = await aiService.tryFastGreetingReply(tenantId, { phone, message });
+  if (fastGreeting) {
+    return { reply: fastGreeting, needsHuman: false };
+  }
 
   if (!aiService.isConfigured()) {
     logger.warn({ tenantId }, 'Gemini is not configured - skipping AI reply');
