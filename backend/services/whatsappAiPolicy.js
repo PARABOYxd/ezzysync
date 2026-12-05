@@ -112,11 +112,31 @@ async function withReplyLock(chatId, work) {
   }
 }
 
+const HUMAN_HANDOFF_MARKER = '[FALLBACK_HUMAN_NEEDED]';
+const DEFAULT_HANDOFF_MESSAGE = 'Connecting you with our travel team right away to confirm these details.';
+
+/**
+ * Normalises an AI reply that may contain the escalation marker so the tag
+ * never leaks to the customer, regardless of which transport sends it.
+ */
+function parseAiHandoff(rawText) {
+  const text = String(rawText || '').trim();
+  if (!text) return { reply: null, needsHuman: false };
+  if (text.includes(HUMAN_HANDOFF_MARKER)) {
+    const cleaned = text.replace(/\[FALLBACK_HUMAN_NEEDED\]/g, '').trim();
+    return { reply: cleaned || DEFAULT_HANDOFF_MESSAGE, needsHuman: true };
+  }
+  return { reply: text, needsHuman: false };
+}
+
 module.exports = {
   canAiReply,
   isOptOutRequest,
   withReplyLock,
   claim,
   release,
+  parseAiHandoff,
+  HUMAN_HANDOFF_MARKER,
+  DEFAULT_HANDOFF_MESSAGE,
   AI_REPLY_MAX_AGE_SECONDS,
 };

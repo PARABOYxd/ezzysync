@@ -363,7 +363,41 @@ async function claimLead(tenantId, leadId, username) {
  * exactly like a human logging what the customer said, and is just as easy
  * to correct by hand if the AI got it wrong.
  */
-async function autoFillFromConversation(tenantId, phone, conversationText) {
+const SIGNAL_STOP_WORDS = new Set([
+  'the', 'and', 'for', 'with', 'from', 'trip', 'tour', 'trek', 'package',
+  'days', 'nights', 'day', 'night', 'ex', 'via', 'new', 'special',
+]);
+
+/**
+ * Lightweight pre-filter so Human Mode auto-extraction skips plain greetings
+ * or acknowledgements ("hi", "ok", "thanks") without consuming AI quota.
+ */
+function hasLeadExtractionSignal(text, knownTitles = []) {
+  const clean = String(text || '').trim();
+  if (clean.length < 2) return false;
+  if (/^\[(image|document|audio|video|sticker|unsupported[^\]]*)\]$/i.test(clean)) return false;
+
+  if (/\d/.test(clean)) return true;
+  if (/\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t|tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|today|tomorrow|kal|parso|mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\b/i.test(clean)) return true;
+  if (/\b(pax|member|members|people|person|persons|ppl|adult|adults|child|children|kids|couple|family|friends|solo|group|bande|log|travellers?|travelers?)\b/i.test(clean)) return true;
+  if (/\b(pickup|pick\s*up|drop|boarding|my\s+name|mera\s+naam)\b/i.test(clean)) return true;
+  if (/\b(trip|tour|trek|package|yatra|itinerary|budget)\b/i.test(clean)) return true;
+
+  const lower = clean.toLowerCase();
+  for (const title of knownTitles) {
+    const tokens = String(title || '').toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 3 && !SIGNAL_STOP_WORDS.has(w));
+    if (tokens.some((tok) => lower.includes(tok))) return true;
+  }
+  return false;
+}
+
+/**
+ * Fills blank lead fields (name, trip, travellers, departure date, plus pickup
+ * note when stated) from the conversation using AI extraction. Never
+ * overwrites values already entered by a user or an earlier extraction, and
+ * skips non-informative inbound messages when `latestMessage` has no signal.
+ */
+async function autoFillFromConversation(tenantId, phone, conversationText, { latestMessage = '' } = {}) {
   let lead = await leadRepository.findByPhone(tenantId, phone);
   if (!lead) {
     try {
@@ -395,13 +429,25 @@ async function autoFillFromConversation(tenantId, phone, conversationText) {
   const missingDeparture = !lead.departure_date;
   if (!missingName && !missingTrip && !missingMembers && !missingDeparture) return;
 
+  const aiContextRepository = require('../repositories/aiContextRepository');
+  const knownTitles = await aiContextRepository.listKnownTripTitles(tenantId).catch(() => []);
+
+  // When triggered per inbound message (including Human Mode), skip Gemini if
+  // that message carries no trip/pax/date/pickup/name signal.
+  const signalText = latestMessage ? String(latestMessage) : String(conversationText || '');
+  if (!hasLeadExtractionSignal(signalText, knownTitles)) return;
+
   // An AI action, like any other: skipped quietly once the month's allowance
   // is gone - the lead just keeps what a person typed.
   const aiUsageService = require('./aiUsageService');
   if (!(await aiUsageService.tryConsume(tenantId, 'lead_autofill')).ok) return;
 
   const aiService = require('./aiService');
-  const extracted = await aiService.extractLeadFieldsFromConversation(conversationText);
+  const currentDate = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  const extracted = await aiService.extractLeadFieldsFromConversation(conversationText, {
+    currentDate,
+    knownPackages: knownTitles,
+  });
   if (!extracted) return;
 
   const updates = {};
@@ -416,17 +462,29 @@ async function autoFillFromConversation(tenantId, phone, conversationText) {
       [cleanName, tenantId, lead.id]
     ).catch(() => {});
   }
-  if (missingTrip && extracted.tripName) {
-    updates.interest = extracted.tripName;
-    filled.push(`Trip: ${extracted.tripName}`);
+  if (missingTrip && extracted.tripName && extracted.tripName.trim()) {
+    const cleanTrip = extracted.tripName.trim();
+    updates.interest = cleanTrip;
+    filled.push(`Trip: ${cleanTrip}`);
   }
   if (missingMembers && Number(extracted.members) > 0) {
-    updates.travelers = Number(extracted.members);
-    filled.push(`Travelers: ${extracted.members}`);
+    updates.travelers = Math.round(Number(extracted.members));
+    filled.push(`Travelers: ${updates.travelers}`);
   }
   if (missingDeparture && /^\d{4}-\d{2}-\d{2}$/.test(extracted.departureDate || '')) {
-    updates.departureDate = extracted.departureDate;
-    filled.push(`Departure: ${extracted.departureDate}`);
+    const parsed = new Date(`${extracted.departureDate}T00:00:00Z`);
+    if (Number.isFinite(parsed.getTime())) {
+      updates.departureDate = extracted.departureDate;
+      filled.push(`Departure: ${extracted.departureDate}`);
+    }
+  }
+  if (extracted.pickupDrop && extracted.pickupDrop.trim()) {
+    const cleanPickup = extracted.pickupDrop.trim();
+    const existingNotes = String(lead.notes || '');
+    if (!existingNotes.toLowerCase().includes(cleanPickup.toLowerCase())) {
+      updates.notes = existingNotes ? `${existingNotes}\nPickup/Drop: ${cleanPickup}` : `Pickup/Drop: ${cleanPickup}`;
+      filled.push(`Pickup/Drop: ${cleanPickup}`);
+    }
   }
   if (Object.keys(updates).length === 0) return;
 
@@ -437,6 +495,26 @@ async function autoFillFromConversation(tenantId, phone, conversationText) {
     'note', null, 'AI Auto-Fill'
   );
   await leadRepository.recomputeAllPriorities().catch(() => {});
+
+  try {
+    const websocketService = require('./websocketService');
+    websocketService.broadcastToTenant(tenantId, {
+      type: 'LEAD_UPDATED',
+      leadId: lead.id,
+      leadCode: lead.lead_id,
+    });
+  } catch (wsErr) {}
+}
+
+/** Loads recent WhatsApp turns for a contact phone and runs auto-fill. */
+async function autoFillFromChatHistory(tenantId, phone, { latestMessage = '', limit = 20 } = {}) {
+  const aiContextRepository = require('../repositories/aiContextRepository');
+  const historyRows = await aiContextRepository.getChatHistoryByPhone(tenantId, phone, limit);
+  const conversationText = historyRows
+    .map((r) => `${r.direction === 'inbound' ? 'Customer' : 'Agent'}: ${r.message_text || ''}`)
+    .join('\n');
+  if (!conversationText) return;
+  await autoFillFromConversation(tenantId, phone, conversationText, { latestMessage });
 }
 
 module.exports = {
@@ -453,5 +531,7 @@ module.exports = {
   getLeadPool,
   claimLead,
   autoFillFromConversation,
+  autoFillFromChatHistory,
+  hasLeadExtractionSignal,
   bulkImportLeads,
 };
