@@ -472,15 +472,38 @@ async function listQuickReplies(req, res, next) {
 
 async function startChat(req, res, next) {
   try {
-    const { phone, message } = req.body;
+    const { phone, message, createIfMissing = false } = req.body;
     if (!phone) return res.status(400).json({ message: 'phone is required.' });
     if (!whatsappSendService.isDialablePhone(phone)) {
       return res.status(400).json({ message: 'Enter a valid phone number (10 to 15 digits).' });
     }
 
     const normalized = whatsappSendService.toWhatsAppNumber(phone);
-
     const tenantId = req.user.tenantId;
+    const trimmedMessage = typeof message === 'string' ? message.trim() : '';
+
+    // Opening a chat from Leads / Bookings / Start Chat with no initial message
+    // must NOT insert an empty ghost row into whatsapp_chats before anything
+    // is actually sent or received. Return an in-memory draft carrying CRM context.
+    if (!trimmedMessage && !createIfMissing) {
+      const [transport, aiEnabled] = await Promise.all([
+        whatsappSendService.chooseTransportForNewChat(tenantId),
+        whatsappWebRepository.getAutopilotDefault(tenantId),
+      ]);
+      const resolved = await whatsappWebRepository.getDraftChatContext(tenantId, normalized, {
+        transport,
+        aiEnabled,
+      });
+      if (resolved.existingChatId) {
+        return res.json({ success: true, chatId: resolved.existingChatId });
+      }
+      return res.json({
+        success: true,
+        chatId: null,
+        draftChat: resolved.draftChat,
+        window: whatsappWindow.toClientWindow(resolved.draftChat),
+      });
+    }
 
     // Re-uses an existing chat, otherwise opens one on the connection that can
     // actually deliver (a Cloud-API-only tenant used to get a QR chat that
@@ -491,13 +514,13 @@ async function startChat(req, res, next) {
       aiEnabled: await whatsappWebRepository.getAutopilotDefault(tenantId),
     });
 
-    if (message && message.trim()) {
+    if (trimmedMessage) {
       // Transport-aware: routes to Cloud API or the QR socket depending on
       // chat.transport, instead of always assuming the QR path.
       await whatsappSendService.assertReadyToSend(tenantId, chat);
       await whatsappSendService.sendText(tenantId, {
         chat,
-        messageText: message.trim(),
+        messageText: trimmedMessage,
         userId: req.user.userId,
       });
     }

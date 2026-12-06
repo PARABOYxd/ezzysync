@@ -35,6 +35,7 @@ import {
   mediaNameOf,
   formatFileSize,
   formatWindowRemaining,
+  resolveChatDisplayName,
 } from '../../utils/whatsappMessageFormatters';
 
 // What the AI button offers. 'suggest' writes from scratch; the rest rework
@@ -274,7 +275,7 @@ export default function ChatThread({
   };
 
   const applyQuickReply = (reply) => {
-    const customerName = (selectedChat?.lead_name || selectedChat?.customer_name || '').trim();
+    const customerName = resolveChatDisplayName(selectedChat);
     const firstName = customerName ? customerName.split(/\s+/)[0] : '';
     const trip = (selectedChat?.lead_interest || selectedChat?.booking_trip || '').trim();
     const rawPax = selectedChat?.lead_travelers || selectedChat?.booking_members;
@@ -318,6 +319,11 @@ export default function ChatThread({
    */
   const handleAiDraft = async (mode) => {
     if (!selectedChat || aiDrafting) return;
+    if (!selectedChat.id) {
+      setAiMenuOpen(false);
+      toast.info('Send a first message (or use / quick replies) before using AI assist.');
+      return;
+    }
     setAiMenuOpen(false);
     setAiDrafting(true);
     try {
@@ -346,6 +352,8 @@ export default function ChatThread({
     );
   }
 
+  const displayName = resolveChatDisplayName(selectedChat);
+
   return (
     <div className="flex-1 min-h-0 min-w-0 flex flex-col h-full w-full overflow-hidden relative">
       {/* Chat Thread Header */}
@@ -372,15 +380,15 @@ export default function ChatThread({
           >
             {isSelectedIg ? (
               <Instagram className="w-3.5 h-3.5 text-white" />
-            ) : selectedChat.customer_name ? (
-              selectedChat.customer_name.charAt(0).toUpperCase()
+            ) : displayName ? (
+              displayName.charAt(0).toUpperCase()
             ) : (
               <User className="w-3.5 h-3.5" />
             )}
           </div>
           <div className="min-w-0 flex-1 cursor-pointer md:cursor-default" onClick={onOpenInfo}>
             <h3 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1 min-w-0">
-              <span className="truncate max-w-[95px] xs:max-w-[140px] sm:max-w-none">{selectedChat.customer_name || (isSelectedIg ? `@${selectedIgHandle}` : 'WhatsApp Contact')}</span>
+              <span className="truncate max-w-[95px] xs:max-w-[140px] sm:max-w-none">{displayName || (isSelectedIg ? `@${selectedIgHandle}` : `+${selectedChat.phone}`)}</span>
               {isSelectedIg ? (
                 <span className="text-[9px] sm:text-[10px] font-extrabold bg-pink-100 text-pink-700 px-1.5 py-0.5 rounded-full border border-pink-200 flex items-center gap-0.5 shrink-0">
                   <Instagram size={9} /> <span className="hidden sm:inline">Instagram</span> Direct
@@ -432,8 +440,8 @@ export default function ChatThread({
           <button
             type="button"
             onClick={onToggleChatAi}
-            disabled={togglingAi}
-            title={AI_STATE_UI[getAiState(selectedChat)].title}
+            disabled={togglingAi || !selectedChat?.id}
+            title={!selectedChat?.id ? 'Available once the first message is sent' : AI_STATE_UI[getAiState(selectedChat)].title}
             className={`flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors shadow-xs whitespace-nowrap disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer shrink-0 ${AI_STATE_UI[getAiState(selectedChat)].className}`}
           >
             <Bot className="w-3.5 h-3.5 shrink-0" />
@@ -468,6 +476,13 @@ export default function ChatThread({
       )}
 
       <div ref={scrollBoxRef} className="flex-1 min-h-0 px-3 sm:px-6 py-3 sm:py-5 overflow-y-auto space-y-2">
+        {selectedChat?.isDraft && messages.length === 0 && (
+          <div className="flex justify-center pt-4 pb-2">
+            <span className="px-3.5 py-1.5 rounded-full bg-white/90 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 text-[11px] text-slate-500 dark:text-slate-400 shadow-xs text-center">
+              Send a message, voice note, or itinerary to start this WhatsApp chat
+            </span>
+          </div>
+        )}
         {hasMore && (
           <div className="flex justify-center pb-1">
             <button

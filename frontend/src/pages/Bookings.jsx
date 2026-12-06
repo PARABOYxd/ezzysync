@@ -14,15 +14,34 @@ import { useToast } from '../hooks/useToast.jsx';
 import { usePermission } from '../hooks/usePermission.js';
 
 export default function Bookings() {
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const [bookings, setBookings] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [filters, setFilters] = useState({
-    search: searchParams.get('search') || '', status: '', trip: '', teamMember: '',
-    departureFrom: '', departureTo: '', createdFrom: '', createdTo: '',
-    sort: 'newest', page: 1, limit: 10,
-  });
+  const [filters, setFilters] = useState(() => ({
+    search: searchParams.get('search') || '',
+    status: searchParams.get('status') || '',
+    trip: searchParams.get('trip') || '',
+    teamMember: searchParams.get('teamMember') || '',
+    departureFrom: searchParams.get('departureFrom') || '',
+    departureTo: searchParams.get('departureTo') || '',
+    createdFrom: searchParams.get('createdFrom') || '',
+    createdTo: searchParams.get('createdTo') || '',
+    sort: searchParams.get('sort') || 'newest',
+    page: Math.max(1, Number.parseInt(searchParams.get('page'), 10) || 1),
+    limit: Math.max(10, Number.parseInt(searchParams.get('limit'), 10) || 10),
+  }));
+
+  useEffect(() => {
+    const next = new URLSearchParams();
+    Object.entries(filters).forEach(([k, v]) => {
+      if (k === 'limit' && v === 10) return;
+      if (k === 'page' && v === 1) return;
+      if (k === 'sort' && v === 'newest') return;
+      if (v !== '' && v !== null && v !== undefined) next.set(k, String(v));
+    });
+    setSearchParams(next, { replace: true });
+  }, [filters, setSearchParams]);
 
   const [pagination, setPagination] = useState({
     totalCount: 0,
@@ -109,6 +128,14 @@ export default function Bookings() {
     navigate(`/whatsapp-chat?phone=${encodeURIComponent(b.phone.replace(/[^\d]/g, ''))}&openItinerary=1`);
   };
 
+  const handleOpenChat = (b) => {
+    if (!b.phone) {
+      toast.error('This booking has no phone number on file.');
+      return;
+    }
+    navigate(`/whatsapp-chat?phone=${encodeURIComponent(b.phone.replace(/[^\d]/g, ''))}`);
+  };
+
   const canCreate = usePermission('bookings', 'create');
 
   const handleFiltersChange = (newFilters) => {
@@ -144,6 +171,7 @@ export default function Bookings() {
         onSendInvoice={handleSendInvoice}
         onSendWhatsApp={handleSendWhatsApp}
         onShareItinerary={handleShareItinerary}
+        onOpenChat={handleOpenChat}
       />
 
       {/* Pagination Controls */}

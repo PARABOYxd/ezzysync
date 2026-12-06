@@ -1,5 +1,17 @@
 import { API_BASE_URL } from '../services/api';
 
+/**
+ * Best display name for a conversation: real WhatsApp/contact name first,
+ * falling back to linked CRM lead or booking customer name, ignoring placeholders.
+ */
+export function resolveChatDisplayName(chat) {
+  if (!chat) return '';
+  const waName = String(chat.customer_name || '').trim();
+  const realWaName = waName && waName !== 'WhatsApp Contact' && waName !== 'Guest' ? waName : '';
+  const crmName = String(chat.lead_name || chat.booking_name || '').trim();
+  return realWaName || crmName || '';
+}
+
 export function getItineraryImage(bannerUrl) {
   if (bannerUrl) {
     if (bannerUrl.includes('/uploads/')) {

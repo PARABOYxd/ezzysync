@@ -1,17 +1,19 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import Drawer from '../common/Drawer.jsx';
 import Textarea from '../ui/Textarea.jsx';
 import Input from '../ui/Input.jsx';
 import { formatCurrency, formatDate } from '../../utils/formatters';
 import { TravelStatusBadge, PaymentStatusBadge } from '../common/StatusBadge.jsx';
 import * as bookingService from '../../services/bookingService';
+import QuickFollowUpChips from '../common/QuickFollowUpChips.jsx';
 import { Phone, MessageSquare, Mail, Calendar, FileText, Lock, Plus, User, Info, IndianRupee, MapPin, Home, Tag, Download, Send, Car, Check, Loader2, Bell, AlertCircle } from 'lucide-react';
 import { useToast } from '../../hooks/useToast.jsx';
 import * as hotelService from '../../services/hotelService';
 
 export default function BookingViewDrawer({ open, onClose, booking, onRefresh }) {
   const toast = useToast();
+  const navigate = useNavigate();
   const [followUps, setFollowUps] = useState([]);
   const [note, setNote] = useState('');
   const [noteError, setNoteError] = useState('');
@@ -181,6 +183,17 @@ export default function BookingViewDrawer({ open, onClose, booking, onRefresh })
     }
   };
 
+  const handleQuickLog = async (payload) => {
+    try {
+      await bookingService.addFollowUp(booking.bookingId, payload);
+      toast.success(payload.nextFollowUpDate ? 'Follow-up scheduled.' : 'Call logged.');
+      loadLogs();
+      if (onRefresh) onRefresh();
+    } catch {
+      toast.error('Failed to save quick log.');
+    }
+  };
+
   const getActivityIcon = (type) => {
     switch (type) {
       case 'call': return <Phone size={11} className="text-blue-600" />;
@@ -227,9 +240,20 @@ export default function BookingViewDrawer({ open, onClose, booking, onRefresh })
         
         {/* Left Column: Clean details pane */}
         <div className="lg:col-span-5 space-y-6">
-          <div className="flex gap-2">
-            <TravelStatusBadge status={booking.travelStatus} />
-            <PaymentStatusBadge status={booking.paymentStatus} />
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex gap-2">
+              <TravelStatusBadge status={booking.travelStatus} />
+              <PaymentStatusBadge status={booking.paymentStatus} />
+            </div>
+            {booking.phone && (
+              <button
+                type="button"
+                onClick={() => navigate(`/whatsapp-chat?phone=${encodeURIComponent(booking.phone.replace(/[^\d]/g, ''))}`)}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-600 hover:underline cursor-pointer"
+              >
+                <MessageSquare size={13} /> Open Conversation
+              </button>
+            )}
           </div>
 
           {/* Section 1: Customer Details */}
@@ -253,7 +277,17 @@ export default function BookingViewDrawer({ open, onClose, booking, onRefresh })
               </div>
               <div>
                 <span className="block text-[10px] text-slate-400 font-semibold mb-0.5">Phone</span>
-                <span className="font-semibold text-slate-600">{booking.phone}</span>
+                {booking.phone ? (
+                  <a
+                    href={`tel:${booking.phone}`}
+                    className="font-semibold text-brand-600 hover:underline"
+                    title={`Call ${booking.phone}`}
+                  >
+                    {booking.phone}
+                  </a>
+                ) : (
+                  <span className="font-semibold text-slate-600">-</span>
+                )}
               </div>
               {booking.emergencyContact && (
                 <div className="col-span-3">
@@ -606,6 +640,8 @@ export default function BookingViewDrawer({ open, onClose, booking, onRefresh })
             <h4 className="font-extrabold text-slate-800 text-sm">Timeline & Activity Logs</h4>
             <p className="text-[10px] text-slate-400 mt-0.5">{followUps.length} follow-up interactions recorded</p>
           </div>
+
+          <QuickFollowUpChips onQuickLog={handleQuickLog} />
 
           {/* Clean Activity Logger */}
           <form onSubmit={handleAddLog} noValidate className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-4">

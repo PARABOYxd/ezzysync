@@ -38,7 +38,9 @@ export default function LeadFilters({ filters, onChange }) {
   const { user } = useAuth();
   const isTeamMember = user?.role === 'TEAM_MEMBER';
   const [localSearch, setLocalSearch] = useState(filters.search || '');
-  const [showFilters, setShowFilters] = useState(false);
+  const [showFilters, setShowFilters] = useState(() => Boolean(
+    filters.departureDate || filters.tripName || filters.priority || filters.assignedTo || filters.createdFrom || filters.createdTo
+  ));
 
   const filtersRef = useRef(filters);
   useEffect(() => {

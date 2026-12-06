@@ -1,14 +1,34 @@
 import React from 'react';
-import { Eye, Pencil, Trash2, ArrowRightCircle, Edit2 } from 'lucide-react';
+import { Eye, Trash2, Edit2, MessageSquare } from 'lucide-react';
 import { formatRelativeDate, formatDate, daysUntil, dueLabel } from '../../utils/formatters';
-import { LeadStageBadge, LeadPriorityBadge, FollowUpStatusBadge } from '../common/StatusBadge.jsx';
+import { LeadStageBadge, LeadPriorityBadge } from '../common/StatusBadge.jsx';
 import { SkeletonTableRows } from '../common/Skeleton.jsx';
 import { Table, Thead, Tbody, Tr, Th, Td } from '../common/Table.jsx';
 import EmptyState from '../common/EmptyState.jsx';
 import { usePermission } from '../../hooks/usePermission.js';
 import { useAuth } from '../../hooks/useAuth.jsx';
 
-export default function LeadTable({ leads, loading, onView, onEdit, onDelete, onConvert, selectedIds, onToggleSelect, onToggleSelectAll }) {
+const LEAD_STAGES = ['New', 'Contacted', 'Negotiating', 'Won', 'Lost'];
+const STAGE_SELECT_STYLES = {
+  New: 'badge-new',
+  Contacted: 'badge-contacted',
+  Negotiating: 'badge-followup',
+  Won: 'badge-confirmed',
+  Lost: 'badge-lost',
+};
+
+export default function LeadTable({
+  leads,
+  loading,
+  onView,
+  onEdit,
+  onDelete,
+  onOpenChat,
+  onStageChange,
+  selectedIds,
+  onToggleSelect,
+  onToggleSelectAll,
+}) {
   const { user } = useAuth();
   const isTeamMember = user?.role === 'TEAM_MEMBER';
   const canEdit = usePermission('leads', 'update');
@@ -69,14 +89,25 @@ export default function LeadTable({ leads, loading, onView, onEdit, onDelete, on
                   </Td>
                 )}
                 <Td>
-                  <p className="font-medium text-slate-700 dark:text-zinc-200">{l.customerName || 'New Inquiry'}</p>
                   <button
-                    onClick={() => (canEdit ? onEdit(l) : onView(l))}
-                    className="text-xs text-brand-600 dark:text-brand-400 hover:underline cursor-pointer"
-                    title={canEdit ? `Edit ${l.customerName || 'New Inquiry'}'s lead` : `View ${l.customerName || 'New Inquiry'}'s lead`}
+                    type="button"
+                    onClick={() => onView(l)}
+                    className="font-medium text-slate-700 dark:text-zinc-200 hover:text-brand-600 dark:hover:text-brand-400 hover:underline text-left cursor-pointer block"
+                    title={`View ${l.customerName || 'New Inquiry'}'s details & logs`}
                   >
-                    {l.phone || '-'}
+                    {l.customerName || 'New Inquiry'}
                   </button>
+                  {l.phone ? (
+                    <a
+                      href={`tel:${l.phone}`}
+                      className="text-xs text-brand-600 dark:text-brand-400 hover:underline inline-block"
+                      title={`Call ${l.phone}`}
+                    >
+                      {l.phone}
+                    </a>
+                  ) : (
+                    <span className="text-xs text-slate-400">-</span>
+                  )}
                 </Td>
                 <Td className="text-slate-500 dark:text-zinc-400">
                   <span className="font-medium text-slate-700 dark:text-zinc-300">{l.interest || '-'}</span>
@@ -92,12 +123,39 @@ export default function LeadTable({ leads, loading, onView, onEdit, onDelete, on
                 <Td>{getFollowUpDisplay(l.nextFollowUpDate)}</Td>
                 <Td className="text-slate-500 dark:text-zinc-400 text-xs">{formatRelativeDate(l.createdAt)}</Td>
                 <Td><LeadPriorityBadge priority={l.priority} /></Td>
-                <Td><LeadStageBadge stage={l.stage} /></Td>
+                <Td>
+                  {canEdit && onStageChange ? (
+                    <select
+                      aria-label={`Stage for ${l.customerName || l.leadId}`}
+                      value={l.stage || 'New'}
+                      onChange={(e) => onStageChange(l, e.target.value)}
+                      className={`badge-tint ${STAGE_SELECT_STYLES[l.stage] || 'badge-lost'} text-[11px] font-bold rounded-full px-2 py-0.5 border-0 outline-none cursor-pointer`}
+                    >
+                      {LEAD_STAGES.map((st) => (
+                        <option key={st} value={st} className="bg-white dark:bg-zinc-900 text-slate-800 dark:text-zinc-100">
+                          {st}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <LeadStageBadge stage={l.stage} />
+                  )}
+                </Td>
                 <Td>
                   <div className="flex justify-end gap-1">
                     <button onClick={() => onView(l)} className="btn-icon text-slate-400 dark:text-zinc-500 hover:text-slate-700 dark:hover:text-zinc-300" title="View Lead">
                       <Eye size={14} />
                     </button>
+                    {l.phone && onOpenChat && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenChat(l)}
+                        className="btn-icon text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40"
+                        title="Open WhatsApp Chat"
+                      >
+                        <MessageSquare size={14} />
+                      </button>
+                    )}
                     {canEdit && (
                       <button onClick={() => onEdit(l)} className="btn-icon text-slate-400 dark:text-zinc-500 hover:text-slate-700 dark:hover:text-zinc-300" title="Edit Lead">
                         <Edit2 size={14} />
@@ -139,9 +197,13 @@ export default function LeadTable({ leads, loading, onView, onEdit, onDelete, on
                   />
                 )}
                 <div className="min-w-0">
-                  <h4 className="font-bold text-sm text-slate-800 dark:text-zinc-100 truncate">
+                  <button
+                    type="button"
+                    onClick={() => onView(l)}
+                    className="font-bold text-sm text-slate-800 dark:text-zinc-100 hover:text-brand-600 dark:hover:text-brand-400 truncate block text-left cursor-pointer"
+                  >
                     {l.customerName || 'New Inquiry'}
-                  </h4>
+                  </button>
                   {l.phone && (
                     <a
                       href={`tel:${l.phone}`}
@@ -154,7 +216,22 @@ export default function LeadTable({ leads, loading, onView, onEdit, onDelete, on
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
                 <LeadPriorityBadge priority={l.priority} />
-                <LeadStageBadge stage={l.stage} />
+                {canEdit && onStageChange ? (
+                  <select
+                    aria-label={`Stage for ${l.customerName || l.leadId}`}
+                    value={l.stage || 'New'}
+                    onChange={(e) => onStageChange(l, e.target.value)}
+                    className={`badge-tint ${STAGE_SELECT_STYLES[l.stage] || 'badge-lost'} text-[10px] font-bold rounded-full px-1.5 py-0.5 border-0 outline-none cursor-pointer`}
+                  >
+                    {LEAD_STAGES.map((st) => (
+                      <option key={st} value={st} className="bg-white dark:bg-zinc-900 text-slate-800 dark:text-zinc-100">
+                        {st}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <LeadStageBadge stage={l.stage} />
+                )}
               </div>
             </div>
 
@@ -182,6 +259,16 @@ export default function LeadTable({ leads, loading, onView, onEdit, onDelete, on
                 >
                   <Eye size={16} />
                 </button>
+                {l.phone && onOpenChat && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenChat(l)}
+                    className="p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 transition min-h-[36px] min-w-[36px] flex items-center justify-center cursor-pointer"
+                    title="Open WhatsApp Chat"
+                  >
+                    <MessageSquare size={16} />
+                  </button>
+                )}
                 {canEdit && (
                   <button
                     onClick={() => onEdit(l)}

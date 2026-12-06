@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams, useNavigate } from 'react-router-dom';
 import { Plus, List, LayoutGrid, Phone, Mail, UserCheck, Upload, Send, History } from 'lucide-react';
 import { DragDropContext, Droppable, Draggable } from '@hello-pangea/dnd';
 import LeadFilters from '../components/lead/LeadFilters.jsx';
@@ -33,13 +33,35 @@ const STAGE_HEADER_STYLES = {
 export default function Leads() {
   const { user } = useAuth();
   const isTeamMember = user?.role === 'TEAM_MEMBER';
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
   const [viewMode, setViewMode] = useState(localStorage.getItem('leads_view_mode') || 'table');
   const [leads, setLeads] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [filters, setFilters] = useState({
-    search: searchParams.get('search') || '', stage: '', departureDate: '', tripName: '', priority: '', assignedTo: '', createdFrom: '', createdTo: '', sort: 'newest', page: 1, limit: 10,
-  });
+  const [filters, setFilters] = useState(() => ({
+    search: searchParams.get('search') || '',
+    stage: searchParams.get('stage') || '',
+    departureDate: searchParams.get('departureDate') || '',
+    tripName: searchParams.get('tripName') || '',
+    priority: searchParams.get('priority') || '',
+    assignedTo: searchParams.get('assignedTo') || '',
+    createdFrom: searchParams.get('createdFrom') || '',
+    createdTo: searchParams.get('createdTo') || '',
+    sort: searchParams.get('sort') || 'newest',
+    page: Math.max(1, Number.parseInt(searchParams.get('page'), 10) || 1),
+    limit: Math.max(10, Number.parseInt(searchParams.get('limit'), 10) || 10),
+  }));
+
+  useEffect(() => {
+    const next = new URLSearchParams();
+    Object.entries(filters).forEach(([k, v]) => {
+      if (k === 'limit' && v === 10) return;
+      if (k === 'page' && v === 1) return;
+      if (k === 'sort' && v === 'newest') return;
+      if (v !== '' && v !== null && v !== undefined) next.set(k, String(v));
+    });
+    setSearchParams(next, { replace: true });
+  }, [filters, setSearchParams]);
 
   const [pagination, setPagination] = useState({ totalCount: 0, totalPages: 1, currentPage: 1, limit: 10 });
 
@@ -197,6 +219,33 @@ export default function Leads() {
   const canCreate = usePermission('leads', 'create');
   const handleFiltersChange = (newFilters) => setFilters({ ...newFilters, page: 1 });
 
+  const handleOpenChat = (lead) => {
+    if (!lead?.phone) {
+      toast.error('This lead has no phone number on file.');
+      return;
+    }
+    navigate(`/whatsapp-chat?phone=${encodeURIComponent(lead.phone.replace(/[^\d]/g, ''))}`);
+  };
+
+  const handleQuickStageChange = async (lead, newStage) => {
+    if (!lead || lead.stage === newStage) return;
+    const prevStage = lead.stage;
+
+    if (newStage === 'Won' && !lead.convertedBookingId) {
+      setConvertingLead({ ...lead, stage: newStage, originalStage: prevStage });
+      return;
+    }
+
+    setLeads((prev) => prev.map((l) => (l.leadId === lead.leadId ? { ...l, stage: newStage } : l)));
+    try {
+      await leadService.updateLeadStage(lead.leadId, newStage);
+      toast.success(`Stage updated to ${newStage}.`);
+    } catch {
+      setLeads((prev) => prev.map((l) => (l.leadId === lead.leadId ? { ...l, stage: prevStage } : l)));
+      toast.error('Could not update lead stage.');
+    }
+  };
+
   return (
     <div className="space-y-5">
       {/* Top Header section */}
@@ -297,7 +346,8 @@ export default function Leads() {
             onView={setViewingLead}
             onEdit={(l) => { setEditingLead(l); setFormOpen(true); }}
             onDelete={setDeleteTarget}
-            onConvert={setConvertingLead}
+            onOpenChat={handleOpenChat}
+            onStageChange={handleQuickStageChange}
           />
 
           {!loading && (
