@@ -79,9 +79,20 @@ async function usePostgresAuthState(tenantId) {
   const pendingDeletes = new Map(); // cacheKey -> { category, keyId }
   let flushTimer = null;
   let flushing = false;
+  let disposed = false;
+
+  function dispose() {
+    disposed = true;
+    if (flushTimer) {
+      clearTimeout(flushTimer);
+      flushTimer = null;
+    }
+    pendingWrites.clear();
+    pendingDeletes.clear();
+  }
 
   async function flush() {
-    if (flushing) return;
+    if (disposed || flushing) return;
     if (!pendingWrites.size && !pendingDeletes.size) return;
 
     flushing = true;
@@ -93,9 +104,11 @@ async function usePostgresAuthState(tenantId) {
     pendingDeletes.clear();
 
     try {
+      if (disposed) return;
       if (deletes.length) await authRepository.deleteMany(tenantId, deletes);
       if (writes.length) await authRepository.upsertMany(tenantId, writes);
     } catch (err) {
+      if (disposed) return;
       logger.error({ tenantId, err }, 'Could not persist WhatsApp auth state; will retry');
       // Put them back, but never over a newer value for the same key.
       for (const entry of writes) {
@@ -113,7 +126,7 @@ async function usePostgresAuthState(tenantId) {
   }
 
   function schedule() {
-    if (flushTimer) return;
+    if (disposed || flushTimer) return;
     flushTimer = setTimeout(() => {
       flushTimer = null;
       flush();
@@ -123,6 +136,7 @@ async function usePostgresAuthState(tenantId) {
   }
 
   function queueWrite(category, keyId, value) {
+    if (disposed) return;
     const k = cacheKey(category, keyId);
     cache.set(k, value);
     pendingDeletes.delete(k);
@@ -131,6 +145,7 @@ async function usePostgresAuthState(tenantId) {
   }
 
   function queueDelete(category, keyId) {
+    if (disposed) return;
     const k = cacheKey(category, keyId);
     cache.delete(k);
     pendingWrites.delete(k);
@@ -173,6 +188,7 @@ async function usePostgresAuthState(tenantId) {
      * rarely, and losing the last write means losing the login itself.
      */
     saveCreds: async () => {
+      if (disposed) return;
       const k = cacheKey(CREDS_CATEGORY, CREDS_KEY);
       cache.set(k, state.creds);
       pendingWrites.delete(k);
@@ -182,6 +198,8 @@ async function usePostgresAuthState(tenantId) {
     },
     /** Writes anything still queued. Call before dropping a session. */
     flush,
+    /** Cancels any pending writes so a logged-out session cannot re-save revoked creds. */
+    dispose,
   };
 }
 

@@ -45,6 +45,7 @@ const reconnectTimers = new Map();
 // Each live session's "write any queued keys now" function, kept so shutdown
 // can persist them instead of losing the last 200ms of key updates.
 const authFlushers = new Map();
+const authDisposers = new Map();
 const sessionDirBase = path.join(__dirname, '..', 'sessions');
 
 if (!fs.existsSync(sessionDirBase)) {
@@ -338,7 +339,7 @@ function closeSocketQuietly(sock) {
 /**
  * Initializes or gets the active WhatsApp Web Baileys socket for a tenant.
  */
-async function initWhatsAppSession(tenantId, forceNew = false) {
+async function initWhatsAppSession(tenantId, forceNew = false, { resetAuth = false } = {}) {
   if (!tenantId) throw new Error('tenantId is required');
 
   if (!forceNew && hasLiveSocket(tenantId)) {
@@ -354,10 +355,29 @@ async function initWhatsAppSession(tenantId, forceNew = false) {
   const connectPromise = (async () => {
     clearReconnectTimer(tenantId);
 
-    // A session that predates database storage still has its keys on disk.
-    // Importing them here is what stops this change from logging every already
-    // linked agency out and making them scan a fresh QR code.
-    if (!(await whatsappAuthState.hasStoredCreds(tenantId))) {
+    const existing = activeSockets.get(tenantId);
+    if (existing?.sock) {
+      closeSocketQuietly(existing.sock);
+    }
+    activeSockets.delete(tenantId);
+
+    const dbSession = await whatsappWebRepository.getSession(tenantId).catch(() => null);
+    const shouldClearAuth = Boolean(
+      resetAuth ||
+      (forceNew && dbSession?.status === 'disconnected') ||
+      (forceNew && !(await whatsappAuthState.isPaired(tenantId)))
+    );
+
+    if (shouldClearAuth) {
+      authDisposers.get(tenantId)?.();
+      authDisposers.delete(tenantId);
+      authFlushers.delete(tenantId);
+      await whatsappAuthState.clearAuthState(tenantId);
+      try {
+        fs.rmSync(getSessionPath(tenantId), { recursive: true, force: true });
+      } catch (e) {}
+    } else if (!(await whatsappAuthState.hasStoredCreds(tenantId))) {
+      // A session that predates database storage still has its keys on disk.
       try {
         await whatsappAuthState.importFromDisk(tenantId, getSessionPath(tenantId));
       } catch (err) {
@@ -365,26 +385,9 @@ async function initWhatsAppSession(tenantId, forceNew = false) {
       }
     }
 
-    const existing = activeSockets.get(tenantId);
-    if (existing?.sock) {
-      closeSocketQuietly(existing.sock);
-    }
-    activeSockets.delete(tenantId);
-
-    if (forceNew) {
-      // Only discard the stored keys when there is no usable pairing to keep.
-      //
-      // NOTE: do not test creds.registered here - Baileys only ever sets that
-      // flag on the pairing-code path (Socket/messages-recv.js), so for the QR
-      // flow it stays false forever and this check would delete a perfectly
-      // good session on every reconnect. creds.me.id is what QR pairing fills in.
-      if (!(await whatsappAuthState.isPaired(tenantId))) {
-        await whatsappAuthState.clearAuthState(tenantId);
-      }
-    }
-
-    const { state, saveCreds, flush: flushAuth } = await whatsappAuthState.usePostgresAuthState(tenantId);
+    const { state, saveCreds, flush: flushAuth, dispose: disposeAuth } = await whatsappAuthState.usePostgresAuthState(tenantId);
     authFlushers.set(tenantId, flushAuth);
+    authDisposers.set(tenantId, disposeAuth);
     const { version, isLatest } = await fetchLatestBaileysVersion();
     logger.info({ tenantId, version, isLatest }, 'Using Baileys version');
 
@@ -416,9 +419,15 @@ async function initWhatsAppSession(tenantId, forceNew = false) {
       },
     });
 
-    activeSockets.set(tenantId, { sock, qr: null, status: 'connecting' });
+    activeSockets.set(tenantId, { sock, qr: null, status: 'connecting', paired: Boolean(state.creds?.me?.id) });
 
-    sock.ev.on('creds.update', saveCreds);
+    sock.ev.on('creds.update', async () => {
+      if (state.creds?.me?.id) {
+        const entry = activeSockets.get(tenantId);
+        if (entry && entry.sock === sock) entry.paired = true;
+      }
+      await saveCreds();
+    });
 
     sock.ev.on('connection.update', async (update) => {
       const { connection, lastDisconnect, qr } = update;
@@ -426,7 +435,7 @@ async function initWhatsAppSession(tenantId, forceNew = false) {
       if (qr) {
         try {
           const qrBase64 = await QRCode.toDataURL(qr, { width: 320, margin: 2 });
-          activeSockets.set(tenantId, { sock, qr: qrBase64, status: 'qrcode' });
+          activeSockets.set(tenantId, { sock, qr: qrBase64, status: 'qrcode', paired: Boolean(state.creds?.me?.id) });
           await whatsappWebRepository.saveQrCode(tenantId, qrBase64);
         } catch (err) {
           logger.error({ err }, 'Error generating QR Code data URL');
@@ -465,6 +474,9 @@ async function initWhatsAppSession(tenantId, forceNew = false) {
 
         if (statusCode === DisconnectReason.loggedOut) {
           clearReconnectTimer(tenantId);
+          disposeAuth();
+          if (authDisposers.get(tenantId) === disposeAuth) authDisposers.delete(tenantId);
+          if (authFlushers.get(tenantId) === flushAuth) authFlushers.delete(tenantId);
           try {
             await whatsappAuthState.clearAuthState(tenantId);
           } catch (err) {
@@ -488,7 +500,7 @@ async function initWhatsAppSession(tenantId, forceNew = false) {
             return;
           }
 
-          activeSockets.set(tenantId, { sock: null, qr: null, status: nextStatus });
+          activeSockets.set(tenantId, { sock: null, qr: null, status: nextStatus, paired });
           await whatsappWebRepository.setSessionStatus(tenantId, nextStatus);
           if (shouldReconnect && !reconnectTimers.has(tenantId)) {
             const timer = setTimeout(() => {
@@ -507,7 +519,7 @@ async function initWhatsAppSession(tenantId, forceNew = false) {
         const phoneNumber = cleanPhone(jidNormalizedUser(sock.user?.id || '').split('@')[0]);
         logger.info({ tenantId, phoneNumber }, 'WhatsApp Web connected successfully!');
 
-        activeSockets.set(tenantId, { sock, qr: null, status: 'connected' });
+        activeSockets.set(tenantId, { sock, qr: null, status: 'connected', paired: true });
         await whatsappWebRepository.markConnected(tenantId, phoneNumber);
       }
     });
@@ -1249,6 +1261,8 @@ async function sendManualMessage(tenantId, { chatId, phone, jid: storedJid, mess
 
 async function disconnectSession(tenantId) {
   clearReconnectTimer(tenantId);
+  authDisposers.get(tenantId)?.();
+  authDisposers.delete(tenantId);
   const socketData = activeSockets.get(tenantId);
   if (socketData?.sock) {
     try {
@@ -1444,6 +1458,7 @@ async function getSessionStatus(tenantId) {
   return {
     status,
     canSend: hasLive,
+    linking: Boolean(!hasLive && status === 'connecting' && (inMemory?.paired || dbSession?.status === 'connected')),
     qrCode: inMemory?.qr || dbSession?.qr_code_data || null,
     phoneNumber: dbSession?.phone_number || cleanPhone(jidNormalizedUser(inMemory?.sock?.user?.id || '').split('@')[0]) || '',
     connectedAt: dbSession?.connected_at || null,
