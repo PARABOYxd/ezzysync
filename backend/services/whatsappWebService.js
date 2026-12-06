@@ -25,6 +25,7 @@ const whatsappAuthState = require('./whatsappAuthState');
 const whatsappRateLimiter = require('./whatsappRateLimiter');
 const aiPolicy = require('./whatsappAiPolicy');
 const adReferral = require('./whatsappAdReferral');
+const whatsappWelcomeService = require('./whatsappWelcomeService');
 const leadRepository = require('../repositories/leadRepository');
 
 // How stale a queued message may be and still get an automatic reply. Older
@@ -948,12 +949,28 @@ async function processInboundMessage(tenantId, { senderJid, altJid = null, sende
     return;
   }
 
+  // Send tenant's configured Default Welcome Message once on the first
+  // inbound message of a brand-new conversation (skipped for stale offline
+  // backlog messages). If it sends, skip AI auto-reply on this same message
+  // so the customer never receives two back-to-back automated texts.
+  const welcomeResult = await whatsappWelcomeService.trySendWelcomeMessage({
+    tenantId,
+    chat,
+    senderPhone,
+    customerName: pushName,
+    allowAutoReply: allowAiReply,
+    sock,
+    senderJid,
+  });
+
   // Every gate on an automated reply lives in whatsappAiPolicy, so this path
   // and the Meta webhook cannot drift apart on what the AI is allowed to do.
-  const verdict = await aiPolicy.canAiReply(tenantId, chat, {
-    messageAgeSeconds: sentAt ? Math.max(0, Math.floor(Date.now() / 1000) - Number(sentAt)) : 0,
-    isBacklog: !allowAiReply,
-  });
+  const verdict = welcomeResult.sent
+    ? { allowed: false, reason: 'default welcome message sent' }
+    : await aiPolicy.canAiReply(tenantId, chat, {
+        messageAgeSeconds: sentAt ? Math.max(0, Math.floor(Date.now() / 1000) - Number(sentAt)) : 0,
+        isBacklog: !allowAiReply,
+      });
 
   if (verdict.allowed) {
     if (!aiPolicy.claim(chat.id)) {

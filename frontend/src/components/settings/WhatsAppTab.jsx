@@ -35,6 +35,10 @@ export default function WhatsAppTab({ settings, setSettings }) {
   const [qrModalOpen, setQrModalOpen] = useState(false);
   const [disconnectingQr, setDisconnectingQr] = useState(false);
   const [savingWaCreds, setSavingWaCreds] = useState(false);
+  const [welcomeEnabled, setWelcomeEnabled] = useState(false);
+  const [welcomeMessage, setWelcomeMessage] = useState('');
+  const [savingWelcome, setSavingWelcome] = useState(false);
+  const welcomeTextareaRef = useRef(null);
 
   const [templates, setTemplates] = useState([]);
   const [loadingTemplates, setLoadingTemplates] = useState(false);
@@ -68,6 +72,8 @@ export default function WhatsAppTab({ settings, setSettings }) {
       whatsappBusinessId: settings.whatsappBusinessId || '',
       whatsappAppSecret: settings.whatsappAppSecret || '',
     });
+    setWelcomeEnabled(Boolean(settings.whatsappWelcomeEnabled));
+    setWelcomeMessage(settings.whatsappWelcomeMessage || '');
   }, [settings]);
 
   const refreshQrSession = () => {
@@ -207,6 +213,50 @@ export default function WhatsAppTab({ settings, setSettings }) {
     } finally {
       setSavingWaCreds(false);
     }
+  };
+
+  const handleSaveWelcomeSettings = async (nextEnabled = welcomeEnabled, nextMessage = welcomeMessage) => {
+    const trimmed = String(nextMessage || '').trim();
+    if (nextEnabled && !trimmed) {
+      toast.error('Please enter a default welcome message before turning auto-reply ON.');
+      welcomeTextareaRef.current?.focus();
+      return;
+    }
+    setSavingWelcome(true);
+    try {
+      const res = await settingsService.updateSettings({
+        whatsappWelcomeEnabled: Boolean(nextEnabled),
+        whatsappWelcomeMessage: trimmed,
+      });
+      setSettings(res);
+      setWelcomeEnabled(Boolean(res.whatsappWelcomeEnabled));
+      setWelcomeMessage(res.whatsappWelcomeMessage || '');
+      toast.success(
+        nextEnabled
+          ? 'Default auto-reply enabled for new leads.'
+          : 'Default auto-reply turned off.'
+      );
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Could not save default auto-reply settings.');
+    } finally {
+      setSavingWelcome(false);
+    }
+  };
+
+  const insertWelcomeVariable = (token) => {
+    const el = welcomeTextareaRef.current;
+    if (!el) {
+      setWelcomeMessage((prev) => `${prev}${prev && !prev.endsWith(' ') ? ' ' : ''}${token}`);
+      return;
+    }
+    const start = el.selectionStart ?? welcomeMessage.length;
+    const end = el.selectionEnd ?? welcomeMessage.length;
+    const updated = `${welcomeMessage.slice(0, start)}${token}${welcomeMessage.slice(end)}`;
+    setWelcomeMessage(updated);
+    setTimeout(() => {
+      el.focus();
+      el.setSelectionRange(start + token.length, start + token.length);
+    }, 0);
   };
 
   const hasOwnWA = !!(settings.whatsappPhoneNumberId && settings.whatsappAccessToken);
@@ -526,6 +576,88 @@ export default function WhatsAppTab({ settings, setSettings }) {
           </div>
         </div>
       )}
+
+      {/* Default Auto-Reply Greeting for New Leads */}
+      <div className="card space-y-4">
+        <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-4">
+          <div>
+            <div className="flex items-center gap-2">
+              <h3 className="font-bold text-slate-800">Default Auto-Reply for New Leads</h3>
+              <span
+                className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full border ${
+                  welcomeEnabled
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    : 'bg-slate-100 text-slate-500 border-slate-200'
+                }`}
+              >
+                {welcomeEnabled ? 'Active' : 'Off'}
+              </span>
+            </div>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Automatically send a greeting once when a new lead or customer sends their first WhatsApp message (like WhatsApp Business greeting message).
+            </p>
+          </div>
+          <Button
+            type="button"
+            variant={welcomeEnabled ? 'danger' : 'primary'}
+            disabled={savingWelcome}
+            onClick={() => {
+              const next = !welcomeEnabled;
+              setWelcomeEnabled(next);
+              if (!next || welcomeMessage.trim()) {
+                handleSaveWelcomeSettings(next, welcomeMessage);
+              } else {
+                toast.info('Type your default message below and click Save Auto-Reply.');
+                welcomeTextareaRef.current?.focus();
+              }
+            }}
+            className="text-xs px-4 shrink-0"
+          >
+            {savingWelcome ? 'Saving...' : welcomeEnabled ? 'Turn off' : 'Turn on'}
+          </Button>
+        </div>
+
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="text-xs font-semibold text-slate-700">Default Message</label>
+            <div className="flex items-center gap-1.5">
+              <span className="text-[11px] text-slate-400">Variables:</span>
+              {['{name}', '{company}'].map((token) => (
+                <button
+                  key={token}
+                  type="button"
+                  onClick={() => insertWelcomeVariable(token)}
+                  className="px-2 py-0.5 text-[11px] font-semibold rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 transition cursor-pointer"
+                >
+                  + {token}
+                </button>
+              ))}
+            </div>
+          </div>
+          <textarea
+            ref={welcomeTextareaRef}
+            rows={4}
+            value={welcomeMessage}
+            onChange={(e) => setWelcomeMessage(e.target.value)}
+            placeholder={`Hi {name}! Welcome to {company} 🙂 Thanks for messaging us. Please share your destination, travel date, and number of travelers so our team can share the best options.`}
+            className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-800 placeholder:text-slate-400 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+          />
+          <p className="text-[11px] text-slate-400">
+            Sent only once per new conversation on both QR Web and Cloud API. Skips opted-out contacts and existing ongoing chats.
+          </p>
+        </div>
+
+        <div className="flex items-center justify-end gap-2 pt-1">
+          <Button
+            type="button"
+            disabled={savingWelcome}
+            onClick={() => handleSaveWelcomeSettings(welcomeEnabled, welcomeMessage)}
+            className="text-xs px-5"
+          >
+            {savingWelcome ? 'Saving...' : 'Save Auto-Reply'}
+          </Button>
+        </div>
+      </div>
 
       {/* How this agency is connected to WhatsApp.
           Both channels in one place, each showing what is actually

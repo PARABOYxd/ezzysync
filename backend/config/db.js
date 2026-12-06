@@ -440,6 +440,8 @@ async function ensureSchema() {
     // as "not false", i.e. on. Default FALSE, matching AI being opt-in.
     await query(`ALTER TABLE settings ADD COLUMN IF NOT EXISTS whatsapp_ai_auto_reply BOOLEAN DEFAULT FALSE;`);
     await query(`ALTER TABLE settings ADD COLUMN IF NOT EXISTS whatsapp_default_chat_mode TEXT DEFAULT 'human';`);
+    await query(`ALTER TABLE settings ADD COLUMN IF NOT EXISTS whatsapp_welcome_enabled BOOLEAN DEFAULT FALSE;`);
+    await query(`ALTER TABLE settings ADD COLUMN IF NOT EXISTS whatsapp_welcome_message TEXT DEFAULT '';`);
   } catch (err) {
     logger.warn({ err }, 'Note updating settings invoice customization columns');
   }
@@ -701,6 +703,7 @@ async function ensureSchema() {
     await query(`ALTER TABLE whatsapp_chats ADD COLUMN IF NOT EXISTS needs_human BOOLEAN DEFAULT FALSE;`);
     await query(`ALTER TABLE whatsapp_chats ADD COLUMN IF NOT EXISTS handoff_reason TEXT DEFAULT NULL;`);
     await query(`ALTER TABLE whatsapp_chats ADD COLUMN IF NOT EXISTS assigned_to TEXT DEFAULT NULL;`);
+    await query(`ALTER TABLE whatsapp_chats ADD COLUMN IF NOT EXISTS welcome_sent_at TIMESTAMPTZ DEFAULT NULL;`);
     await query(`ALTER TABLE follow_up_logs ADD COLUMN IF NOT EXISTS chat_id UUID REFERENCES whatsapp_chats(id) ON DELETE SET NULL;`);
     await query(`CREATE INDEX IF NOT EXISTS idx_follow_up_logs_chat ON follow_up_logs(chat_id);`);
 

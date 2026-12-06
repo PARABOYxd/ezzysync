@@ -669,6 +669,36 @@ async function listMessages(tenantId, chatId, { limit = 50, beforeId = null } = 
  * single signal behind a WhatsApp ban. Switching the AI off at the same time
  * means nothing automated can answer them again by accident.
  */
+async function clearWelcomeMessageClaim(tenantId, chatId) {
+  await query(
+    `UPDATE whatsapp_chats SET welcome_sent_at = NULL WHERE tenant_id = $1 AND id = $2`,
+    [tenantId, chatId]
+  );
+}
+
+/**
+ * Atomically claims the one-time default greeting slot for a brand-new inbound
+ * conversation that has never received an outbound reply yet.
+ */
+async function claimWelcomeMessageSlot(tenantId, chatId) {
+  const { rows } = await query(
+    `UPDATE whatsapp_chats
+        SET welcome_sent_at = now(), updated_at = now()
+      WHERE tenant_id = $1
+        AND id = $2
+        AND welcome_sent_at IS NULL
+        AND NOT EXISTS (
+          SELECT 1 FROM whatsapp_messages m
+           WHERE m.chat_id = whatsapp_chats.id
+             AND m.tenant_id = $1
+             AND m.direction = 'outbound'
+        )
+      RETURNING id`,
+    [tenantId, chatId]
+  );
+  return rows.length > 0;
+}
+
 async function setChatOptedOut(tenantId, chatId, optedOut) {
   await query(
     `UPDATE whatsapp_chats
@@ -1011,6 +1041,8 @@ async function listQuickReplies(tenantId) {
 }
 
 module.exports = {
+  claimWelcomeMessageSlot,
+  clearWelcomeMessageClaim,
   setChatOptedOut,
   getSession,
   getAutopilotDefault,
