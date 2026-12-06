@@ -28,6 +28,19 @@ describe('WhatsApp AI handoff parser', () => {
     });
     expect(aiPolicy.parseAiHandoff('')).toEqual({ reply: null, needsHuman: false });
   });
+
+  it('extracts and strips [SEND_ITINERARY_PDF:<id>] in parseAiDirectives', () => {
+    expect(aiPolicy.parseAiDirectives('Sharing Chopta quote! [SEND_ITINERARY_PDF:uuid-123]')).toEqual({
+      reply: 'Sharing Chopta quote!',
+      needsHuman: false,
+      sendPdfQuotationId: 'uuid-123',
+    });
+    expect(aiPolicy.parseAiDirectives('Transferring [SEND_ITINERARY_PDF:uuid-1] [FALLBACK_HUMAN_NEEDED]')).toEqual({
+      reply: 'Transferring',
+      needsHuman: true,
+      sendPdfQuotationId: null,
+    });
+  });
 });
 
 describe('Lead auto-extraction signal filter', () => {

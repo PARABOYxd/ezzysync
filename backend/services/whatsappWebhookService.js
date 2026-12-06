@@ -304,7 +304,7 @@ async function processIncomingWebhook(body) {
             }
 
             if (aiReplyResult && aiReplyResult.reply) {
-              const parsed = aiPolicy.parseAiHandoff(aiReplyResult.reply);
+              const parsed = aiPolicy.parseAiDirectives(aiReplyResult.reply);
 
               if (parsed.needsHuman) {
                 logger.info({ tenantId, from }, '[WhatsApp Webhook] AI fallback triggered. Sending handoff message then switching to human.');

@@ -131,7 +131,7 @@ function stripItineraryPdfMarkers(text) {
   return formatForWhatsapp(String(text || '').replace(PDF_MARKER_GLOBAL_RE, ''));
 }
 
-function parseAiHandoff(rawText) {
+function parseAiDirectives(rawText) {
   const raw = String(rawText || '');
   const pdfMatch = raw.match(PDF_MARKER_RE);
   const sendPdfQuotationId = pdfMatch ? pdfMatch[1].trim() : null;
@@ -145,6 +145,11 @@ function parseAiHandoff(rawText) {
   return { reply: text, needsHuman: false, sendPdfQuotationId };
 }
 
+function parseAiHandoff(rawText) {
+  const { reply, needsHuman } = parseAiDirectives(rawText);
+  return { reply, needsHuman };
+}
+
 module.exports = {
   canAiReply,
   isOptOutRequest,
@@ -153,6 +158,7 @@ module.exports = {
   release,
   formatForWhatsapp,
   stripItineraryPdfMarkers,
+  parseAiDirectives,
   parseAiHandoff,
   HUMAN_HANDOFF_MARKER,
   DEFAULT_HANDOFF_MESSAGE,

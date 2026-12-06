@@ -1193,7 +1193,7 @@ async function generateAiReplyForChat(tenantId, phone, message) {
       { onHistoryError: (err) => logger.warn({ err, tenantId, phone }, 'Could not load chat history for AI context') }
     );
 
-    const parsed = aiPolicy.parseAiHandoff(reply);
+    const parsed = aiPolicy.parseAiDirectives(reply);
     if (!parsed.reply) {
       await aiUsageService.refund(tenantId);
     }
