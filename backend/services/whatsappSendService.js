@@ -4,6 +4,7 @@ const whatsappWebRepository = require('../repositories/whatsappWebRepository');
 const settingsService = require('./settingsService');
 const whatsappWindow = require('./whatsappWindowService');
 const r2Service = require('./r2Service');
+const { convertWebmOpusToOgg } = require('../utils/webmToOggOpus');
 const logger = require('../utils/logger').child({ module: 'whatsapp_send' });
 
 /**
@@ -56,6 +57,23 @@ const CLOUD_AUDIO_MIMES = new Set([
 
 async function sendText(tenantId, { chat, messageText, mediaBuffer, fileName, mimeType, userId, storedMediaRef = null, isVoiceNote = false }) {
   const transport = await assertReadyToSend(tenantId, chat);
+
+  if (mediaBuffer && mimeType) {
+    const cleanInputMime = String(mimeType).split(';')[0].trim().toLowerCase();
+    if (cleanInputMime.startsWith('audio/') && cleanInputMime.includes('webm')) {
+      const oggBuffer = convertWebmOpusToOgg(mediaBuffer);
+      if (oggBuffer) {
+        mediaBuffer = oggBuffer;
+        mimeType = 'audio/ogg; codecs=opus';
+        fileName = (fileName || 'voice-note.webm').replace(/\.webm$/i, '.ogg');
+      } else {
+        const err = new Error('Could not convert recorded WebM audio to WhatsApp-compatible OGG Opus format.');
+        err.status = 400;
+        throw err;
+      }
+    }
+  }
+
   if (transport === 'cloud_api') {
     // Meta refuses free-form outside the 24-hour window; checked here as well
     // as in the controller because this is the last point before the network.
