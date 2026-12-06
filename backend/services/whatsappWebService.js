@@ -1070,6 +1070,30 @@ async function processInboundMessage(tenantId, { senderJid, altJid = null, sende
           });
         } catch (e) {}
 
+        if (replyData.sendPdfQuotationId) {
+          try {
+            await new Promise((resolve) => setTimeout(resolve, 900));
+            const pdfRes = await require('./whatsappSendService').sendQuotationPdf(tenantId, {
+              chat,
+              quotationId: replyData.sendPdfQuotationId,
+              sender: 'ai_bot',
+              caption: '',
+            });
+            if (pdfRes?.message) {
+              const websocketService = require('./websocketService');
+              websocketService.broadcastToTenant(tenantId, {
+                type: 'WHATSAPP_MESSAGE_RECEIVED',
+                chatId: chat.id,
+                phone: senderPhone,
+                customerName: chat.customer_name || 'Customer',
+                message: pdfRes.message,
+              });
+            }
+          } catch (pdfErr) {
+            logger.warn({ err: pdfErr.message, tenantId, chatId: chat.id, quotationId: replyData.sendPdfQuotationId }, 'AI itinerary PDF auto-send failed');
+          }
+        }
+
         await sock.sendPresenceUpdate('paused', senderJid).catch(() => {});
       } else {
         logger.warn({ tenantId, senderPhone, chatId: chat.id }, 'AI reply generation returned empty response - escalating chat to human');
@@ -1169,7 +1193,7 @@ async function generateAiReplyForChat(tenantId, phone, message) {
       { onHistoryError: (err) => logger.warn({ err, tenantId, phone }, 'Could not load chat history for AI context') }
     );
 
-    const parsed = aiPolicy.parseAiHandoff(reply);
+    const parsed = aiPolicy.parseAiDirectives(reply);
     if (!parsed.reply) {
       await aiUsageService.refund(tenantId);
     }
@@ -1207,7 +1231,7 @@ async function hasLiveOrResumableSocket(tenantId) {
  * storage as well, because the socket only hands back a WhatsApp media
  * reference and the CRM has to be able to render the thread later.
  */
-async function sendManualMessage(tenantId, { chatId, phone, jid: storedJid, messageText, mediaBuffer, fileName, mimeType, userId = null, storedMediaRef = null, isVoiceNote = false }) {
+async function sendManualMessage(tenantId, { chatId, phone, jid: storedJid, messageText, mediaBuffer, fileName, mimeType, userId = null, storedMediaRef = null, isVoiceNote = false, sender = 'agent' }) {
   // Paced so a linked number never sends faster than a person could type.
   // This is not an official API, so there is no published limit to respect -
   // which is precisely why the behaviour has to look human. See
@@ -1318,29 +1342,40 @@ async function sendManualMessage(tenantId, { chatId, phone, jid: storedJid, mess
   }
 
   const messageId = sentResult?.key?.id || `out_${Date.now()}`;
+  const isAiBot = sender === 'ai_bot';
 
-  await whatsappWebRepository.insertMessage(tenantId, {
+  const inserted = await whatsappWebRepository.insertMessage(tenantId, {
     chatId,
     messageId,
     direction: 'outbound',
-    sender: 'agent',
+    sender: isAiBot ? 'ai_bot' : 'agent',
     messageText: caption,
     status: 'sent',
     messageType,
     mediaUrl,
     // Which team member sent it. A shared inbox that cannot answer that
     // question is not much use to whoever runs the agency.
-    userId,
+    userId: isAiBot ? null : userId,
   });
 
   // An agent replying is the escalation being handled, so the flag clears here
   // rather than needing a separate "mark as done" step.
   // The chat list needs something readable when only a file was sent.
   const preview = caption || mediaPreview(messageType) || `📄 ${fileName || 'Document'}`;
-  await whatsappWebRepository.recordHumanReplyOnChat(chatId, preview);
+  if (isAiBot) {
+    await whatsappWebRepository.recordAiReplyOnChat(chatId, preview);
+  } else {
+    await whatsappWebRepository.recordHumanReplyOnChat(chatId, preview);
+  }
 
   // The stored value is a private reference; callers pass this on to browsers.
-  return { messageId, status: 'sent', mediaUrl: r2Service.resolveMediaUrl(mediaUrl), messageType };
+  return {
+    messageId,
+    status: 'sent',
+    mediaUrl: r2Service.resolveMediaUrl(mediaUrl),
+    messageType,
+    message: inserted?.message || inserted,
+  };
 }
 
 async function disconnectSession(tenantId) {
@@ -1484,6 +1519,20 @@ async function sendAiCatchUpMessage(tenantId, chatId) {
       status: 'sent',
     });
     await whatsappWebRepository.recordAiReplyOnChat(chatId, replyData.reply);
+
+    if (replyData.sendPdfQuotationId) {
+      try {
+        await new Promise((resolve) => setTimeout(resolve, 900));
+        await require('./whatsappSendService').sendQuotationPdf(tenantId, {
+          chat,
+          quotationId: replyData.sendPdfQuotationId,
+          sender: 'ai_bot',
+          caption: '',
+        });
+      } catch (pdfErr) {
+        logger.warn({ err: pdfErr.message, tenantId, chatId, quotationId: replyData.sendPdfQuotationId }, 'Catch-up AI itinerary PDF auto-send failed');
+      }
+    }
 
     logger.info({ tenantId, chatId }, 'AI autopilot sent a catch-up reply on takeover');
     return { sent: true, reply: replyData.reply };

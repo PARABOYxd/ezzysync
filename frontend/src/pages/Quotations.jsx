@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { copyText } from '../utils/clipboard.js';
-import { Plus, Search, Link2, Check, Trash2, Edit, CopyPlus, CheckCircle } from 'lucide-react';
+import { Plus, Search, Link2, Check, Trash2, Edit, CopyPlus, CheckCircle, FileText } from 'lucide-react';
 import * as quotationService from '../services/quotationService';
 import { formatCurrency, formatDate } from '../utils/formatters';
 import { useToast } from '../hooks/useToast.jsx';
@@ -200,8 +200,26 @@ export default function Quotations() {
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                     />
                     <span className="absolute top-2.5 left-2.5 text-[11px] font-bold text-white bg-black/55 backdrop-blur-sm px-2 py-0.5 rounded-md">
-                      {durationText}
+                      {q.itineraryDays?.length > 0 ? durationText : 'PDF'}
                     </span>
+                    {q.brochurePdfUrl && (
+                      <a
+                        href={getItineraryImage(q.brochurePdfUrl)}
+                        target="_blank"
+                        rel="noreferrer"
+                        title={`View Brochure PDF (${q.brochurePdfName || 'brochure.pdf'})`}
+                        className="absolute bottom-2.5 left-2.5 inline-flex items-center gap-1 text-[10px] font-bold text-white bg-teal-700/90 hover:bg-teal-600 backdrop-blur-sm px-2 py-0.5 rounded-md shadow-xs transition"
+                      >
+                        <FileText size={11} />
+                        {q.sharePreference === 'uploaded_pdf' ? 'Own PDF' : 'PDF Attached'}
+                      </a>
+                    )}
+                    {!q.brochurePdfUrl && q.sharePreference === 'crm_pdf' && (
+                      <span className="absolute bottom-2.5 left-2.5 inline-flex items-center gap-1 text-[10px] font-bold text-white bg-indigo-700/85 backdrop-blur-sm px-2 py-0.5 rounded-md">
+                        <FileText size={11} />
+                        CRM PDF
+                      </span>
+                    )}
                     {q.status && (
                       <span className="absolute top-2.5 right-2.5">
                         <QuotationStatusBadge status={q.status} />

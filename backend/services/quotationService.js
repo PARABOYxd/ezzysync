@@ -3,6 +3,51 @@ const bookingService = require('./bookingService');
 const bookingRepository = require('../repositories/bookingRepository');
 const batchRepository = require('../repositories/batchRepository');
 const customerService = require('./customerService');
+const planService = require('./planService');
+const planRepository = require('../repositories/planRepository');
+const r2Service = require('./r2Service');
+
+const VALID_SHARE_PREFS = new Set(['uploaded_pdf', 'crm_pdf', 'crm_link']);
+
+function normalizeSharePreference(pref, brochurePdfUrl) {
+  if (VALID_SHARE_PREFS.has(pref)) {
+    if (pref === 'uploaded_pdf' && !brochurePdfUrl) return 'crm_link';
+    return pref;
+  }
+  return brochurePdfUrl ? 'uploaded_pdf' : 'crm_link';
+}
+
+async function enforceBrochurePdfQuota(tenantId, nextUrl, existingUrl = '') {
+  const nextClean = String(nextUrl || '').trim();
+  const prevClean = String(existingUrl || '').trim();
+  const isAddingPdf = Boolean(nextClean) && !prevClean;
+  if (!isAddingPdf) return;
+
+  const [limits, count] = await Promise.all([
+    planService.getTenantPlanLimits(tenantId),
+    planRepository.countBrochurePdfs(tenantId),
+  ]);
+
+  if (limits.maxBrochurePdfs !== -1 && count >= limits.maxBrochurePdfs) {
+    const msg = limits.maxBrochurePdfs === 0
+      ? 'Your current plan does not allow uploading brochure PDFs. Please activate or renew a plan.'
+      : `Brochure PDF limit reached (${count}/${limits.maxBrochurePdfs} PDFs used on your ${limits.name} plan). Upgrade or remove an old PDF first.`;
+    const err = new Error(msg);
+    err.status = 403;
+    throw err;
+  }
+}
+
+async function cleanupUnusedPdf(tenantId, oldUrl) {
+  const cleanUrl = String(oldUrl || '').trim();
+  if (!cleanUrl) return;
+  try {
+    const remainingRefs = await quotationRepository.countByBrochurePdfUrl(tenantId, cleanUrl);
+    if (remainingRefs === 0) {
+      await r2Service.deleteStoredFile(cleanUrl);
+    }
+  } catch (e) {}
+}
 
 function rowToQuotation(row) {
   if (!row) return null;
@@ -33,6 +78,9 @@ function rowToQuotation(row) {
     costTemplateId: row.cost_template_id || null,
     departureDays: row.departure_days || [],
     tripTypes: row.trip_types || [],
+    brochurePdfUrl: row.brochure_pdf_url || '',
+    brochurePdfName: row.brochure_pdf_name || '',
+    sharePreference: normalizeSharePreference(row.share_preference, row.brochure_pdf_url),
   };
 }
 
@@ -47,11 +95,22 @@ async function getQuotationByUuid(uuid) {
 }
 
 async function createQuotation(tenantId, data) {
+  const brochurePdfUrl = String(data.brochurePdfUrl || '').trim();
+  const brochurePdfName = brochurePdfUrl ? String(data.brochurePdfName || '').trim() : '';
+  const sharePreference = normalizeSharePreference(data.sharePreference, brochurePdfUrl);
+
+  await enforceBrochurePdfQuota(tenantId, brochurePdfUrl, '');
+
   const quotationId = `QT-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
   const customerId = data.phone
     ? await customerService.upsertFromContact(tenantId, { name: data.customerName, email: data.email, phone: data.phone })
     : null;
-  const row = await quotationRepository.insertQuotation(tenantId, quotationId, data, customerId);
+  const row = await quotationRepository.insertQuotation(tenantId, quotationId, {
+    ...data,
+    brochurePdfUrl,
+    brochurePdfName,
+    sharePreference,
+  }, customerId);
   return rowToQuotation(row);
 }
 
@@ -131,7 +190,16 @@ async function updateQuotation(tenantId, quotationId, updates) {
   }
 
   const merged = { ...existing, ...updates };
+  merged.brochurePdfUrl = String(merged.brochurePdfUrl || '').trim();
+  merged.brochurePdfName = merged.brochurePdfUrl ? String(merged.brochurePdfName || '').trim() : '';
+  merged.sharePreference = normalizeSharePreference(merged.sharePreference, merged.brochurePdfUrl);
+
+  await enforceBrochurePdfQuota(tenantId, merged.brochurePdfUrl, existing.brochurePdfUrl);
+
   const row = await quotationRepository.updateQuotation(tenantId, quotationId, merged);
+  if (existing.brochurePdfUrl && existing.brochurePdfUrl !== merged.brochurePdfUrl) {
+    cleanupUnusedPdf(tenantId, existing.brochurePdfUrl);
+  }
   return rowToQuotation(row);
 }
 
@@ -161,6 +229,9 @@ async function deleteQuotation(tenantId, quotationId) {
   }
 
   const row = await quotationRepository.deleteQuotation(tenantId, quotationId);
+  if (existing.brochurePdfUrl) {
+    cleanupUnusedPdf(tenantId, existing.brochurePdfUrl);
+  }
   return rowToQuotation(row);
 }
 
@@ -216,6 +287,59 @@ async function duplicateQuotation(tenantId, quotationId) {
   return await createQuotation(tenantId, duplicatedData);
 }
 
+async function syncPdfToAi(tenantId, quotationId) {
+  const quotation = await getQuotationById(tenantId, quotationId);
+  if (!quotation) {
+    const err = new Error('Quotation not found.');
+    err.status = 404;
+    throw err;
+  }
+  if (!quotation.brochurePdfUrl) {
+    const err = new Error('No brochure PDF is attached to this itinerary.');
+    err.status = 400;
+    throw err;
+  }
+
+  const canUseAi = await planService.checkFeatureAccess(tenantId, 'canUseAi');
+  if (!canUseAi) {
+    const err = new Error('AI PDF extraction requires an active AI plan (Trial, Solo, or Pro).');
+    err.status = 403;
+    throw err;
+  }
+
+  const aiUsageService = require('./aiUsageService');
+  const allowance = await aiUsageService.tryConsume(tenantId, 'pdf_extract');
+  if (!allowance.ok) {
+    const err = new Error(allowance.message || 'Monthly AI action allowance reached.');
+    err.status = 402;
+    throw err;
+  }
+
+  const stored = await r2Service.readStoredBuffer(quotation.brochurePdfUrl);
+  if (!stored?.buffer || stored.buffer.length === 0) {
+    const err = new Error('Saved brochure PDF could not be read from storage. Please upload it again.');
+    err.status = 404;
+    throw err;
+  }
+
+  const aiService = require('./aiService');
+  const quotationPlan = await aiService.extractItineraryFromPdf({
+    file: {
+      buffer: stored.buffer,
+      mimetype: 'application/pdf',
+      originalname: quotation.brochurePdfName || `${quotation.tripName || 'itinerary'}.pdf`,
+    },
+  });
+
+  if (!quotationPlan) {
+    const err = new Error('Could not extract itinerary details from the saved PDF.');
+    err.status = 502;
+    throw err;
+  }
+
+  return quotationPlan;
+}
+
 module.exports = {
   createQuotation,
   getQuotationById,
@@ -226,4 +350,5 @@ module.exports = {
   acceptQuotation,
   getDashboardStats,
   duplicateQuotation,
+  syncPdfToAi,
 };

@@ -304,7 +304,7 @@ async function processIncomingWebhook(body) {
             }
 
             if (aiReplyResult && aiReplyResult.reply) {
-              const parsed = aiPolicy.parseAiHandoff(aiReplyResult.reply);
+              const parsed = aiPolicy.parseAiDirectives(aiReplyResult.reply);
 
               if (parsed.needsHuman) {
                 logger.info({ tenantId, from }, '[WhatsApp Webhook] AI fallback triggered. Sending handoff message then switching to human.');
@@ -374,6 +374,27 @@ async function processIncomingWebhook(body) {
                   chat: outboundSaved.chat,
                   message: outboundSaved.message
                 });
+
+                if (parsed.sendPdfQuotationId) {
+                  try {
+                    const pdfRes = await require('./whatsappSendService').sendQuotationPdf(tenantId, {
+                      chat: saved.chat,
+                      quotationId: parsed.sendPdfQuotationId,
+                      sender: 'ai_bot',
+                      caption: '',
+                    });
+                    if (pdfRes?.message) {
+                      broadcastToTenant(tenantId, {
+                        type: 'WHATSAPP_MESSAGE_RECEIVED',
+                        chatId: saved.chat.id,
+                        chat: saved.chat,
+                        message: pdfRes.message,
+                      });
+                    }
+                  } catch (pdfErr) {
+                    logger.warn({ err: pdfErr.message, tenantId, from, quotationId: parsed.sendPdfQuotationId }, '[WhatsApp Webhook] AI itinerary PDF auto-send failed');
+                  }
+                }
               }
             } else {
               logger.warn({ tenantId, from }, '[WhatsApp Webhook] AI returned no response or GEMINI_API_KEY is unconfigured. Triggering fallback handoff.');

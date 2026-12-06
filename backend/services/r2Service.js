@@ -1,4 +1,5 @@
-const { S3Client, PutObjectCommand, GetObjectCommand } = require('@aws-sdk/client-s3');
+const { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand } = require('@aws-sdk/client-s3');
+const axios = require('axios');
 const sharp = require('sharp');
 const crypto = require('crypto');
 const fs = require('fs');
@@ -263,6 +264,132 @@ async function openPrivateFile(key) {
   return null;
 }
 
+async function streamToBuffer(stream) {
+  const chunks = [];
+  for await (const chunk of stream) {
+    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+  }
+  return Buffer.concat(chunks);
+}
+
+function extractPublicObjectKey(stored) {
+  if (!stored || typeof stored !== 'string') return null;
+  const trimmed = stored.trim();
+  if (!trimmed || trimmed.startsWith(PRIVATE_PREFIX)) return null;
+
+  // Match local fallback URL: http://.../uploads/<key> or /uploads/<key>
+  const uploadsMatch = trimmed.match(/\/uploads\/([A-Za-z0-9_\-./]+)(?:[?#].*)?$/);
+  if (uploadsMatch && isSafeKey(uploadsMatch[1])) {
+    return { source: 'local', key: uploadsMatch[1] };
+  }
+
+  // Match configured R2 public URL prefix
+  if (env.r2.publicUrl) {
+    const base = env.r2.publicUrl.replace(/\/$/, '') + '/';
+    if (trimmed.startsWith(base)) {
+      const key = trimmed.slice(base.length).split(/[?#]/)[0];
+      if (isSafeKey(key)) return { source: 'r2_public', key };
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Reads a stored file (private:<key>, local /uploads/<key>, R2 public object,
+ * or HTTPS URL) into a Node Buffer for WhatsApp delivery or AI extraction.
+ */
+async function readStoredBuffer(stored) {
+  if (!stored || typeof stored !== 'string') return null;
+  const trimmed = stored.trim();
+  if (!trimmed) return null;
+
+  if (trimmed.startsWith(PRIVATE_PREFIX)) {
+    const key = trimmed.slice(PRIVATE_PREFIX.length);
+    const opened = await openPrivateFile(key);
+    if (!opened?.stream) return null;
+    const buffer = await streamToBuffer(opened.stream);
+    return { buffer, contentType: opened.contentType || 'application/octet-stream' };
+  }
+
+  const publicRef = extractPublicObjectKey(trimmed);
+  if (publicRef?.source === 'local') {
+    const localPath = path.join(__dirname, '..', 'uploads', publicRef.key);
+    const uploadsRoot = path.join(__dirname, '..', 'uploads') + path.sep;
+    if (localPath.startsWith(uploadsRoot) && fs.existsSync(localPath)) {
+      return {
+        buffer: fs.readFileSync(localPath),
+        contentType: LOCAL_TYPES[path.extname(localPath).toLowerCase()] || 'application/octet-stream',
+      };
+    }
+  }
+
+  if (publicRef?.source === 'r2_public' && isR2Configured && s3Client) {
+    try {
+      const obj = await s3Client.send(new GetObjectCommand({ Bucket: env.r2.bucketName, Key: publicRef.key }));
+      const buffer = await streamToBuffer(obj.Body);
+      return { buffer, contentType: obj.ContentType || 'application/octet-stream' };
+    } catch (err) {
+      logger.warn({ err, key: publicRef.key }, '[r2Service] R2 GetObject failed for public file, trying HTTP fallback');
+    }
+  }
+
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      const res = await axios.get(trimmed, { responseType: 'arraybuffer', timeout: 25000 });
+      return {
+        buffer: Buffer.from(res.data),
+        contentType: res.headers?.['content-type'] || 'application/octet-stream',
+      };
+    } catch (err) {
+      logger.error({ err: err.message, url: trimmed }, '[r2Service] HTTP download failed for stored file');
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Best-effort cleanup when a brochure PDF is replaced or its quotation is deleted.
+ * Never throws so database operations succeed even if external object cleanup fails.
+ */
+async function deleteStoredFile(stored) {
+  if (!stored || typeof stored !== 'string') return false;
+  const trimmed = stored.trim();
+  if (!trimmed) return false;
+
+  try {
+    if (trimmed.startsWith(PRIVATE_PREFIX)) {
+      const key = trimmed.slice(PRIVATE_PREFIX.length);
+      if (!isSafeKey(key)) return false;
+      const localPath = path.join(PRIVATE_LOCAL_DIR, key);
+      if (localPath.startsWith(PRIVATE_LOCAL_DIR + path.sep) && fs.existsSync(localPath)) {
+        fs.unlinkSync(localPath);
+      }
+      if (isR2Configured && s3Client) {
+        await s3Client.send(new DeleteObjectCommand({ Bucket: privateBucketName, Key: key }));
+      }
+      return true;
+    }
+
+    const publicRef = extractPublicObjectKey(trimmed);
+    if (!publicRef) return false;
+
+    const uploadsRoot = path.join(__dirname, '..', 'uploads');
+    const localPath = path.join(uploadsRoot, publicRef.key);
+    if (localPath.startsWith(uploadsRoot + path.sep) && fs.existsSync(localPath)) {
+      fs.unlinkSync(localPath);
+    }
+    if (publicRef.source === 'r2_public' && isR2Configured && s3Client) {
+      await s3Client.send(new DeleteObjectCommand({ Bucket: env.r2.bucketName, Key: publicRef.key }));
+    }
+    return true;
+  } catch (err) {
+    logger.warn({ err: err.message, stored: trimmed }, '[r2Service] Best-effort file cleanup failed');
+    return false;
+  }
+}
+
 module.exports = {
   isR2Configured,
   uploadImage,
@@ -271,5 +398,7 @@ module.exports = {
   resolveMediaUrl,
   verifyMediaLink,
   openPrivateFile,
+  readStoredBuffer,
+  deleteStoredFile,
   PRIVATE_PREFIX,
 };

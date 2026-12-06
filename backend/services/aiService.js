@@ -595,7 +595,21 @@ function formatPackagesForPrompt(itineraries, { maxPackages = 4, maxDays = 8, fo
       parts.push(`Exclusions: ${exclusions.slice(0, 5).join(', ')}`);
     }
 
-    if (it.previewUrl) parts.push(`Itinerary Link: ${it.previewUrl}`);
+    const hasUploadedPdf = Boolean(String(it.brochure_pdf_url || '').trim());
+    const sharePref = it.share_preference || (hasUploadedPdf ? 'uploaded_pdf' : 'crm_link');
+    const wantsPdfAutoSend =
+      it.id &&
+      ((sharePref === 'uploaded_pdf' && hasUploadedPdf) || sharePref === 'crm_pdf');
+
+    if (hasUploadedPdf && days.length === 0) {
+      parts.push(`Brochure PDF: ${it.brochure_pdf_name || `${it.trip_name || it.name}.pdf`} (ready to send as PDF)`);
+    }
+
+    if (wantsPdfAutoSend) {
+      parts.push(`PdfShareTag: [SEND_ITINERARY_PDF:${it.id}] (Share as PDF brochure — append [SEND_ITINERARY_PDF:${it.id}] at the END of your reply the first time you share this package)`);
+    } else if (it.previewUrl) {
+      parts.push(`Itinerary Link: ${it.previewUrl}`);
+    }
     return parts.join(' | ');
   });
 
@@ -695,7 +709,7 @@ STRICT RULES:
    - Travel / Departure date
    - Pickup & drop city
    - Tour format (Group vs Private — ask ONLY if Trip Formats shows BOTH Group & Private)
-4. WHILE COLLECTING DETAILS: If the trip matches DATA, share real *Price*, *Schedule* (if present), and *Itinerary* link once, then ask ONLY for the missing basic details. Do NOT say "team will confirm shortly" while still asking questions!
+4. WHILE COLLECTING DETAILS: If the trip matches DATA, share real *Price*, *Schedule* (if present), and its itinerary once (include \`Itinerary Link\` if listed, OR append the exact \`[SEND_ITINERARY_PDF:...]\` tag at the very end of your reply if DATA shows \`PdfShareTag\` — never invent URLs or tags), then ask ONLY for the missing basic details. Do NOT say "team will confirm shortly" while still asking questions!
 5. HAND OVER TO HUMAN ([FALLBACK_HUMAN_NEEDED]):
    Output a brief reply ending with [FALLBACK_HUMAN_NEEDED] ONLY when:
    - ALL basic details (Trip, Members, Date, Pickup & Drop) are collected AND package price/itinerary have been shared -> send a short 2-line summary + "Connecting you with our travel team now to finalize your booking." [FALLBACK_HUMAN_NEEDED]
@@ -860,7 +874,11 @@ Keep it warm and casual. ${KEEP_FACTS}`,
   const text = await generateContent([{ text: `${base}
 
 ${task}` }], WHATSAPP_REPLY_CONFIG);
-  const formatted = String(text || '').replace(/\*\*([^*\n]+)\*\*/g, '*$1*').trim();
+  const formatted = String(text || '')
+    .replace(/\*\*([^*\n]+)\*\*/g, '*$1*')
+    .replace(/\[SEND_ITINERARY_PDF(?::[^\]]*)?\]/gi, '')
+    .replace(/\[FALLBACK_HUMAN_NEEDED\]/gi, '')
+    .trim();
   return { suggestion: formatted || null };
 }
 

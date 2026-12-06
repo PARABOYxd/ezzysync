@@ -21,5 +21,6 @@ router.put('/:id', requirePermission('quotations', 'update'), quotationValidator
 router.delete('/:id', requirePermission('quotations', 'delete'), ctrl.deleteQuote);
 router.post('/:id/accept', requirePermission('quotations', 'update'), ctrl.accept);
 router.post('/:id/duplicate', requirePermission('quotations', 'create'), ctrl.duplicate);
+router.post('/:id/sync-pdf-ai', requirePermission('quotations', 'update'), ctrl.syncPdfToAi);
 
 module.exports = router;

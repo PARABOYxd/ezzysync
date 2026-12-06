@@ -409,23 +409,21 @@ async function toggleChatAi(req, res, next) {
 
 async function sendItineraryPdf(req, res, next) {
   try {
-    const { chatId, tripName, itineraryText } = req.body;
-    if (!chatId || !tripName || !itineraryText) {
-      return res.status(400).json({ message: 'chatId, tripName, and itineraryText are required.' });
+    const { chatId, tripName, itineraryText, quotationId } = req.body;
+    if (!chatId || (!quotationId && (!tripName || !itineraryText))) {
+      return res.status(400).json({ message: 'chatId and either quotationId or (tripName and itineraryText) are required.' });
     }
 
     const chat = await whatsappWebRepository.findChatById(req.user.tenantId, chatId);
     if (!chat) return res.status(404).json({ message: 'Chat not found' });
 
-    const pdfBuffer = await itineraryPdfService.buildSimpleWhatsappItineraryPdf({ tripName, itineraryText });
-
-    const result = await whatsappSendService.sendText(req.user.tenantId, {
+    const result = await whatsappSendService.sendQuotationPdf(req.user.tenantId, {
       chat,
+      quotationId: quotationId || null,
+      tripName,
+      itineraryText,
       userId: req.user.userId,
-      messageText: `Hi! Please find attached the customized travel itinerary for *${tripName}* ✈️`,
-      mediaBuffer: pdfBuffer,
-      fileName: itineraryPdfService.itineraryFileName(tripName),
-      mimeType: 'application/pdf',
+      sender: 'agent',
     });
 
     res.json({ success: true, ...result });

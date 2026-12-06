@@ -114,10 +114,12 @@ async function withReplyLock(chatId, work) {
 
 const HUMAN_HANDOFF_MARKER = '[FALLBACK_HUMAN_NEEDED]';
 const DEFAULT_HANDOFF_MESSAGE = 'Connecting you with our travel team right away to confirm these details.';
+const PDF_MARKER_RE = /\[SEND_ITINERARY_PDF:([^\]]+)\]/i;
+const PDF_MARKER_GLOBAL_RE = /\[SEND_ITINERARY_PDF(?::[^\]]*)?\]/gi;
 
 /**
- * Normalises an AI reply that may contain the escalation marker so the tag
- * never leaks to the customer, regardless of which transport sends it.
+ * Normalises an AI reply that may contain the escalation marker or an itinerary
+ * PDF trigger so internal tags never leak to the customer.
  */
 function formatForWhatsapp(text) {
   return String(text || '')
@@ -125,14 +127,27 @@ function formatForWhatsapp(text) {
     .trim();
 }
 
-function parseAiHandoff(rawText) {
-  const text = formatForWhatsapp(rawText);
-  if (!text) return { reply: null, needsHuman: false };
+function stripItineraryPdfMarkers(text) {
+  return formatForWhatsapp(String(text || '').replace(PDF_MARKER_GLOBAL_RE, ''));
+}
+
+function parseAiDirectives(rawText) {
+  const raw = String(rawText || '');
+  const pdfMatch = raw.match(PDF_MARKER_RE);
+  const sendPdfQuotationId = pdfMatch ? pdfMatch[1].trim() : null;
+
+  const text = stripItineraryPdfMarkers(raw);
+  if (!text) return { reply: null, needsHuman: false, sendPdfQuotationId };
   if (text.includes(HUMAN_HANDOFF_MARKER)) {
     const cleaned = formatForWhatsapp(text.replace(/\[FALLBACK_HUMAN_NEEDED\]/g, ''));
-    return { reply: cleaned || DEFAULT_HANDOFF_MESSAGE, needsHuman: true };
+    return { reply: cleaned || DEFAULT_HANDOFF_MESSAGE, needsHuman: true, sendPdfQuotationId: null };
   }
-  return { reply: text, needsHuman: false };
+  return { reply: text, needsHuman: false, sendPdfQuotationId };
+}
+
+function parseAiHandoff(rawText) {
+  const { reply, needsHuman } = parseAiDirectives(rawText);
+  return { reply, needsHuman };
 }
 
 module.exports = {
@@ -142,6 +157,8 @@ module.exports = {
   claim,
   release,
   formatForWhatsapp,
+  stripItineraryPdfMarkers,
+  parseAiDirectives,
   parseAiHandoff,
   HUMAN_HANDOFF_MARKER,
   DEFAULT_HANDOFF_MESSAGE,

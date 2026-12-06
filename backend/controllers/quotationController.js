@@ -118,6 +118,16 @@ async function duplicate(req, res, next) {
   }
 }
 
+async function syncPdfToAi(req, res, next) {
+  try {
+    const quotationPlan = await quotationService.syncPdfToAi(req.user.tenantId, req.params.id);
+    await auditService.logAction(req, 'SYNC_QUOTATION_PDF_AI', { quotationId: req.params.id });
+    res.json({ quotationPlan });
+  } catch (err) {
+    next(err);
+  }
+}
+
 module.exports = {
   list,
   getOne,
@@ -128,4 +138,5 @@ module.exports = {
   accept,
   getDashboardStats,
   duplicate,
+  syncPdfToAi,
 };
