@@ -178,6 +178,8 @@ async function rememberAddressBook(sock, tenantId, contacts) {
 /** Chat-list preview text for a message that carries no caption. */
 function mediaPreview(messageType) {
   if (messageType === 'image') return '📷 Photo';
+  if (messageType === 'audio') return '🎤 Voice Note';
+  if (messageType === 'video') return '🎥 Video';
   if (messageType === 'document') return '📄 Attachment';
   return '';
 }
@@ -1112,7 +1114,7 @@ async function hasLiveOrResumableSocket(tenantId) {
  * storage as well, because the socket only hands back a WhatsApp media
  * reference and the CRM has to be able to render the thread later.
  */
-async function sendManualMessage(tenantId, { chatId, phone, jid: storedJid, messageText, mediaBuffer, fileName, mimeType, userId = null, storedMediaRef = null }) {
+async function sendManualMessage(tenantId, { chatId, phone, jid: storedJid, messageText, mediaBuffer, fileName, mimeType, userId = null, storedMediaRef = null, isVoiceNote = false }) {
   // Paced so a linked number never sends faster than a person could type.
   // This is not an official API, so there is no published limit to respect -
   // which is precisely why the behaviour has to look human. See
@@ -1172,16 +1174,20 @@ async function sendManualMessage(tenantId, { chatId, phone, jid: storedJid, mess
   let mediaUrl = storedMediaRef;
 
   if (hasMedia) {
-    const isImage = mimeType.startsWith('image/');
-    messageType = isImage ? 'image' : 'document';
+    const cleanMime = String(mimeType || '').split(';')[0].trim().toLowerCase();
+    const isImage = cleanMime.startsWith('image/');
+    const isAudio = cleanMime.startsWith('audio/');
+    const isVideo = cleanMime.startsWith('video/');
+    messageType = isImage ? 'image' : isAudio ? 'audio' : isVideo ? 'video' : 'document';
 
     // Stored before sending: if WhatsApp rejects the media we still want the
     // upload to have failed loudly here rather than leaving a message row
     // pointing at nothing. Skipped when the caller already stored the file.
     if (!mediaUrl) {
       try {
-        const folder = `whatsapp/outbound/${tenantId}/${isImage ? 'images' : 'documents'}`;
-        mediaUrl = await r2Service.uploadPrivateFile(mediaBuffer, fileName || 'attachment', mimeType, folder);
+        const typeFolder = isImage ? 'images' : isAudio ? 'audios' : isVideo ? 'videos' : 'documents';
+        const folder = `whatsapp/outbound/${tenantId}/${typeFolder}`;
+        mediaUrl = await r2Service.uploadPrivateFile(mediaBuffer, fileName || 'attachment', cleanMime || mimeType, folder);
       } catch (err) {
         logger.error({ err, tenantId, chatId }, 'Could not store outgoing attachment');
       }
@@ -1189,10 +1195,21 @@ async function sendManualMessage(tenantId, { chatId, phone, jid: storedJid, mess
 
     if (isImage) {
       sentResult = await sock.sendMessage(jid, { image: mediaBuffer, caption });
+    } else if (isAudio) {
+      const ptt = Boolean(isVoiceNote || (cleanMime.includes('ogg') && String(fileName || '').startsWith('voice-note-')));
+      sentResult = await sock.sendMessage(jid, {
+        audio: mediaBuffer,
+        mimetype: mimeType || 'audio/ogg; codecs=opus',
+        ptt,
+      });
+    } else if (isVideo) {
+      sentResult = await sock.sendMessage(jid, {
+        video: mediaBuffer,
+        mimetype: cleanMime || 'video/mp4',
+        caption,
+      });
     } else {
-      // Everything that is not an image goes as a document, which is what
-      // WhatsApp does for arbitrary files. The previous version only handled
-      // pdf/document and silently sent nothing for anything else.
+      // Everything else goes as a document, which is what WhatsApp does for arbitrary files.
       sentResult = await sock.sendMessage(jid, {
         document: mediaBuffer,
         mimetype: mimeType,
@@ -1223,7 +1240,7 @@ async function sendManualMessage(tenantId, { chatId, phone, jid: storedJid, mess
   // An agent replying is the escalation being handled, so the flag clears here
   // rather than needing a separate "mark as done" step.
   // The chat list needs something readable when only a file was sent.
-  const preview = caption || (messageType === 'image' ? '📷 Photo' : `📄 ${fileName || 'Document'}`);
+  const preview = caption || mediaPreview(messageType) || `📄 ${fileName || 'Document'}`;
   await whatsappWebRepository.recordHumanReplyOnChat(chatId, preview);
 
   // The stored value is a private reference; callers pass this on to browsers.

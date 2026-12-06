@@ -44,7 +44,17 @@ async function assertReadyToSend(tenantId, chat) {
   throw err;
 }
 
-async function sendText(tenantId, { chat, messageText, mediaBuffer, fileName, mimeType, userId, storedMediaRef = null }) {
+const CLOUD_AUDIO_MIMES = new Set([
+  'audio/aac',
+  'audio/mp4',
+  'audio/m4a',
+  'audio/mpeg',
+  'audio/mp3',
+  'audio/amr',
+  'audio/ogg',
+]);
+
+async function sendText(tenantId, { chat, messageText, mediaBuffer, fileName, mimeType, userId, storedMediaRef = null, isVoiceNote = false }) {
   const transport = await assertReadyToSend(tenantId, chat);
   if (transport === 'cloud_api') {
     // Meta refuses free-form outside the 24-hour window; checked here as well
@@ -56,12 +66,23 @@ async function sendText(tenantId, { chat, messageText, mediaBuffer, fileName, mi
     let mediaUrl = storedMediaRef;
     let messageType = 'text';
     if (mediaBuffer && mimeType) {
-      const isImage = mimeType.startsWith('image/');
-      messageType = isImage ? 'image' : 'document';
+      const cleanMime = String(mimeType).split(';')[0].trim().toLowerCase();
+      const isImage = cleanMime.startsWith('image/');
+      const isAudio = cleanMime.startsWith('audio/');
+      const isVideo = cleanMime.startsWith('video/');
+
+      if (isAudio && !CLOUD_AUDIO_MIMES.has(cleanMime)) {
+        const err = new Error('WhatsApp Cloud API only supports .ogg, .mp3, .m4a, .aac, or .amr audio files (raw browser .webm is not supported by Meta).');
+        err.status = 400;
+        throw err;
+      }
+
+      messageType = isImage ? 'image' : isAudio ? 'audio' : isVideo ? 'video' : 'document';
       if (!mediaUrl) {
         try {
-          const folder = `whatsapp/outbound/${tenantId}/${isImage ? 'images' : 'documents'}`;
-          mediaUrl = await r2Service.uploadPrivateFile(mediaBuffer, fileName || 'attachment', mimeType, folder);
+          const typeFolder = isImage ? 'images' : isAudio ? 'audios' : isVideo ? 'videos' : 'documents';
+          const folder = `whatsapp/outbound/${tenantId}/${typeFolder}`;
+          mediaUrl = await r2Service.uploadPrivateFile(mediaBuffer, fileName || 'attachment', cleanMime, folder);
         } catch (err) {
           logger.error({ err, tenantId, chatId: chat.id }, 'Could not store Cloud API outgoing attachment');
         }
@@ -75,8 +96,7 @@ async function sendText(tenantId, { chat, messageText, mediaBuffer, fileName, mi
       // Meta downloads the file from this link, so it gets a signed one.
       r2Service.resolveMediaUrl(mediaUrl),
       messageText,
-      // Without this every attachment went out as a document, photos included.
-      messageType === 'image' ? 'image' : 'document',
+      messageType === 'text' ? 'document' : messageType,
       fileName || null
     );
 
@@ -92,7 +112,10 @@ async function sendText(tenantId, { chat, messageText, mediaBuffer, fileName, mi
       mediaUrl,
       userId,
     });
-    await whatsappWebRepository.recordHumanReplyOnChat(chat.id, messageText);
+    const preview = messageText || (
+      messageType === 'image' ? '📷 Photo' : messageType === 'audio' ? '🎤 Voice Note' : messageType === 'video' ? '🎥 Video' : `📄 ${fileName || 'Attachment'}`
+    );
+    await whatsappWebRepository.recordHumanReplyOnChat(chat.id, preview);
 
     if (messageText && String(messageText).trim().length > 1) {
       setImmediate(() => {
@@ -100,7 +123,7 @@ async function sendText(tenantId, { chat, messageText, mediaBuffer, fileName, mi
       });
     }
 
-    return { sent: true, via: 'cloud_api', messageId };
+    return { sent: true, via: 'cloud_api', messageId, mediaUrl: r2Service.resolveMediaUrl(mediaUrl), messageType };
   }
 
   const webRes = await whatsappWebService.sendManualMessage(tenantId, {
@@ -113,6 +136,7 @@ async function sendText(tenantId, { chat, messageText, mediaBuffer, fileName, mi
     mimeType,
     userId,
     storedMediaRef,
+    isVoiceNote,
   });
 
   if (messageText && String(messageText).trim().length > 1) {

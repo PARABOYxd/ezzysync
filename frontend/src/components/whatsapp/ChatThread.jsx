@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   MessageSquare,
   Bot,
@@ -19,6 +19,9 @@ import {
   X,
   ArrowLeft,
   Info,
+  Mic,
+  Square,
+  Volume2,
 } from 'lucide-react';
 import { whatsappWebService } from '../../services/whatsappWebService';
 import { usePlanStatus } from '../../hooks/usePlanStatus.js';
@@ -132,6 +135,124 @@ export default function ChatThread({
       heightBeforeLoadRef.current = null;
     }
   }, [messages, loadingEarlier]);
+
+  // Voice-note recording state (browser MediaRecorder -> stages audio File into composer)
+  const [isRecording, setIsRecording] = useState(false);
+  const [recordingSeconds, setRecordingSeconds] = useState(0);
+  const recorderRef = useRef(null);
+  const recorderChunksRef = useRef([]);
+  const recorderStreamRef = useRef(null);
+  const recorderTimerRef = useRef(null);
+  const discardRecordingRef = useRef(false);
+
+  const stopRecordingTracks = () => {
+    if (recorderTimerRef.current) {
+      clearInterval(recorderTimerRef.current);
+      recorderTimerRef.current = null;
+    }
+    recorderStreamRef.current?.getTracks?.().forEach((t) => t.stop());
+    recorderStreamRef.current = null;
+  };
+
+  useEffect(() => {
+    return () => {
+      discardRecordingRef.current = true;
+      if (recorderRef.current && recorderRef.current.state !== 'inactive') {
+        try { recorderRef.current.stop(); } catch { /* ignore */ }
+      }
+      stopRecordingTracks();
+    };
+  }, []);
+
+  useEffect(() => {
+    // Switching threads while recording cancels the active take cleanly.
+    if (recorderRef.current && recorderRef.current.state !== 'inactive') {
+      discardRecordingRef.current = true;
+      try { recorderRef.current.stop(); } catch { /* ignore */ }
+    }
+    stopRecordingTracks();
+    setIsRecording(false);
+    setRecordingSeconds(0);
+  }, [selectedChat?.id]);
+
+  const pickAudioMime = () => {
+    if (typeof window === 'undefined' || !window.MediaRecorder?.isTypeSupported) return '';
+    // Cloud API accepts OGG OPUS and MP4/AAC (not WebM); QR Web accepts all of them.
+    const candidates = ['audio/ogg;codecs=opus', 'audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'];
+    return candidates.find((type) => window.MediaRecorder.isTypeSupported(type)) || '';
+  };
+
+  const startVoiceRecording = async () => {
+    if (isRecording) return;
+    if (!navigator.mediaDevices?.getUserMedia || typeof window.MediaRecorder === 'undefined') {
+      toast.error('Voice recording is not supported in this browser. Attach an audio file instead.');
+      return;
+    }
+    const chosenMime = pickAudioMime();
+    if (selectedChat?.transport === 'cloud_api' && chosenMime.includes('webm')) {
+      toast.error('Cloud API requires .ogg or .m4a audio. On Chrome, attach an .mp3/.m4a/.ogg file via Paperclip.');
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      recorderStreamRef.current = stream;
+      recorderChunksRef.current = [];
+      discardRecordingRef.current = false;
+
+      const recorder = chosenMime
+        ? new window.MediaRecorder(stream, { mimeType: chosenMime })
+        : new window.MediaRecorder(stream);
+      recorderRef.current = recorder;
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) recorderChunksRef.current.push(ev.data);
+      };
+
+      recorder.onstop = () => {
+        const wasDiscarded = discardRecordingRef.current;
+        const mime = recorder.mimeType || chosenMime || 'audio/ogg';
+        const chunks = recorderChunksRef.current;
+        recorderChunksRef.current = [];
+        recorderRef.current = null;
+        stopRecordingTracks();
+        setIsRecording(false);
+        setRecordingSeconds(0);
+
+        if (wasDiscarded || !chunks.length) return;
+        const baseMime = mime.split(';')[0].trim().toLowerCase();
+        const ext = baseMime.includes('ogg') ? '.ogg' : baseMime.includes('mp4') ? '.m4a' : '.webm';
+        const blob = new Blob(chunks, { type: mime });
+        const voiceFile = new File([blob], `voice-note-${Date.now()}${ext}`, { type: mime });
+        addFiles([voiceFile], { isVoiceNote: true, openPreview: false });
+      };
+
+      recorder.start(250);
+      setIsRecording(true);
+      setRecordingSeconds(0);
+      recorderTimerRef.current = setInterval(() => {
+        setRecordingSeconds((s) => s + 1);
+      }, 1000);
+    } catch (err) {
+      stopRecordingTracks();
+      toast.error(err?.name === 'NotAllowedError'
+        ? 'Microphone permission denied. Allow mic access in browser settings.'
+        : 'Could not access microphone.');
+    }
+  };
+
+  const stopVoiceRecording = (discard = false) => {
+    discardRecordingRef.current = discard;
+    if (recorderRef.current && recorderRef.current.state !== 'inactive') {
+      recorderRef.current.stop();
+    } else {
+      stopRecordingTracks();
+      setIsRecording(false);
+      setRecordingSeconds(0);
+    }
+  };
+
+  const formatTimer = (secs) => `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
 
   const handleLoadEarlier = () => {
     if (!onLoadEarlier || loadingEarlier) return;
@@ -523,57 +644,84 @@ export default function ChatThread({
           this row just shows what is staged and opens it. */}
       {attachments.length > 0 && (
         <div className="px-4 pt-3 bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800">
-          {/* A row of two real buttons rather than one nested inside
-              the other: a <button> inside a <button> is invalid HTML
-              and left the remove control unreachable by keyboard. */}
-          <div className="flex items-center gap-2 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
-            <button
-              type="button"
-              onClick={onOpenAttachmentPreview}
-              className="flex items-center gap-3 min-w-0 flex-1 text-left group"
-              title="Preview attachments"
-            >
-              <span className="flex -space-x-2 shrink-0">
-                {attachments.slice(0, 3).map((a) =>
-                  a.file.type?.startsWith('image/') ? (
-                    <img
-                      key={a.id}
-                      src={a.url}
-                      alt=""
-                      className="w-10 h-10 rounded-lg object-cover border-2 border-white dark:border-slate-800"
-                    />
-                  ) : (
-                    <span
-                      key={a.id}
-                      className="w-10 h-10 rounded-lg bg-white dark:bg-slate-900 border-2 border-white dark:border-slate-800 ring-1 ring-slate-200 dark:ring-slate-700 flex items-center justify-center"
-                    >
-                      <FileText className="w-4 h-4 text-slate-400" />
-                    </span>
-                  )
-                )}
+          {attachments.length === 1 && attachments[0].file.type?.startsWith('audio/') ? (
+            <div className="flex items-center gap-2.5 p-2.5 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/70">
+              <span className="w-9 h-9 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                <Volume2 className="w-4 h-4" />
               </span>
-
-              <span className="min-w-0 flex-1">
-                <span className="block text-xs font-semibold text-slate-800 dark:text-slate-200 truncate">
-                  {attachments.length === 1
-                    ? attachments[0].file.name
-                    : `${attachments.length} attachments`}
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <span className="font-semibold text-slate-800 dark:text-slate-100 truncate">
+                    {attachments[0].isVoiceNote ? 'Recorded Voice Note' : attachments[0].file.name}
+                  </span>
+                  <span className="text-slate-500 dark:text-slate-400 shrink-0">
+                    {formatFileSize(attachments[0].file.size)}
+                  </span>
+                </div>
+                <audio controls src={attachments[0].url} className="w-full h-8" preload="metadata" />
+              </div>
+              <button
+                type="button"
+                onClick={clearAttachment}
+                title="Discard audio"
+                className="shrink-0 p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          ) : (
+            /* A row of two real buttons rather than one nested inside
+                the other: a <button> inside a <button> is invalid HTML
+                and left the remove control unreachable by keyboard. */
+            <div className="flex items-center gap-2 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+              <button
+                type="button"
+                onClick={onOpenAttachmentPreview}
+                className="flex items-center gap-3 min-w-0 flex-1 text-left group"
+                title="Preview attachments"
+              >
+                <span className="flex -space-x-2 shrink-0">
+                  {attachments.slice(0, 3).map((a) =>
+                    a.file.type?.startsWith('image/') ? (
+                      <img
+                        key={a.id}
+                        src={a.url}
+                        alt=""
+                        className="w-10 h-10 rounded-lg object-cover border-2 border-white dark:border-slate-800"
+                      />
+                    ) : (
+                      <span
+                        key={a.id}
+                        className="w-10 h-10 rounded-lg bg-white dark:bg-slate-900 border-2 border-white dark:border-slate-800 ring-1 ring-slate-200 dark:ring-slate-700 flex items-center justify-center"
+                      >
+                        <FileText className="w-4 h-4 text-slate-400" />
+                      </span>
+                    )
+                  )}
                 </span>
-                <span className="block text-[11px] text-slate-500 dark:text-slate-400 group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors">
-                  {formatFileSize(attachments.reduce((sum, a) => sum + a.file.size, 0))} · Click to preview
-                </span>
-              </span>
-            </button>
 
-            <button
-              type="button"
-              onClick={clearAttachment}
-              title={attachments.length === 1 ? 'Remove attachment' : 'Remove all attachments'}
-              className="shrink-0 p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-xs font-semibold text-slate-800 dark:text-slate-200 truncate">
+                    {attachments.length === 1
+                      ? attachments[0].file.name
+                      : `${attachments.length} attachments`}
+                  </span>
+                  <span className="block text-[11px] text-slate-500 dark:text-slate-400 group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors">
+                    {formatFileSize(attachments.reduce((sum, a) => sum + a.file.size, 0))} · Click to preview
+                  </span>
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={clearAttachment}
+                title={attachments.length === 1 ? 'Remove attachment' : 'Remove all attachments'}
+                className="shrink-0 p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -705,10 +853,47 @@ export default function ChatThread({
               ? 'bg-emerald-50 text-emerald-600 border-emerald-300'
               : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-100'
           }`}
-          title="Attach PDF / Image"
+          title="Attach Image / PDF / Audio / Video"
         >
           <Paperclip className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
         </button>
+
+        {!isSelectedIg && (
+          isRecording ? (
+            <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 shrink-0">
+              <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
+              <span className="text-[11px] font-bold text-rose-700 dark:text-rose-300 tabular-nums">
+                {formatTimer(recordingSeconds)}
+              </span>
+              <button
+                type="button"
+                onClick={() => stopVoiceRecording(false)}
+                title="Stop recording & preview"
+                className="p-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white transition-colors cursor-pointer"
+              >
+                <Square className="w-3 h-3 fill-current" />
+              </button>
+              <button
+                type="button"
+                onClick={() => stopVoiceRecording(true)}
+                title="Cancel recording"
+                className="p-1 rounded-lg text-rose-500 hover:bg-rose-100 dark:hover:bg-rose-900/50 transition-colors cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={startVoiceRecording}
+              disabled={sending || (!session.canSend && selectedChat?.transport !== 'cloud_api')}
+              title="Record Voice Note"
+              className="p-2 sm:p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-400 hover:text-emerald-600 hover:border-emerald-300 hover:bg-emerald-50/50 dark:hover:bg-emerald-950/30 disabled:opacity-40 transition-colors shrink-0 cursor-pointer"
+            >
+              <Mic className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+            </button>
+          )
+        )}
 
         {/* Mobile Quick Details button (replaces bottom Itinerary button; hidden on web/desktop) */}
         {onOpenQuickDetails && (
