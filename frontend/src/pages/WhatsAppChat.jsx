@@ -10,7 +10,8 @@ import { useToast } from '../hooks/useToast.jsx';
 import { useAuth } from '../hooks/useAuth.jsx';
 import WhatsAppQRModal from '../components/whatsapp/WhatsAppQRModal.jsx';
 import AttachmentPreviewModal from '../components/whatsapp/AttachmentPreviewModal.jsx';
-import { mediaTypeOf, mediaNameOf } from '../utils/whatsappMessageFormatters';
+import { mediaTypeOf, mediaNameOf, resolveChatDisplayName } from '../utils/whatsappMessageFormatters';
+import ConfirmDialog from '../components/common/ConfirmDialog.jsx';
 import ChatListPanel from '../components/whatsapp/ChatListPanel.jsx';
 import ChatThread from '../components/whatsapp/ChatThread.jsx';
 import CustomerWorkspace from '../components/whatsapp/workspace/CustomerWorkspace.jsx';
@@ -166,6 +167,8 @@ export default function WhatsAppChat() {
   const [mobileView, setMobileView] = useState('list'); // 'list' | 'chat' | 'info'
   const [workspaceTab, setWorkspaceTab] = useState('lead');
   const [typingChats, setTypingChats] = useState({}); // { [chatId]: boolean }
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deletingChat, setDeletingChat] = useState(false);
 
   const isSelectedIg = selectedChat?.phone?.startsWith('IG_') || selectedChat?.chat_id?.startsWith('IG_');
   const selectedIgHandle = isSelectedIg ? selectedChat?.phone?.replace('IG_', '') : '';
@@ -935,6 +938,29 @@ export default function WhatsAppChat() {
     }
   };
 
+  const handleConfirmDeleteChat = async () => {
+    if (!deleteTarget?.id || deletingChat) return;
+    setDeletingChat(true);
+    try {
+      const deletedId = deleteTarget.id;
+      await whatsappWebService.deleteChat(deletedId);
+      setChats((prev) => prev.filter((c) => c.id !== deletedId));
+      if (selectedChatRef.current?.id === deletedId) {
+        setSelectedChat(null);
+        setMessages([]);
+        setChatWindow(null);
+        setHasMoreMessages(false);
+        setMobileView('list');
+      }
+      setDeleteTarget(null);
+      toast.success('Chat deleted from Live Chat.');
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Could not delete this chat.');
+    } finally {
+      setDeletingChat(false);
+    }
+  };
+
   return (
     <div className="flex flex-col h-full flex-1 min-h-0 bg-white dark:bg-slate-950 rounded-none sm:rounded-2xl border-0 sm:border border-slate-200 dark:border-slate-800 overflow-hidden relative shadow-xs">
       {/* Top Banner: WhatsApp Channel Info & Master AI Status (hidden on mobile once connected so chats get full height) */}
@@ -1138,6 +1164,8 @@ export default function WhatsAppChat() {
                 phone: selectedChat.lead_phone || phoneKey(selectedChat.phone),
               })}
               onClose={() => setMobileView('chat')}
+              onDeleteChat={(chat) => setDeleteTarget(chat)}
+              deletingChat={deletingChat}
             />
           </div>
         )}
@@ -1239,6 +1267,16 @@ export default function WhatsAppChat() {
         setMessage={setStartChatMsg}
         onSubmit={handleStartChat}
         starting={startingChat}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onClose={() => !deletingChat && setDeleteTarget(null)}
+        onConfirm={handleConfirmDeleteChat}
+        loading={deletingChat}
+        title="Delete Chat?"
+        message={`Delete this conversation with "${resolveChatDisplayName(deleteTarget) || (deleteTarget?.phone ? `+${deleteTarget.phone}` : 'this contact')}" from Live Chat?\n\nIts CRM message history will be removed. Your linked Lead/Booking and phone WhatsApp history remain intact.`}
+        confirmText="Delete Chat"
       />
     </div>
   );

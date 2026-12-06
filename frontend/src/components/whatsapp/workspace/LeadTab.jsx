@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Briefcase, CalendarPlus, Loader2, Pencil, Users, CalendarDays, Target, FileText, MapPin } from 'lucide-react';
+import { Briefcase, CalendarPlus, Loader2, Pencil, Users, CalendarDays, Target, FileText, MapPin, Trash2 } from 'lucide-react';
 import * as leadService from '../../../services/leadService';
 import { mediaTypeOf, mediaNameOf } from '../../../utils/whatsappMessageFormatters';
 import LeadQuickControls from './LeadQuickControls.jsx';
@@ -20,7 +20,7 @@ function Detail({ icon: Icon, label, value }) {
 
 export default function LeadTab({
   chat, users, refreshToken, onChanged, onCreateLead, creatingLead, onCreateBooking, creatingBooking, onConvertToWon, chatMediaFiles, onViewMedia,
-  waitingSince, onGoToTab,
+  waitingSince, onGoToTab, onDeleteChat, deletingChat = false,
 }) {
   const leadId = chat.formatted_lead_id;
   const [lead, setLead] = useState(null);
@@ -171,6 +171,22 @@ export default function LeadTab({
           </div>
         )}
       </div>
+
+      {/* Delete conversation from Live Chat */}
+      {chat?.id && onDeleteChat && (
+        <div className="pt-3 border-t border-slate-200/80 dark:border-slate-800">
+          <button
+            type="button"
+            disabled={deletingChat}
+            onClick={() => onDeleteChat(chat)}
+            className="w-full flex items-center justify-center gap-1.5 py-2 rounded-lg border border-rose-200 dark:border-rose-900/60 bg-rose-50/70 dark:bg-rose-950/25 hover:bg-rose-100/80 dark:hover:bg-rose-950/50 text-rose-600 dark:text-rose-400 text-xs font-semibold transition disabled:opacity-50 cursor-pointer"
+            title="Remove this conversation from CRM Live Chat"
+          >
+            {deletingChat ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
+            Delete Chat
+          </button>
+        </div>
+      )}
     </div>
   );
 }

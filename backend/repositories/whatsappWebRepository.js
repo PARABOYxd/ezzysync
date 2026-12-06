@@ -504,6 +504,15 @@ async function assignChat(tenantId, chatId, assignedTo) {
   return rows[0];
 }
 
+/** Deletes a chat and its cascaded messages while keeping linked leads/bookings intact. */
+async function deleteChat(tenantId, chatId) {
+  const { rows } = await query(
+    `DELETE FROM whatsapp_chats WHERE tenant_id = $1 AND id = $2 RETURNING id`,
+    [tenantId, chatId]
+  );
+  return rows[0] || null;
+}
+
 async function insertChatFollowUp(tenantId, chatId, { note, activityType = 'call', nextFollowUpDate = null, createdBy = '' }) {
   const { rows } = await query(
     `INSERT INTO follow_up_logs (tenant_id, chat_id, note, activity_type, next_follow_up_date, created_by)
@@ -1046,6 +1055,7 @@ module.exports = {
   createLeadFromWhatsapp,
   listQuickReplies,
   assignChat,
+  deleteChat,
   insertChatFollowUp,
   listChatFollowUps,
 };
