@@ -191,6 +191,8 @@ export default function WhatsAppChat() {
             if (data.chat) setSelectedChat(data.chat);
           }
         }).catch(() => {});
+      } else if (!selectedChatRef.current?.id && selectedChatRef.current?.phone) {
+        refreshChatContext();
       }
     } else if (
       msg?.type === 'WHATSAPP_CHAT_ASSIGNED' ||
@@ -200,11 +202,11 @@ export default function WhatsAppChat() {
     ) {
       loadChats();
       const eventChatId = msg.chatId || msg.chat?.id;
-      if (
-        selectedChatRef.current?.id &&
-        ((eventChatId && String(selectedChatRef.current.id) === String(eventChatId)) ||
-          (msg.leadId && (selectedChatRef.current?.lead_uuid === msg.leadId || selectedChatRef.current?.formatted_lead_id === msg.leadCode)))
-      ) {
+      const matchesOpenChat =
+        (selectedChatRef.current?.id && eventChatId && String(selectedChatRef.current.id) === String(eventChatId)) ||
+        (msg.leadId &&
+          (selectedChatRef.current?.lead_uuid === msg.leadId || selectedChatRef.current?.formatted_lead_id === msg.leadCode));
+      if (matchesOpenChat) {
         refreshChatContext();
       }
       if (
@@ -276,13 +278,30 @@ export default function WhatsAppChat() {
     return false;
   };
 
+  const ensureRealChatId = async () => {
+    if (selectedChat?.id) return selectedChat.id;
+    if (!selectedChat?.phone) return null;
+    const res = await whatsappWebService.startChat(selectedChat.phone, '', { createIfMissing: true });
+    return res?.chatId || null;
+  };
+
+  const applyDraftSelection = (draftChat, windowInfo = null) => {
+    setSelectedChat(draftChat);
+    setChatWindow(windowInfo || null);
+    setMessages([]);
+    setHasMoreMessages(false);
+    setMobileView('chat');
+  };
+
   const handleSendTemplate = async (template) => {
-    if (sendingTemplateId) return;
+    if (sendingTemplateId || !selectedChat) return;
     if (!ensureWhatsappConnected()) return;
     setSendingTemplateId(template.id);
     try {
-      await whatsappWebService.sendTemplate(selectedChat.id, template.id);
-      await loadChatMessages(selectedChat.id);
+      const chatId = await ensureRealChatId();
+      if (!chatId) throw new Error('Could not initialize conversation.');
+      await whatsappWebService.sendTemplate(chatId, template.id);
+      await loadChatMessages(chatId);
       toast.success('Message sent. The chat re-opens as soon as they reply.');
     } catch (err) {
       toast.error(err.response?.data?.message || 'Could not send that message.');
@@ -332,21 +351,40 @@ export default function WhatsAppChat() {
    * message is the cheapest way to get the context the endpoint returns.
    */
   const refreshChatContext = async () => {
-    const chatId = selectedChatRef.current?.id;
-    if (!chatId) return;
-    try {
-      const data = await whatsappWebService.getChatMessages(chatId, { limit: 1 });
-      if (data?.chat && selectedChatRef.current?.id === chatId) {
-        setSelectedChat((prev) => (prev ? { ...prev, ...data.chat } : data.chat));
+    const current = selectedChatRef.current;
+    const chatId = current?.id;
+    if (chatId) {
+      try {
+        const data = await whatsappWebService.getChatMessages(chatId, { limit: 1 });
+        if (data?.chat && selectedChatRef.current?.id === chatId) {
+          setSelectedChat((prev) => (prev ? { ...prev, ...data.chat } : data.chat));
+        }
+      } catch {
+        // the next poll will catch up
       }
-    } catch {
-      // the next poll will catch up
+      setWorkspaceRefresh((n) => n + 1);
+      loadChats();
+      return;
     }
-    setWorkspaceRefresh((n) => n + 1);
-    loadChats();
+
+    if (current?.phone) {
+      try {
+        const res = await whatsappWebService.startChat(current.phone, '');
+        if (selectedChatRef.current?.phone !== current.phone) return;
+        if (res?.chatId) {
+          await loadChatMessages(res.chatId);
+        } else if (res?.draftChat) {
+          setSelectedChat(res.draftChat);
+          setChatWindow(res.window || null);
+        }
+      } catch {
+        // ignore transient refresh failure on draft chat
+      }
+      setWorkspaceRefresh((n) => n + 1);
+    }
   };
 
-  // Auto-open or create chat if navigated with ?phone=...
+  // Auto-open existing chat or transient draft (nothing created in DB until a message is sent)
   useEffect(() => {
     if (!phoneParam) return;
     const cleanPhone = phoneParam.trim();
@@ -358,11 +396,15 @@ export default function WhatsAppChat() {
         if (res?.chatId) {
           await loadChats();
           await loadChatMessages(res.chatId);
-          // Lets a "Share Itinerary" link elsewhere in the app (e.g. a booking
-          // row) land directly on the modal instead of just the bare chat.
-          if (openItineraryParam) {
-            handleOpenItineraryModal();
-          }
+        } else if (res?.draftChat) {
+          applyDraftSelection(res.draftChat, res.window);
+        }
+        // Lets a "Share Itinerary" link elsewhere in the app (e.g. a booking
+        // row) land directly on the modal instead of just the bare chat.
+        if (openItineraryParam && (res?.chatId || res?.draftChat)) {
+          handleOpenItineraryModal();
+        }
+        if (res?.chatId || res?.draftChat) {
           setSearchParams({}, { replace: true });
         }
       })
@@ -472,16 +514,18 @@ export default function WhatsAppChat() {
 
     setSending(true);
     try {
+      const chatId = await ensureRealChatId();
+      if (!chatId) throw new Error('Could not initialize conversation.');
       const isVoiceNote = attachments.length === 1 && Boolean(attachments[0]?.isVoiceNote);
       await whatsappWebService.sendMessage(
-        selectedChat.id,
+        chatId,
         inputText.trim(),
         attachments.map((a) => a.file),
         { isVoiceNote }
       );
       setInputText('');
       clearAttachment();
-      await loadChatMessages(selectedChat.id);
+      await loadChatMessages(chatId);
       return true;
     } catch (err) {
       toast.error(err.response?.data?.message || 'Could not send the message. Please try again.');
@@ -494,7 +538,7 @@ export default function WhatsAppChat() {
   const handleToggleChatAi = async () => {
     // Guarded because the takeover can send a real WhatsApp message; a double
     // click used to mean the customer got the same reply twice.
-    if (!selectedChat || togglingAi) return;
+    if (!selectedChat?.id || togglingAi) return;
     const newStatus = !selectedChat.ai_enabled;
     setTogglingAi(true);
     try {
@@ -533,15 +577,18 @@ export default function WhatsAppChat() {
     try {
       const res = await bookingService.sendVoucherToWhatsApp(bookingId, { type });
       if (res.sentToWhatsApp) {
-        toast.success(`Official ${type === 'hotel' ? 'Hotel' : 'Transport'} Voucher PDF dispatched to ${selectedChat.customer_name || 'customer'}!`);
+        toast.success(`Official ${type === 'hotel' ? 'Hotel' : 'Transport'} Voucher PDF dispatched to ${selectedChat.customer_name || selectedChat.lead_name || selectedChat.booking_name || 'customer'}!`);
       } else if (res.whatsappError) {
         toast.error(res.whatsappError);
       } else {
         toast.success('Voucher PDF generated and ready.');
       }
-      const data = await whatsappWebService.getChatMessages(selectedChat.id);
-      setMessages((prev) => mergeLatestPage(prev, data.messages || []));
-      loadChats();
+      const chatId = selectedChat?.id || (await ensureRealChatId());
+      if (chatId) {
+        await loadChatMessages(chatId);
+      } else {
+        loadChats();
+      }
     } catch (err) {
       toast.error(err.response?.data?.message || 'Failed to send voucher via WhatsApp.');
     } finally {
@@ -574,10 +621,12 @@ export default function WhatsAppChat() {
   };
 
   const handleCreateLead = async () => {
-    if (!selectedChat?.id) return null;
+    if (!selectedChat) return null;
     setCreatingLead(true);
     try {
-      const res = await whatsappWebService.createLeadFromChat(selectedChat.id);
+      const chatId = await ensureRealChatId();
+      if (!chatId) return null;
+      const res = await whatsappWebService.createLeadFromChat(chatId);
       if (res?.chat) {
         setSelectedChat(res.chat);
         setChats((prev) => prev.map((c) => (c.id === res.chat.id ? { ...c, ...res.chat } : c)));
@@ -751,11 +800,13 @@ export default function WhatsAppChat() {
     setSendingQuotationId(q.id || q.quotationId);
     setSendingActionType('link');
     try {
+      const chatId = await ensureRealChatId();
+      if (!chatId) throw new Error('Could not initialize conversation.');
       const msg = buildItineraryQuoteMessage(q, pricing, true);
-      await whatsappWebService.sendMessage(selectedChat.id, msg);
+      await whatsappWebService.sendMessage(chatId, msg);
       toast.success(`Itinerary quote for "${q.tripName}" sent to WhatsApp!`);
       setItineraryModalOpen(false);
-      await loadChatMessages(selectedChat.id);
+      await loadChatMessages(chatId);
     } catch (err) {
       toast.error(err.response?.data?.message || 'Could not send the itinerary link.');
     } finally {
@@ -782,10 +833,12 @@ export default function WhatsAppChat() {
     setSendingQuotationId(q.id || q.quotationId);
     setSendingActionType('pdf');
     try {
-      await whatsappWebService.sendItineraryPdf(selectedChat.id, q.tripName, formattedText);
+      const chatId = await ensureRealChatId();
+      if (!chatId) throw new Error('Could not initialize conversation.');
+      await whatsappWebService.sendItineraryPdf(chatId, q.tripName, formattedText);
       toast.success(`Itinerary PDF for "${q.tripName}" generated & sent!`);
       setItineraryModalOpen(false);
-      await loadChatMessages(selectedChat.id);
+      await loadChatMessages(chatId);
     } catch (err) {
       toast.error(err.response?.data?.message || 'Could not generate & send the itinerary PDF.');
     } finally {
@@ -809,14 +862,16 @@ export default function WhatsAppChat() {
 
     setSendingItinerary(true);
     try {
+      const chatId = await ensureRealChatId();
+      if (!chatId) throw new Error('Could not initialize conversation.');
       await whatsappWebService.sendItineraryPdf(
-        selectedChat.id,
+        chatId,
         itineraryForm.tripName,
         itineraryForm.itineraryText
       );
       setItineraryModalOpen(false);
       setItineraryForm({ tripName: '', itineraryText: '' });
-      await loadChatMessages(selectedChat.id);
+      await loadChatMessages(chatId);
     } catch (err) {
       toast.error(err.response?.data?.message || 'Could not send the itinerary PDF.');
     } finally {
@@ -830,11 +885,15 @@ export default function WhatsAppChat() {
     if (startChatMsg.trim() && !ensureWhatsappConnected()) return;
     setStartingChat(true);
     try {
-      const { chatId } = await whatsappWebService.startChat(startChatPhone.trim(), startChatMsg.trim());
+      const res = await whatsappWebService.startChat(startChatPhone.trim(), startChatMsg.trim());
       setStartChatModal(false);
       setSearchQuery('');
-      await loadChats();
-      await loadChatMessages(chatId);
+      if (res?.chatId) {
+        await loadChats();
+        await loadChatMessages(res.chatId);
+      } else if (res?.draftChat) {
+        applyDraftSelection(res.draftChat, res.window);
+      }
     } catch (err) {
       toast.error(err.response?.data?.message || 'Could not start new chat. Make sure WhatsApp is connected.');
     } finally {
@@ -843,14 +902,16 @@ export default function WhatsAppChat() {
   };
 
   const handleSendReminder = async (type) => {
-    if (!selectedChat?.id) return;
+    if (!selectedChat) return;
     if (!ensureWhatsappConnected()) return;
     setSendingReminderType(type);
     try {
+      const chatId = await ensureRealChatId();
+      if (!chatId) throw new Error('Could not initialize conversation.');
       // Same text the Money tab previews, so what the agent read is what goes.
-      await whatsappWebService.sendMessage(selectedChat.id, buildReminderText(type, selectedChat));
+      await whatsappWebService.sendMessage(chatId, buildReminderText(type, selectedChat));
       toast.success('Reminder sent successfully!');
-      await loadChatMessages(selectedChat.id);
+      await loadChatMessages(chatId);
     } catch (err) {
       toast.error(err.response?.data?.message || 'Could not send reminder.');
     } finally {
@@ -860,8 +921,8 @@ export default function WhatsAppChat() {
 
   return (
     <div className="flex flex-col h-full flex-1 min-h-0 bg-white dark:bg-slate-950 rounded-none sm:rounded-2xl border-0 sm:border border-slate-200 dark:border-slate-800 overflow-hidden relative shadow-xs">
-      {/* Top Banner: WhatsApp Channel Info & Master AI Status */}
-      <div className="flex items-center justify-between px-2 sm:px-5 py-1.5 sm:py-2 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 shrink-0 gap-1.5 sm:gap-2">
+      {/* Top Banner: WhatsApp Channel Info & Master AI Status (hidden on mobile once connected so chats get full height) */}
+      <div className={`${isConnected ? 'hidden md:flex' : 'flex'} items-center justify-between px-2 sm:px-5 py-1.5 sm:py-2 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 shrink-0 gap-1.5 sm:gap-2`}>
         {/* Left: WhatsApp Type & Connection Status */}
         <div className="flex items-center gap-2 sm:gap-3 min-w-0">
           {/* Provider Badge */}

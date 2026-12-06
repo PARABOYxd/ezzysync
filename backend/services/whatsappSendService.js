@@ -279,13 +279,33 @@ function isDialablePhone(phone) {
 async function findOrStartChat(tenantId, { phone, customerName = '', aiEnabled = false }) {
   const normalized = toWhatsAppNumber(phone);
   const existing = await whatsappWebRepository.findChatByPhone(tenantId, normalized);
-  if (existing) return existing;
+  const needsProfile =
+    !existing ||
+    !existing.lead_id ||
+    !existing.customer_name ||
+    existing.customer_name === 'WhatsApp Contact';
+  const profile = needsProfile
+    ? await whatsappWebRepository.findCustomerProfileByPhone(tenantId, normalized)
+    : null;
+
+  if (existing) {
+    const resolvedName = customerName || profile?.customerName || '';
+    const resolvedLeadId = existing.lead_id ? null : (profile?.leadId || null);
+    if ((resolvedName && (!existing.customer_name || existing.customer_name === 'WhatsApp Contact')) || resolvedLeadId) {
+      const updated = await whatsappWebRepository.fillMissingChatProfile(tenantId, existing.id, {
+        customerName: resolvedName,
+        leadId: resolvedLeadId,
+      });
+      if (updated) return updated;
+    }
+    return existing;
+  }
 
   return whatsappWebRepository.createChat(tenantId, {
     phone: normalized,
     jid: `${normalized}@s.whatsapp.net`,
-    customerName,
-    leadId: null,
+    customerName: customerName || profile?.customerName || '',
+    leadId: profile?.leadId || null,
     // Set by the send itself, once something has actually gone out.
     lastMessage: '',
     aiEnabled,

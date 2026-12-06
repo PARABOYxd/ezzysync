@@ -63,11 +63,11 @@ export default function DetailsTab({
     return () => { alive = false; };
   }, []);
 
-  // Reset dirty flag when switching to a different chat.
+  // Reset dirty flag when switching to a different chat or draft phone.
   useEffect(() => {
     setDirty(false);
     setLead(null);
-  }, [chat?.id]);
+  }, [chat?.id, chat?.phone]);
 
   // Fetch the latest lead record whenever the chat/lead updates (unless user has unsaved edits).
   useEffect(() => {

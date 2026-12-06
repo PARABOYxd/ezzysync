@@ -6,7 +6,8 @@ import Input from '../ui/Input.jsx';
 import Button from '../ui/Button.jsx';
 import { LeadStageBadge } from '../common/StatusBadge.jsx';
 import * as leadService from '../../services/leadService';
-import { Phone, MessageSquare, Mail, Calendar, FileText, User, Info, MapPin, Tag, UserCheck } from 'lucide-react';
+import QuickFollowUpChips from '../common/QuickFollowUpChips.jsx';
+import { Phone, MessageSquare, Mail, Calendar, FileText, User, Info, MapPin, Tag, UserCheck, Edit2 } from 'lucide-react';
 import { useToast } from '../../hooks/useToast.jsx';
 import { useAuth } from '../../hooks/useAuth.jsx';
 
@@ -125,6 +126,17 @@ export default function LeadViewDrawer({ open, onClose, lead, onRefresh, onEdit 
     }
   };
 
+  const handleQuickLog = async (payload) => {
+    try {
+      await leadService.addLeadFollowUp(lead.leadId, payload);
+      toast.success(payload.nextFollowUpDate ? 'Follow-up scheduled.' : 'Call logged.');
+      loadLogs();
+      if (onRefresh) onRefresh();
+    } catch {
+      toast.error('Failed to save quick log.');
+    }
+  };
+
   return (
     <Drawer
       open={open}
@@ -155,6 +167,15 @@ export default function LeadViewDrawer({ open, onClose, lead, onRefresh, onEdit 
                   <MessageSquare size={13} /> Open Conversation
                 </button>
               )}
+              {onEdit && (
+                <button
+                  type="button"
+                  onClick={() => onEdit(currentLead)}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 hover:text-brand-600 hover:underline cursor-pointer"
+                >
+                  <Edit2 size={12} /> Edit
+                </button>
+              )}
               {currentLead.customerId && (
                 <Link to={`/customers/${currentLead.customerId}`} className="text-xs font-semibold text-brand-600 hover:underline">
                   View Customer &rarr;
@@ -178,16 +199,16 @@ export default function LeadViewDrawer({ open, onClose, lead, onRefresh, onEdit 
               </div>
               <div>
                 <span className="block text-[10px] text-slate-400 font-semibold mb-0.5">Phone</span>
-                {onEdit ? (
-                  <button
-                    type="button"
-                    onClick={() => onEdit(currentLead)}
-                    className="text-brand-600 hover:underline cursor-pointer text-left"
+                {currentLead.phone ? (
+                  <a
+                    href={`tel:${currentLead.phone}`}
+                    className="font-semibold text-brand-600 hover:underline"
+                    title={`Call ${currentLead.phone}`}
                   >
                     {currentLead.phone}
-                  </button>
+                  </a>
                 ) : (
-                  <span className="font-semibold text-slate-600">{currentLead.phone}</span>
+                  <span className="font-semibold text-slate-600">-</span>
                 )}
               </div>
             </div>
@@ -260,6 +281,8 @@ export default function LeadViewDrawer({ open, onClose, lead, onRefresh, onEdit 
             <h4 className="font-extrabold text-slate-800 text-sm">Timeline & Activity Logs</h4>
             <p className="text-[10px] text-slate-400 mt-0.5">{followUps.length} follow-up interactions recorded</p>
           </div>
+
+          <QuickFollowUpChips onQuickLog={handleQuickLog} />
 
           <form onSubmit={handleAddLog} noValidate className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-4">
             <div className="space-y-1">

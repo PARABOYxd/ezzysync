@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { MessageSquare, Search, User, AlertCircle, PlusCircle, Instagram, Bot, Flame, Clock } from 'lucide-react';
-import { formatDate } from '../../utils/whatsappMessageFormatters';
+import { formatDate, resolveChatDisplayName } from '../../utils/whatsappMessageFormatters';
 import { dueState, STAGE_STYLES } from './workspace/helpers';
 
 /**
@@ -141,19 +141,25 @@ export default function ChatListPanel({
                       : 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300'
                   }`}
                 >
-                  {isIg ? (
-                    <Instagram className="w-4 h-4 text-white" />
-                  ) : chat.customer_name ? (
-                    chat.customer_name.charAt(0).toUpperCase()
-                  ) : (
-                    <User className="w-4 h-4" />
-                  )}
+                  {(() => {
+                    const displayName = resolveChatDisplayName(chat);
+                    return isIg ? (
+                      <Instagram className="w-4 h-4 text-white" />
+                    ) : displayName ? (
+                      displayName.charAt(0).toUpperCase()
+                    ) : (
+                      <User className="w-4 h-4" />
+                    );
+                  })()}
                 </div>
 
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between gap-2">
                     <h4 className={`text-xs truncate ${chat.unread_count > 0 ? 'font-bold' : 'font-semibold'} text-slate-900 dark:text-white`}>
-                      {isIg ? (chat.customer_name || `@${igHandle}`) : (chat.customer_name || `+${chat.phone}`)}
+                      {(() => {
+                        const displayName = resolveChatDisplayName(chat);
+                        return isIg ? (displayName || `@${igHandle}`) : (displayName || `+${chat.phone}`);
+                      })()}
                     </h4>
                     <span className={`text-[10px] shrink-0 ${chat.unread_count > 0 ? 'text-emerald-600 font-semibold' : 'text-slate-400'}`}>
                       {formatDate(chat.last_message_timestamp)}

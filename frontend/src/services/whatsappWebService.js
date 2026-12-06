@@ -107,8 +107,8 @@ export const whatsappWebService = {
     return res.data;
   },
 
-  startChat: async (phone, message = '') => {
-    const res = await api.post('/whatsapp-web/start-chat', { phone, message });
+  startChat: async (phone, message = '', { createIfMissing = false } = {}) => {
+    const res = await api.post('/whatsapp-web/start-chat', { phone, message, createIfMissing });
     return res.data;
   },
 

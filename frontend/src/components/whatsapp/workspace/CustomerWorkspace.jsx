@@ -6,6 +6,7 @@ import TripTab from './TripTab.jsx';
 import MoneyTab from './MoneyTab.jsx';
 import TasksTab from './TasksTab.jsx';
 import { dueState } from './helpers';
+import { resolveChatDisplayName } from '../../../utils/whatsappMessageFormatters';
 
 const TABS = [
   { key: 'lead', label: 'Lead', icon: Briefcase },
@@ -41,7 +42,7 @@ export default function CustomerWorkspace({ chat, onClose, activeTab, onTabChang
       <div className="px-3.5 pt-3 pb-2.5 sm:px-4 sm:pt-4 sm:pb-3 border-b border-slate-100 dark:border-slate-800">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
-            <p className="font-bold text-sm text-slate-900 dark:text-white truncate">{chat.customer_name || 'Guest'}</p>
+            <p className="font-bold text-sm text-slate-900 dark:text-white truncate">{resolveChatDisplayName(chat) || 'Guest'}</p>
             <p className="text-xs text-slate-500 mt-0.5">+{chat.phone}</p>
           </div>
           {onClose && (

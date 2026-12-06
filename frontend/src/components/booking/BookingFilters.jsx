@@ -34,7 +34,9 @@ function DateRangeField({ label, from, to, onFromChange, onToChange, onClear }) 
 
 export default function BookingFilters({ filters, onChange, onExport }) {
   const [localSearch, setLocalSearch] = useState(filters.search || '');
-  const [showFilters, setShowFilters] = useState(false);
+  const [showFilters, setShowFilters] = useState(() => Boolean(
+    filters.trip || filters.teamMember || filters.departureFrom || filters.departureTo || filters.createdFrom || filters.createdTo
+  ));
 
   const filtersRef = useRef(filters);
   useEffect(() => {
