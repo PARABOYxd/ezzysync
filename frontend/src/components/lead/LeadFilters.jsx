@@ -4,36 +4,11 @@ import Input from '../ui/Input.jsx';
 import Select from '../ui/Select.jsx';
 import Button from '../ui/Button.jsx';
 import TeamMemberSelect from '../common/TeamMemberSelect.jsx';
-import DepartureFilterField from '../common/DepartureFilterField.jsx';
+import DateRangeField from '../common/DateRangeField.jsx';
 import { useAuth } from '../../hooks/useAuth.jsx';
 
 const LEAD_STAGES = ['New', 'Contacted', 'Qualified', 'Negotiating', 'Won', 'Lost'];
 const LEAD_PRIORITIES = ['Hot', 'Warm', 'Cold'];
-
-function DateRangeField({ label, from, to, onFromChange, onToChange, onClear }) {
-  const hasValue = from || to;
-  return (
-    <div className="flex flex-col gap-1 w-full sm:w-auto">
-      <div className="flex items-center justify-between px-0.5">
-        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wide">{label}</span>
-        {hasValue && (
-          <button 
-            type="button"
-            onClick={onClear}
-            className="text-[10px] text-brand-600 hover:text-brand-700 font-medium"
-          >
-            Clear
-          </button>
-        )}
-      </div>
-      <div className="flex items-center gap-1 w-full sm:w-auto">
-        <Input type="date" className="flex-1 sm:w-auto" inputClassName="w-full sm:w-auto h-8 text-xs bg-white dark:bg-zinc-800" title={`${label} from`} value={from || ''} onChange={onFromChange} />
-        <span className="text-[10px] text-slate-300">to</span>
-        <Input type="date" className="flex-1 sm:w-auto" inputClassName="w-full sm:w-auto h-8 text-xs bg-white dark:bg-zinc-800" title={`${label} to`} value={to || ''} onChange={onToChange} />
-      </div>
-    </div>
-  );
-}
 
 export default function LeadFilters({ filters, onChange }) {
   const { user } = useAuth();
@@ -208,12 +183,14 @@ export default function LeadFilters({ filters, onChange }) {
             />
           </div>
 
-          {/* Departure Date Filter (Single Date / Custom Range / Month) */}
-          <DepartureFilterField
+          {/* Departure Date Range (matching Created filter style) */}
+          <DateRangeField
             label="Departure Date"
             from={filters.departureFrom}
             to={filters.departureTo}
-            onChange={({ from, to }) => onChange({ ...filters, departureFrom: from, departureTo: to, page: 1 })}
+            onFromChange={set('departureFrom')}
+            onToChange={set('departureTo')}
+            onClear={() => onChange({ ...filters, departureFrom: '', departureTo: '', page: 1 })}
           />
 
           <div className="w-36">
