@@ -12,8 +12,8 @@ export const whatsappWebService = {
     return res.data;
   },
 
-  connect: async () => {
-    const res = await api.post('/whatsapp-web/connect');
+  connect: async ({ fresh = false } = {}) => {
+    const res = await api.post('/whatsapp-web/connect', { fresh });
     return res.data;
   },
 

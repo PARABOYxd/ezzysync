@@ -1,28 +1,34 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { QrCode, Smartphone, CheckCircle, RefreshCw, X, AlertCircle, ShieldCheck, Loader2 } from 'lucide-react';
 import { whatsappWebService } from '../../services/whatsappWebService';
 
 export default function WhatsAppQRModal({ isOpen, onClose, onConnected }) {
   const [loading, setLoading] = useState(false);
+  const connectingRef = useRef(false);
   const [qrCode, setQrCode] = useState(null);
   const [status, setStatus] = useState('disconnected');
+  const [linking, setLinking] = useState(false);
   const [phoneNumber, setPhoneNumber] = useState('');
   const [error, setError] = useState('');
 
-  const fetchStatusAndConnect = async () => {
+  const fetchStatusAndConnect = async (fresh = false) => {
+    if (connectingRef.current) return;
+    connectingRef.current = true;
     setLoading(true);
     setError('');
     try {
-      const data = await whatsappWebService.connect();
+      const data = await whatsappWebService.connect({ fresh });
       setStatus(data.status);
-      setQrCode(data.qrCode);
-      setPhoneNumber(data.phoneNumber);
+      setLinking(Boolean(data.linking));
+      setQrCode(data.status === 'qrcode' ? data.qrCode : null);
+      if (data.phoneNumber) setPhoneNumber(data.phoneNumber);
       if (data.status === 'connected') {
         if (onConnected) onConnected(data);
       }
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to start WhatsApp Web session.');
     } finally {
+      connectingRef.current = false;
       setLoading(false);
     }
   };
@@ -38,15 +44,18 @@ export default function WhatsAppQRModal({ isOpen, onClose, onConnected }) {
   useEffect(() => {
     if (!isOpen) return;
 
-    fetchStatusAndConnect();
+    fetchStatusAndConnect(false);
 
     // 1.5s keeps the handshake feeling responsive - the pair -> 515 -> redial
     // sequence resolves in a couple of seconds, and a 3s poll made a finished
     // connection sit unnoticed for most of that time again.
     const interval = setInterval(async () => {
+      if (connectingRef.current) return;
       try {
         const data = await whatsappWebService.getStatus();
+        if (connectingRef.current) return;
         setStatus(data.status);
+        setLinking(Boolean(data.linking));
         // Drop the QR as soon as we leave the 'qrcode' phase. The backend
         // nulls qr_code_data once the scan lands, so holding on to the old
         // image would leave a dead QR on screen through the whole handshake.
@@ -67,23 +76,21 @@ export default function WhatsAppQRModal({ isOpen, onClose, onConnected }) {
 
   const STATUS_PILLS = {
     connected: { label: 'Connected', className: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-400' },
-    connecting: { label: 'Connecting', className: 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-400' },
+    connecting: { label: linking ? 'Linking' : 'Starting', className: 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-400' },
     qrcode: { label: 'Waiting for scan', className: 'bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-400' },
     disconnected: { label: 'Not linked', className: 'bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-400' },
   };
   const statusPill = STATUS_PILLS[status] || STATUS_PILLS.disconnected;
 
-  // The stretch between a successful scan and a live socket covers a full
-  // WhatsApp handshake (pair -> 515 restartRequired -> redial), which takes a
-  // few seconds. Without its own screen the modal just sat on a stale QR and
-  // looked frozen, so people rescanned and broke the pairing mid-flight.
-  const isConnecting = status === 'connecting';
+  // Only show the post-scan "Linking..." screen when we are resuming an
+  // already-paired session or completing the 515 post-scan handshake.
+  const isConnecting = status === 'connecting' && linking;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/80 backdrop-blur-sm animate-fade-in">
-      <div className="relative w-full max-w-lg bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/80 backdrop-blur-sm animate-fade-in">
+      <div className="relative w-full max-w-lg max-h-[90vh] flex flex-col bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/50">
+        <div className="shrink-0 flex items-center justify-between px-5 sm:px-6 py-4 border-b border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/50">
           <div className="flex items-center gap-2.5">
             <div className="p-2 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
               <QrCode className="w-5 h-5" />
@@ -108,7 +115,7 @@ export default function WhatsAppQRModal({ isOpen, onClose, onConnected }) {
         </div>
 
         {/* Content */}
-        <div className="p-6">
+        <div className="p-5 sm:p-6 overflow-y-auto flex-1">
           {error && (
             <div className="mb-4 p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 flex items-center gap-2.5 text-rose-600 dark:text-rose-400 text-sm">
               <AlertCircle className="w-4 h-4 shrink-0" />
@@ -177,9 +184,10 @@ export default function WhatsAppQRModal({ isOpen, onClose, onConnected }) {
                 )}
 
                 <button
-                  onClick={fetchStatusAndConnect}
+                  type="button"
+                  onClick={() => fetchStatusAndConnect(true)}
                   disabled={loading}
-                  className="mt-4 flex items-center gap-1.5 text-xs text-slate-500 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors"
+                  className="mt-4 flex items-center gap-1.5 text-xs text-slate-500 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors cursor-pointer"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
                   <span>{status === 'disconnected' ? 'Get a new QR code' : 'Click to reload QR code'}</span>
