@@ -12,6 +12,44 @@ export function resolveChatDisplayName(chat) {
   return realWaName || crmName || '';
 }
 
+const WHATSAPP_RETURN_LABELS = {
+  '/follow-ups': 'Follow-ups',
+  '/leads': 'Leads',
+  '/bookings': 'Bookings',
+  '/customers': 'Customers',
+  '/': 'Dashboard',
+};
+
+export function resolveWhatsAppReturnLabel(pathname = '') {
+  if (WHATSAPP_RETURN_LABELS[pathname]) return WHATSAPP_RETURN_LABELS[pathname];
+  const base = `/${String(pathname).split('/').filter(Boolean)[0] || ''}`;
+  return WHATSAPP_RETURN_LABELS[base] || 'Back';
+}
+
+/**
+ * Builds the `/whatsapp-chat?phone=...` destination along with React Router
+ * `state.returnTo` (including current query filters) so the chat header's Back
+ * button can return straight to the filtered CRM list.
+ */
+export function buildWhatsAppChatNav(phone, location, { openItinerary = false, returnLabel } = {}) {
+  const digits = String(phone || '').replace(/[^\d]/g, '');
+  const params = new URLSearchParams();
+  if (digits) params.set('phone', digits);
+  if (openItinerary) params.set('openItinerary', '1');
+
+  const pathname = location?.pathname || '';
+  const returnTo = pathname && !pathname.startsWith('/whatsapp-chat')
+    ? `${pathname}${location?.search || ''}`
+    : null;
+
+  return {
+    to: `/whatsapp-chat?${params.toString()}`,
+    state: returnTo
+      ? { returnTo, returnLabel: returnLabel || resolveWhatsAppReturnLabel(pathname) }
+      : undefined,
+  };
+}
+
 export function getItineraryImage(bannerUrl) {
   if (bannerUrl) {
     if (bannerUrl.includes('/uploads/')) {

@@ -115,6 +115,7 @@ export default function ChatThread({
   onOpenAttachmentPreview,
   messagesEndRef,
   onBack,
+  backTarget = null,
   onOpenInfo,
   onOpenQuickDetails,
   headerExtra = null,
@@ -363,11 +364,16 @@ export default function ChatThread({
             <button
               type="button"
               onClick={onBack}
-              className="md:hidden p-1.5 -ml-1 rounded-lg text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition shrink-0 cursor-pointer flex items-center justify-center"
-              aria-label="Back to chats"
-              title="Back to conversation list"
+              className={`${
+                backTarget
+                  ? 'flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  : 'md:hidden p-1.5 -ml-1 rounded-lg text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center'
+              } transition shrink-0 cursor-pointer text-xs font-semibold`}
+              aria-label={backTarget ? `Back to ${backTarget.label}` : 'Back to chats'}
+              title={backTarget ? `Back to ${backTarget.label}` : 'Back to conversation list'}
             >
-              <ArrowLeft size={18} />
+              <ArrowLeft size={backTarget ? 15 : 18} />
+              {backTarget && <span className="hidden sm:inline">{backTarget.label}</span>}
             </button>
           )}
           <div

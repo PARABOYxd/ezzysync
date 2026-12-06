@@ -1,11 +1,13 @@
 import React, { useEffect, useState, useRef } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
+import { buildWhatsAppChatNav } from '../../utils/whatsappMessageFormatters';
 import { Bell } from 'lucide-react';
 import * as followUpService from '../../services/followUpService';
 
 const POLL_INTERVAL_MS = 60000;
 
 export default function NotificationBell() {
+  const location = useLocation();
   const [items, setItems] = useState([]);
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
@@ -68,15 +70,18 @@ export default function NotificationBell() {
             <p className="text-xs text-slate-400 text-center py-8">All caught up! No pending follow-ups.</p>
           ) : (
             <div className="divide-y divide-slate-50">
-              {items.slice(0, 20).map((item) => (
+              {items.slice(0, 20).map((item) => {
+                const navTarget = item.customer_phone
+                  ? buildWhatsAppChatNav(item.customer_phone, location)
+                  : { to: '/follow-ups', state: undefined };
+                return (
                 <Link
                   key={item.id}
                   // Straight into the specific conversation this follow-up is
                   // about, not the generic list - the phone is already right
                   // here in the row, so there is nothing left to search for.
-                  to={item.customer_phone
-                    ? `/whatsapp-chat?phone=${encodeURIComponent(item.customer_phone.replace(/[^\d]/g, ''))}`
-                    : '/follow-ups'}
+                  to={navTarget.to}
+                  state={navTarget.state}
                   onClick={() => setOpen(false)}
                   className="block px-4 py-3 hover:bg-slate-50"
                 >
@@ -87,7 +92,8 @@ export default function NotificationBell() {
                     {isOverdue(item.next_follow_up_date) ? ' (Overdue)' : ' (Today)'}
                   </p>
                 </Link>
-              ))}
+                );
+              })}
             </div>
           )}
           <Link to="/follow-ups" onClick={() => setOpen(false)} className="block text-center text-xs font-semibold text-brand-600 py-2.5 border-t border-slate-100 hover:bg-slate-50">

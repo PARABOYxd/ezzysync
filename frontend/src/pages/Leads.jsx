@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
-import { useSearchParams, useNavigate } from 'react-router-dom';
+import { useSearchParams, useNavigate, useLocation } from 'react-router-dom';
+import { buildWhatsAppChatNav } from '../utils/whatsappMessageFormatters';
 import { Plus, List, LayoutGrid, Phone, Mail, UserCheck, Upload, Send, History } from 'lucide-react';
 import { DragDropContext, Droppable, Draggable } from '@hello-pangea/dnd';
 import LeadFilters from '../components/lead/LeadFilters.jsx';
@@ -35,6 +36,7 @@ export default function Leads() {
   const isTeamMember = user?.role === 'TEAM_MEMBER';
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
+  const location = useLocation();
   const [viewMode, setViewMode] = useState(localStorage.getItem('leads_view_mode') || 'table');
   const [leads, setLeads] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -224,7 +226,8 @@ export default function Leads() {
       toast.error('This lead has no phone number on file.');
       return;
     }
-    navigate(`/whatsapp-chat?phone=${encodeURIComponent(lead.phone.replace(/[^\d]/g, ''))}`);
+    const { to, state } = buildWhatsAppChatNav(lead.phone, location, { returnLabel: 'Leads' });
+    navigate(to, { state });
   };
 
   const handleQuickStageChange = async (lead, newStage) => {

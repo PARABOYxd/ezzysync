@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { Check, Phone, MessageSquare, Mail, Calendar, FileText, ExternalLink, Search, Filter, ChevronDown, ChevronUp, RotateCcw, MapPin } from 'lucide-react';
 import { Table, Thead, Tbody, Tr, Th, Td } from '../components/common/Table.jsx';
 import Input from '../components/ui/Input.jsx';
@@ -16,8 +16,11 @@ import LeadFormDrawer from '../components/lead/LeadFormDrawer.jsx';
 import BookingFormDrawer from '../components/booking/BookingFormDrawer.jsx';
 import { LeadStageBadge, FollowUpStatusBadge } from '../components/common/StatusBadge.jsx';
 import { useAuth } from '../hooks/useAuth.jsx';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation, useSearchParams } from 'react-router-dom';
 import { daysUntil, dueLabel, formatDate } from '../utils/formatters';
+import { buildWhatsAppChatNav } from '../utils/whatsappMessageFormatters';
+
+const VALID_SEGMENTS = new Set(['pending', 'all', 'priority', 'new', 'no-action']);
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
@@ -33,6 +36,8 @@ function getActivityIcon(type) {
 
 export default function FollowUps() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { user } = useAuth();
   const isTeamMember = user?.role === 'TEAM_MEMBER';
   const [items, setItems] = useState([]);
@@ -40,20 +45,25 @@ export default function FollowUps() {
   const [leads, setLeads] = useState([]);
   const [confirmingBookings, setConfirmingBookings] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [assignedTo, setAssignedTo] = useState('');
-  const [localSearch, setLocalSearch] = useState('');
-  const [search, setSearch] = useState('');
+  const [assignedTo, setAssignedTo] = useState(() => searchParams.get('assignedTo') || '');
+  const [localSearch, setLocalSearch] = useState(() => searchParams.get('search') || '');
+  const [search, setSearch] = useState(() => searchParams.get('search') || '');
   const [activeFollowUp, setActiveFollowUp] = useState(null);
   const [viewingLead, setViewingLead] = useState(null);
   const [editingLead, setEditingLead] = useState(null);
   const [editingBooking, setEditingBooking] = useState(null);
   const [editLoadingId, setEditLoadingId] = useState(null);
-  const [currentSegment, setCurrentSegment] = useState('pending'); // 'pending', 'all', 'priority', 'new', 'no-action'
-  const [tripFilter, setTripFilter] = useState('');
-  const [departureDateFilter, setDepartureDateFilter] = useState('');
-  const [statusFilter, setStatusFilter] = useState('');
-  const [showFilters, setShowFilters] = useState(false);
-  const [page, setPage] = useState(1);
+  const [currentSegment, setCurrentSegment] = useState(() => {
+    const seg = searchParams.get('segment');
+    return VALID_SEGMENTS.has(seg) ? seg : 'pending';
+  }); // 'pending', 'all', 'priority', 'new', 'no-action'
+  const [tripFilter, setTripFilter] = useState(() => searchParams.get('trip') || '');
+  const [departureDateFilter, setDepartureDateFilter] = useState(() => searchParams.get('departureDate') || '');
+  const [statusFilter, setStatusFilter] = useState(() => searchParams.get('status') || '');
+  const [showFilters, setShowFilters] = useState(() =>
+    Boolean(searchParams.get('trip') || searchParams.get('departureDate') || searchParams.get('status'))
+  );
+  const [page, setPage] = useState(() => Math.max(1, Number.parseInt(searchParams.get('page'), 10) || 1));
   const pageSize = 15;
   const toast = useToast();
 
@@ -65,9 +75,28 @@ export default function FollowUps() {
     return () => clearTimeout(timer);
   }, [localSearch]);
 
+  const filterKey = `${currentSegment}|${assignedTo}|${search}|${tripFilter}|${departureDateFilter}|${statusFilter}`;
+  const prevFilterKeyRef = useRef(filterKey);
   useEffect(() => {
-    setPage(1);
-  }, [currentSegment, assignedTo, search, tripFilter, departureDateFilter, statusFilter]);
+    if (prevFilterKeyRef.current !== filterKey) {
+      prevFilterKeyRef.current = filterKey;
+      setPage(1);
+    }
+  }, [filterKey]);
+
+  // Keep active Follow-ups filters and page in the URL so navigating to
+  // WhatsApp or back in browser history restores the exact filtered queue.
+  useEffect(() => {
+    const next = new URLSearchParams();
+    if (currentSegment && currentSegment !== 'pending') next.set('segment', currentSegment);
+    if (assignedTo.trim()) next.set('assignedTo', assignedTo.trim());
+    if (search.trim()) next.set('search', search.trim());
+    if (tripFilter.trim()) next.set('trip', tripFilter.trim());
+    if (departureDateFilter) next.set('departureDate', departureDateFilter);
+    if (statusFilter) next.set('status', statusFilter);
+    if (page > 1) next.set('page', String(page));
+    setSearchParams(next, { replace: true });
+  }, [currentSegment, assignedTo, search, tripFilter, departureDateFilter, statusFilter, page, setSearchParams]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -259,7 +288,7 @@ export default function FollowUps() {
       completedAt: item.created_at,
     }));
 
-    let filtered = [];
+    let filtered;
     if (currentSegment === 'priority') {
       filtered = committedRows.filter(r => r.overdue || r.isToday);
     } else if (currentSegment === 'new') {
@@ -425,7 +454,10 @@ export default function FollowUps() {
       )}
       {row.phone && (
         <button type="button" title="Open in WhatsApp Live Chat" aria-label="Open in WhatsApp Live Chat"
-          onClick={() => navigate(`/whatsapp-chat?phone=${encodeURIComponent(row.phone.replace(/[^\d]/g, ''))}`)}
+          onClick={() => {
+            const { to, state } = buildWhatsAppChatNav(row.phone, location, { returnLabel: 'Follow-ups' });
+            navigate(to, { state });
+          }}
           className={`${iconBtn} bg-emerald-50 text-emerald-600 hover:bg-emerald-100`}>
           <MessageSquare size={14} />
         </button>

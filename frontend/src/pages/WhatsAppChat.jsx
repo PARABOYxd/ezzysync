@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { useSearchParams, Link } from 'react-router-dom';
+import { useSearchParams, useLocation, useNavigate, Link } from 'react-router-dom';
 import { Bot, QrCode } from 'lucide-react';
 import { whatsappWebService } from '../services/whatsappWebService';
 import * as settingsService from '../services/settingsService';
@@ -58,9 +58,25 @@ export default function WhatsAppChat() {
   const toast = useToast();
   // Needed to tell this agent's own messages apart from a colleague's.
   const { user } = useAuth();
+  const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const phoneParam = searchParams.get('phone');
   const openItineraryParam = searchParams.get('openItinerary');
+  const [returnTarget, setReturnTarget] = useState(() =>
+    location.state?.returnTo
+      ? { to: location.state.returnTo, label: location.state.returnLabel || 'Back' }
+      : null
+  );
+
+  useEffect(() => {
+    if (location.state?.returnTo) {
+      setReturnTarget({
+        to: location.state.returnTo,
+        label: location.state.returnLabel || 'Back',
+      });
+    }
+  }, [location.state]);
 
   const [session, setSession] = useState({
     status: 'disconnected',
@@ -1019,6 +1035,7 @@ export default function WhatsAppChat() {
             sessionStatus={session.status}
             cloudApiConfigured={cloudApiConfigured}
             onSelectChat={(id) => {
+              setReturnTarget(null);
               loadChatMessages(id);
               setMobileView('chat');
             }}
@@ -1065,7 +1082,8 @@ export default function WhatsAppChat() {
             onOpenQrModal={() => setIsQrModalOpen(true)}
             onOpenAttachmentPreview={() => setAttachmentPreviewOpen(true)}
             messagesEndRef={messagesEndRef}
-            onBack={() => setMobileView('list')}
+            onBack={() => (returnTarget ? navigate(returnTarget.to) : setMobileView('list'))}
+            backTarget={returnTarget}
             onOpenInfo={() => setMobileView('info')}
             onOpenQuickDetails={() => {
               setWorkspaceTab('details');

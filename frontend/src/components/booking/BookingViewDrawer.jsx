@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
+import { buildWhatsAppChatNav } from '../../utils/whatsappMessageFormatters';
 import Drawer from '../common/Drawer.jsx';
 import Textarea from '../ui/Textarea.jsx';
 import Input from '../ui/Input.jsx';
@@ -14,6 +15,7 @@ import * as hotelService from '../../services/hotelService';
 export default function BookingViewDrawer({ open, onClose, booking, onRefresh }) {
   const toast = useToast();
   const navigate = useNavigate();
+  const location = useLocation();
   const [followUps, setFollowUps] = useState([]);
   const [note, setNote] = useState('');
   const [noteError, setNoteError] = useState('');
@@ -248,7 +250,10 @@ export default function BookingViewDrawer({ open, onClose, booking, onRefresh })
             {booking.phone && (
               <button
                 type="button"
-                onClick={() => navigate(`/whatsapp-chat?phone=${encodeURIComponent(booking.phone.replace(/[^\d]/g, ''))}`)}
+                onClick={() => {
+                  const { to, state } = buildWhatsAppChatNav(booking.phone, location);
+                  navigate(to, { state });
+                }}
                 className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-600 hover:underline cursor-pointer"
               >
                 <MessageSquare size={13} /> Open Conversation
