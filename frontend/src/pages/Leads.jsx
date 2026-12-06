@@ -40,19 +40,23 @@ export default function Leads() {
   const [viewMode, setViewMode] = useState(localStorage.getItem('leads_view_mode') || 'table');
   const [leads, setLeads] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [filters, setFilters] = useState(() => ({
-    search: searchParams.get('search') || '',
-    stage: searchParams.get('stage') || '',
-    departureDate: searchParams.get('departureDate') || '',
-    tripName: searchParams.get('tripName') || '',
-    priority: searchParams.get('priority') || '',
-    assignedTo: searchParams.get('assignedTo') || '',
-    createdFrom: searchParams.get('createdFrom') || '',
-    createdTo: searchParams.get('createdTo') || '',
-    sort: searchParams.get('sort') || 'newest',
-    page: Math.max(1, Number.parseInt(searchParams.get('page'), 10) || 1),
-    limit: Math.max(10, Number.parseInt(searchParams.get('limit'), 10) || 10),
-  }));
+  const [filters, setFilters] = useState(() => {
+    const legacyDep = searchParams.get('departureDate') || '';
+    return {
+      search: searchParams.get('search') || '',
+      stage: searchParams.get('stage') || '',
+      departureFrom: searchParams.get('departureFrom') || legacyDep,
+      departureTo: searchParams.get('departureTo') || legacyDep,
+      tripName: searchParams.get('tripName') || '',
+      priority: searchParams.get('priority') || '',
+      assignedTo: searchParams.get('assignedTo') || '',
+      createdFrom: searchParams.get('createdFrom') || '',
+      createdTo: searchParams.get('createdTo') || '',
+      sort: searchParams.get('sort') || 'newest',
+      page: Math.max(1, Number.parseInt(searchParams.get('page'), 10) || 1),
+      limit: Math.max(10, Number.parseInt(searchParams.get('limit'), 10) || 10),
+    };
+  });
 
   useEffect(() => {
     const next = new URLSearchParams();

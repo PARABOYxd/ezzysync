@@ -4,6 +4,7 @@ import Input from '../ui/Input.jsx';
 import Select from '../ui/Select.jsx';
 import Button from '../ui/Button.jsx';
 import TeamMemberSelect from '../common/TeamMemberSelect.jsx';
+import DepartureFilterField from '../common/DepartureFilterField.jsx';
 
 const TRAVEL_STATUSES = ['Confirming', 'Booked', 'Completed', 'Cancelled'];
 
@@ -223,13 +224,18 @@ export default function BookingFilters({ filters, onChange, onExport }) {
             />
           </div>
 
-          <DateRangeField
+          <DepartureFilterField
             label="Departure Date"
             from={filters.departureFrom || filters.travelDateFrom}
             to={filters.departureTo || filters.travelDateTo}
-            onFromChange={(e) => onChange({ ...filters, departureFrom: e.target.value, travelDateFrom: e.target.value })}
-            onToChange={(e) => onChange({ ...filters, departureTo: e.target.value, travelDateTo: e.target.value })}
-            onClear={() => onChange({ ...filters, departureFrom: '', departureTo: '', travelDateFrom: '', travelDateTo: '' })}
+            onChange={({ from, to }) => onChange({
+              ...filters,
+              departureFrom: from,
+              departureTo: to,
+              travelDateFrom: from,
+              travelDateTo: to,
+              page: 1,
+            })}
           />
 
           <DateRangeField

@@ -1,4 +1,5 @@
 const { query } = require('../config/db');
+const { appendDepartureDateFilter } = require('../utils/departureFilterSql');
 
 async function getBookingById(tenantId, bookingId) {
   const { rows } = await query(
@@ -342,6 +343,7 @@ async function listBookingsPaged(params) {
     status = '',
     trip = '',
     teamMember = '',
+    departureDate = '',
     departureFrom = '',
     departureTo = '',
     createdFrom = '',
@@ -383,15 +385,16 @@ async function listBookingsPaged(params) {
     values.push(`%${teamMember}%`);
   }
 
-  if (departureFrom) {
-    whereClauses.push(`b.departure >= $${paramIndex++}`);
-    values.push(departureFrom);
-  }
-
-  if (departureTo) {
-    whereClauses.push(`b.departure <= $${paramIndex++}`);
-    values.push(departureTo);
-  }
+  const prevDepLen = values.length;
+  appendDepartureDateFilter({
+    columnExpr: 'b.departure',
+    whereClauses,
+    values,
+    departureDate,
+    departureFrom,
+    departureTo,
+  });
+  paramIndex += values.length - prevDepLen;
 
   if (createdFrom) {
     whereClauses.push(`b.booking_timestamp::date >= $${paramIndex++}::date`);

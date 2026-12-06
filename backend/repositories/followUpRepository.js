@@ -1,4 +1,47 @@
 const { query } = require('../config/db');
+const { appendDepartureDateFilter } = require('../utils/departureFilterSql');
+
+const FOLLOW_UP_DEPARTURE_EXPR = "COALESCE(NULLIF(l.departure_date, ''), NULLIF(b.departure, ''))";
+
+function appendSharedFollowUpFilters({
+  whereClauses,
+  values,
+  assignedTo,
+  search,
+  trip,
+  departureDate,
+  departureFrom,
+  departureTo,
+}) {
+  if (assignedTo) {
+    values.push(`%${assignedTo}%`);
+    whereClauses.push(`COALESCE(b.team_member, l.assigned_to, c.assigned_to) ILIKE $${values.length}`);
+  }
+
+  if (trip && trip.trim()) {
+    values.push(`%${trip.trim()}%`);
+    whereClauses.push(`COALESCE(l.interest, b.trip, '') ILIKE $${values.length}`);
+  }
+
+  appendDepartureDateFilter({
+    columnExpr: FOLLOW_UP_DEPARTURE_EXPR,
+    whereClauses,
+    values,
+    departureDate,
+    departureFrom,
+    departureTo,
+  });
+
+  if (search && search.trim()) {
+    const tokens = search.trim().split(/\s+/).filter(Boolean);
+    const searchTarget = "CONCAT_WS(' ', COALESCE(b.customer_name, l.customer_name, c.customer_name), COALESCE(b.phone, l.phone, c.phone), COALESCE(b.email, l.email), COALESCE(b.team_member, l.assigned_to, c.assigned_to), f.note)";
+    const searchConditions = tokens.map((token) => {
+      values.push(`%${token}%`);
+      return `${searchTarget} ILIKE $${values.length}`;
+    });
+    whereClauses.push(`(${searchConditions.join(' AND ')})`);
+  }
+}
 
 /**
  * Cross-cutting follow-up/task queries spanning both bookings and leads
@@ -7,9 +50,11 @@ const { query } = require('../config/db');
  * equivalents for the per-entity timeline views this doesn't replace).
  * Used for the task list, notification bell, and the daily email digest.
  */
-async function listDueFollowUps(tenantId, { overdue, dueToday, assignedTo, limit = 200, search } = {}) {
+async function listDueFollowUps(
+  tenantId,
+  { overdue, dueToday, assignedTo, limit = 200, search, trip = '', departureDate = '', departureFrom = '', departureTo = '' } = {}
+) {
   const values = [tenantId];
-  let paramIndex = 2;
   const whereClauses = [
     'f.tenant_id = $1',
     "f.status = 'pending'",
@@ -25,23 +70,19 @@ async function listDueFollowUps(tenantId, { overdue, dueToday, assignedTo, limit
     whereClauses.push(`f.next_follow_up_date < (CURRENT_DATE + INTERVAL '1 day')`);
   }
 
-  if (assignedTo) {
-    whereClauses.push(`COALESCE(b.team_member, l.assigned_to, c.assigned_to) ILIKE $${paramIndex++}`);
-    values.push(`%${assignedTo}%`);
-  }
-
-  if (search && search.trim()) {
-    const tokens = search.trim().split(/\s+/).filter(Boolean);
-    const searchTarget = "CONCAT_WS(' ', COALESCE(b.customer_name, l.customer_name, c.customer_name), COALESCE(b.phone, l.phone, c.phone), COALESCE(b.email, l.email), COALESCE(b.team_member, l.assigned_to, c.assigned_to), f.note)";
-    const searchConditions = tokens.map((token) => {
-      values.push(`%${token}%`);
-      return `${searchTarget} ILIKE $${paramIndex++}`;
-    });
-    whereClauses.push(`(${searchConditions.join(' AND ')})`);
-  }
+  appendSharedFollowUpFilters({
+    whereClauses,
+    values,
+    assignedTo,
+    search,
+    trip,
+    departureDate,
+    departureFrom,
+    departureTo,
+  });
 
   values.push(limit);
-  const limitIndex = paramIndex++;
+  const limitIndex = values.length;
 
   const { rows } = await query(
     `SELECT
@@ -58,7 +99,7 @@ async function listDueFollowUps(tenantId, { overdue, dueToday, assignedTo, limit
        COALESCE(b.email, l.email) as customer_email,
        COALESCE(b.team_member, l.assigned_to, c.assigned_to) as assigned_to,
        COALESCE(l.interest, b.trip) as interest,
-       COALESCE(l.departure_date, b.departure) as departure_date,
+       ${FOLLOW_UP_DEPARTURE_EXPR} as departure_date,
        COALESCE(l.travelers, b.members) as travelers,
        COALESCE(l.stage, b.travel_status, 'WhatsApp Chat') as source_status
      FROM follow_up_logs f
@@ -74,28 +115,26 @@ async function listDueFollowUps(tenantId, { overdue, dueToday, assignedTo, limit
 }
 
 /** Completed follow-up activity (status = 'done'), for the Follow-ups page's "All" tab. */
-async function listCompletedFollowUps(tenantId, { assignedTo, limit = 200, search } = {}) {
+async function listCompletedFollowUps(
+  tenantId,
+  { assignedTo, limit = 200, search, trip = '', departureDate = '', departureFrom = '', departureTo = '' } = {}
+) {
   const values = [tenantId];
-  let paramIndex = 2;
   const whereClauses = ['f.tenant_id = $1', "f.status = 'done'"];
 
-  if (assignedTo) {
-    whereClauses.push(`COALESCE(b.team_member, l.assigned_to, c.assigned_to) ILIKE $${paramIndex++}`);
-    values.push(`%${assignedTo}%`);
-  }
-
-  if (search && search.trim()) {
-    const tokens = search.trim().split(/\s+/).filter(Boolean);
-    const searchTarget = "CONCAT_WS(' ', COALESCE(b.customer_name, l.customer_name, c.customer_name), COALESCE(b.phone, l.phone, c.phone), COALESCE(b.email, l.email), COALESCE(b.team_member, l.assigned_to, c.assigned_to), f.note)";
-    const searchConditions = tokens.map((token) => {
-      values.push(`%${token}%`);
-      return `${searchTarget} ILIKE $${paramIndex++}`;
-    });
-    whereClauses.push(`(${searchConditions.join(' AND ')})`);
-  }
+  appendSharedFollowUpFilters({
+    whereClauses,
+    values,
+    assignedTo,
+    search,
+    trip,
+    departureDate,
+    departureFrom,
+    departureTo,
+  });
 
   values.push(limit);
-  const limitIndex = paramIndex++;
+  const limitIndex = values.length;
 
   const { rows } = await query(
     `SELECT
@@ -112,7 +151,7 @@ async function listCompletedFollowUps(tenantId, { assignedTo, limit = 200, searc
        COALESCE(b.email, l.email) as customer_email,
        COALESCE(b.team_member, l.assigned_to, c.assigned_to) as assigned_to,
        COALESCE(l.interest, b.trip) as interest,
-       COALESCE(l.departure_date, b.departure) as departure_date,
+       ${FOLLOW_UP_DEPARTURE_EXPR} as departure_date,
        COALESCE(l.travelers, b.members) as travelers,
        COALESCE(l.stage, b.travel_status, 'WhatsApp Chat') as source_status
      FROM follow_up_logs f

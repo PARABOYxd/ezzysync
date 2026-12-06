@@ -9,6 +9,7 @@ import * as bookingService from '../services/bookingService';
 import { SkeletonTableRows } from '../components/common/Skeleton.jsx';
 import EmptyState from '../components/common/EmptyState.jsx';
 import Pagination from '../components/common/Pagination.jsx';
+import DepartureFilterField from '../components/common/DepartureFilterField.jsx';
 import { useToast } from '../hooks/useToast.jsx';
 import CompleteFollowUpDrawer from '../components/followup/CompleteFollowUpDrawer.jsx';
 import LeadViewDrawer from '../components/lead/LeadViewDrawer.jsx';
@@ -57,17 +58,26 @@ export default function FollowUps() {
     const seg = searchParams.get('segment');
     return VALID_SEGMENTS.has(seg) ? seg : 'pending';
   }); // 'pending', 'all', 'priority', 'new', 'no-action'
+  const [tripInput, setTripInput] = useState(() => searchParams.get('trip') || '');
   const [tripFilter, setTripFilter] = useState(() => searchParams.get('trip') || '');
-  const [departureDateFilter, setDepartureDateFilter] = useState(() => searchParams.get('departureDate') || '');
+  const legacyDeparture = searchParams.get('departureDate') || '';
+  const [departureFrom, setDepartureFrom] = useState(() => searchParams.get('departureFrom') || legacyDeparture);
+  const [departureTo, setDepartureTo] = useState(() => searchParams.get('departureTo') || legacyDeparture);
   const [statusFilter, setStatusFilter] = useState(() => searchParams.get('status') || '');
   const [showFilters, setShowFilters] = useState(() =>
-    Boolean(searchParams.get('trip') || searchParams.get('departureDate') || searchParams.get('status'))
+    Boolean(
+      searchParams.get('trip') ||
+      searchParams.get('departureFrom') ||
+      searchParams.get('departureTo') ||
+      searchParams.get('departureDate') ||
+      searchParams.get('status')
+    )
   );
   const [page, setPage] = useState(() => Math.max(1, Number.parseInt(searchParams.get('page'), 10) || 1));
   const pageSize = 15;
   const toast = useToast();
 
-  // Debounce search input typing before querying backend
+  // Debounce search and trip filter typing before querying backend
   useEffect(() => {
     const timer = setTimeout(() => {
       setSearch(localSearch);
@@ -75,7 +85,14 @@ export default function FollowUps() {
     return () => clearTimeout(timer);
   }, [localSearch]);
 
-  const filterKey = `${currentSegment}|${assignedTo}|${search}|${tripFilter}|${departureDateFilter}|${statusFilter}`;
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setTripFilter(tripInput);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [tripInput]);
+
+  const filterKey = `${currentSegment}|${assignedTo}|${search}|${tripFilter}|${departureFrom}|${departureTo}|${statusFilter}`;
   const prevFilterKeyRef = useRef(filterKey);
   useEffect(() => {
     if (prevFilterKeyRef.current !== filterKey) {
@@ -92,21 +109,23 @@ export default function FollowUps() {
     if (assignedTo.trim()) next.set('assignedTo', assignedTo.trim());
     if (search.trim()) next.set('search', search.trim());
     if (tripFilter.trim()) next.set('trip', tripFilter.trim());
-    if (departureDateFilter) next.set('departureDate', departureDateFilter);
+    if (departureFrom) next.set('departureFrom', departureFrom);
+    if (departureTo) next.set('departureTo', departureTo);
     if (statusFilter) next.set('status', statusFilter);
     if (page > 1) next.set('page', String(page));
     setSearchParams(next, { replace: true });
-  }, [currentSegment, assignedTo, search, tripFilter, departureDateFilter, statusFilter, page, setSearchParams]);
+  }, [currentSegment, assignedTo, search, tripFilter, departureFrom, departureTo, statusFilter, page, setSearchParams]);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      // The four lists are independent - fetched together, not one after another.
+      // Push trip and departure range down to the backend queries so filtered
+      // leads/bookings beyond the newest 30 rows are never missed.
       const [dueItems, completedItems, leadData, bookingData] = await Promise.all([
-        followUpService.getDueFollowUps({ assignedTo, search }),
-        followUpService.getCompletedFollowUps({ assignedTo, search }),
-        leadService.getLeads({ search, assignedTo, limit: 30 }),
-        bookingService.getBookings({ search, limit: 30 }),
+        followUpService.getDueFollowUps({ assignedTo, search, trip: tripFilter, departureFrom, departureTo }),
+        followUpService.getCompletedFollowUps({ assignedTo, search, trip: tripFilter, departureFrom, departureTo }),
+        leadService.getLeads({ search, assignedTo, tripName: tripFilter, departureFrom, departureTo, limit: 100 }),
+        bookingService.getBookings({ search, teamMember: assignedTo, trip: tripFilter, departureFrom, departureTo, limit: 100 }),
       ]);
       setItems(dueItems);
       setDoneItems(completedItems);
@@ -165,7 +184,7 @@ export default function FollowUps() {
     } finally {
       setLoading(false);
     }
-  }, [assignedTo, search]);
+  }, [assignedTo, search, tripFilter, departureFrom, departureTo]);
 
   useEffect(() => {
     load();
@@ -304,9 +323,15 @@ export default function FollowUps() {
       filtered = [...committedRows, ...nurturingRows, ...confirmingRows];
     }
 
-    // Apply departure date filter
-    if (departureDateFilter) {
-      filtered = filtered.filter(r => r.departureDate && r.departureDate.slice(0, 10) === departureDateFilter);
+    // Apply departure range / single date filter
+    if (departureFrom || departureTo) {
+      filtered = filtered.filter((r) => {
+        const dep = r.departureDate ? String(r.departureDate).slice(0, 10) : '';
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(dep)) return false;
+        if (departureFrom && dep < departureFrom) return false;
+        if (departureTo && dep > departureTo) return false;
+        return true;
+      });
     }
 
     // Apply trip / interest filter
@@ -516,28 +541,30 @@ export default function FollowUps() {
               type="button"
               onClick={() => setShowFilters((prev) => !prev)}
               className={`h-9 px-3 text-xs rounded-xl border font-medium flex items-center gap-1.5 transition cursor-pointer ${
-                showFilters || tripFilter || departureDateFilter || statusFilter
+                showFilters || tripInput || departureFrom || departureTo || statusFilter
                   ? 'bg-[#FFF7ED] border-[#FFEDD5] text-[#F97316] dark:bg-orange-950/30 dark:border-orange-900/50 dark:text-orange-300 shadow-xs'
                   : 'bg-white border-slate-200 hover:bg-slate-50 text-slate-700 dark:bg-zinc-800 dark:border-zinc-700 dark:text-zinc-300'
               }`}
               title="Toggle filters for departure date, trip name, status"
             >
-              <Filter size={13} className={tripFilter || departureDateFilter || statusFilter ? 'text-[#F97316]' : 'text-slate-400'} />
+              <Filter size={13} className={tripInput || departureFrom || departureTo || statusFilter ? 'text-[#F97316]' : 'text-slate-400'} />
               <span>Filters</span>
-              {(tripFilter || departureDateFilter || statusFilter) && (
+              {(tripInput || departureFrom || departureTo || statusFilter) && (
                 <span className="w-4 h-4 rounded-full bg-[#F97316] text-white text-[10px] font-bold flex items-center justify-center">
-                  {[Boolean(tripFilter), Boolean(departureDateFilter), Boolean(statusFilter)].filter(Boolean).length}
+                  {[Boolean(tripInput), Boolean(departureFrom || departureTo), Boolean(statusFilter)].filter(Boolean).length}
                 </span>
               )}
               {showFilters ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
             </button>
 
-            {(tripFilter || departureDateFilter || statusFilter) && (
+            {(tripInput || departureFrom || departureTo || statusFilter) && (
               <button
                 type="button"
                 onClick={() => {
+                  setTripInput('');
                   setTripFilter('');
-                  setDepartureDateFilter('');
+                  setDepartureFrom('');
+                  setDepartureTo('');
                   setStatusFilter('');
                 }}
                 className="h-9 px-2 text-xs text-slate-500 hover:text-slate-700 dark:text-zinc-400 flex items-center gap-1 cursor-pointer"
@@ -581,20 +608,21 @@ export default function FollowUps() {
             <Input 
               icon={MapPin}
               placeholder="e.g. Manali, Kasol…"
-              value={tripFilter} 
-              onChange={(e) => setTripFilter(e.target.value)} 
+              value={tripInput} 
+              onChange={(e) => setTripInput(e.target.value)} 
             />
           </div>
 
-          <div className="w-40">
-            <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wide mb-1">Departure Date</label>
-            <Input 
-              icon={Calendar}
-              type="date"
-              value={departureDateFilter} 
-              onChange={(e) => setDepartureDateFilter(e.target.value)} 
-            />
-          </div>
+          <DepartureFilterField
+            label="Departure Date"
+            from={departureFrom}
+            to={departureTo}
+            compact={false}
+            onChange={({ from, to }) => {
+              setDepartureFrom(from);
+              setDepartureTo(to);
+            }}
+          />
 
           <div className="w-40">
             <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wide mb-1">Status</label>
@@ -612,12 +640,14 @@ export default function FollowUps() {
             />
           </div>
 
-          {(tripFilter || departureDateFilter || statusFilter) && (
+          {(tripInput || departureFrom || departureTo || statusFilter) && (
             <button
               type="button"
               onClick={() => {
+                setTripInput('');
                 setTripFilter('');
-                setDepartureDateFilter('');
+                setDepartureFrom('');
+                setDepartureTo('');
                 setStatusFilter('');
               }}
               className="btn-secondary h-9 px-3 text-xs gap-1 self-end"
