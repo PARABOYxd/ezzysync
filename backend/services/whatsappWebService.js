@@ -1272,10 +1272,13 @@ async function sendManualMessage(tenantId, { chatId, phone, jid: storedJid, mess
     if (isImage) {
       sentResult = await sock.sendMessage(jid, { image: mediaBuffer, caption });
     } else if (isAudio) {
-      const ptt = Boolean(isVoiceNote || (cleanMime.includes('ogg') && String(fileName || '').startsWith('voice-note-')));
+      // WhatsApp mobile requires OGG Opus for push-to-talk (ptt) voice notes;
+      // non-OGG audio (MP3, M4A, AAC) must go as standard audio (ptt: false).
+      const isOgg = cleanMime.includes('ogg');
+      const ptt = Boolean(isOgg && (isVoiceNote || String(fileName || '').startsWith('voice-note-')));
       sentResult = await sock.sendMessage(jid, {
         audio: mediaBuffer,
-        mimetype: mimeType || 'audio/ogg; codecs=opus',
+        mimetype: isOgg ? 'audio/ogg; codecs=opus' : cleanMime,
         ptt,
       });
     } else if (isVideo) {

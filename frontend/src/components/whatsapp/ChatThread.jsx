@@ -177,8 +177,9 @@ export default function ChatThread({
 
   const pickAudioMime = () => {
     if (typeof window === 'undefined' || !window.MediaRecorder?.isTypeSupported) return '';
-    // Cloud API accepts OGG OPUS and MP4/AAC (not WebM); QR Web accepts all of them.
-    const candidates = ['audio/ogg;codecs=opus', 'audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'];
+    // Prefer OGG Opus natively (Firefox), then WebM Opus (Chrome/Edge -> remuxed on backend to OGG Opus),
+    // then MP4/AAC (Safari).
+    const candidates = ['audio/ogg;codecs=opus', 'audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'];
     return candidates.find((type) => window.MediaRecorder.isTypeSupported(type)) || '';
   };
 
@@ -189,10 +190,6 @@ export default function ChatThread({
       return;
     }
     const chosenMime = pickAudioMime();
-    if (selectedChat?.transport === 'cloud_api' && chosenMime.includes('webm')) {
-      toast.error('Cloud API requires .ogg or .m4a audio. On Chrome, attach an .mp3/.m4a/.ogg file via Paperclip.');
-      return;
-    }
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
