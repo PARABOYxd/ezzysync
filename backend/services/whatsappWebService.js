@@ -4,6 +4,7 @@ const {
   default: makeWASocket,
   DisconnectReason,
   fetchLatestBaileysVersion,
+  fetchLatestWaWebVersion,
   Browsers,
   makeCacheableSignalKeyStore,
   isJidGroup,
@@ -41,6 +42,7 @@ const activeSockets = new Map();
 // Single-flight lock so concurrent callers never dial duplicate sockets for one tenant.
 const connectingSessions = new Map();
 const reconnectTimers = new Map();
+const sessionErrors = new Map();
 
 // Each live session's "write any queued keys now" function, kept so shutdown
 // can persist them instead of losing the last 200ms of key updates.
@@ -337,19 +339,51 @@ function closeSocketQuietly(sock) {
 }
 
 /**
+ * Fetches live WhatsApp Web client revision first (Baileys' GitHub version
+ * lookup can lag or fail), falling back cleanly on timeout/error.
+ */
+async function resolveWaSocketVersion(preferBaileysFallback = false) {
+  const withTimeout = (promise, ms = 4000) => Promise.race([
+    promise,
+    new Promise((resolve) => setTimeout(() => resolve(null), ms)),
+  ]);
+
+  if (!preferBaileysFallback && typeof fetchLatestWaWebVersion === 'function') {
+    try {
+      const wa = await withTimeout(fetchLatestWaWebVersion());
+      if (wa?.isLatest && Array.isArray(wa.version)) {
+        return { version: wa.version, isLatest: true, source: 'wa_web' };
+      }
+    } catch {
+      // fall through to fetchLatestBaileysVersion
+    }
+  }
+
+  const fb = await withTimeout(fetchLatestBaileysVersion(), 4000);
+  if (fb && Array.isArray(fb.version)) {
+    return { ...fb, source: 'baileys' };
+  }
+  return { version: [2, 3000, 1043857760], isLatest: false, source: 'default' };
+}
+
+/**
  * Initializes or gets the active WhatsApp Web Baileys socket for a tenant.
  */
-async function initWhatsAppSession(tenantId, forceNew = false, { resetAuth = false } = {}) {
+async function initWhatsAppSession(tenantId, forceNew = false, { resetAuth = false, attempt = 0 } = {}) {
   if (!tenantId) throw new Error('tenantId is required');
 
-  if (!forceNew && hasLiveSocket(tenantId)) {
+  if (!forceNew && attempt === 0 && hasLiveSocket(tenantId)) {
     return activeSockets.get(tenantId).sock;
   }
 
-  if (forceNew) {
+  if (forceNew || attempt > 0) {
     clearReconnectTimer(tenantId);
   } else if (connectingSessions.has(tenantId)) {
     return connectingSessions.get(tenantId);
+  }
+
+  if (attempt === 0) {
+    sessionErrors.delete(tenantId);
   }
 
   const connectPromise = (async () => {
@@ -388,8 +422,8 @@ async function initWhatsAppSession(tenantId, forceNew = false, { resetAuth = fal
     const { state, saveCreds, flush: flushAuth, dispose: disposeAuth } = await whatsappAuthState.usePostgresAuthState(tenantId);
     authFlushers.set(tenantId, flushAuth);
     authDisposers.set(tenantId, disposeAuth);
-    const { version, isLatest } = await fetchLatestBaileysVersion();
-    logger.info({ tenantId, version, isLatest }, 'Using Baileys version');
+    const { version, isLatest, source } = await resolveWaSocketVersion(attempt > 0);
+    logger.info({ tenantId, version, isLatest, source, attempt }, 'Using Baileys version');
 
     const sockLogger = logger.child({ module: `baileys_${tenantId}` });
     sockLogger.level = 'warn';
@@ -419,6 +453,7 @@ async function initWhatsAppSession(tenantId, forceNew = false, { resetAuth = fal
       },
     });
 
+    let hasReceivedQr = false;
     activeSockets.set(tenantId, { sock, qr: null, status: 'connecting', paired: Boolean(state.creds?.me?.id) });
 
     sock.ev.on('creds.update', async () => {
@@ -433,6 +468,8 @@ async function initWhatsAppSession(tenantId, forceNew = false, { resetAuth = fal
       const { connection, lastDisconnect, qr } = update;
 
       if (qr) {
+        hasReceivedQr = true;
+        sessionErrors.delete(tenantId);
         try {
           const qrBase64 = await QRCode.toDataURL(qr, { width: 320, margin: 2 });
           activeSockets.set(tenantId, { sock, qr: qrBase64, status: 'qrcode', paired: Boolean(state.creds?.me?.id) });
@@ -455,7 +492,7 @@ async function initWhatsAppSession(tenantId, forceNew = false, { resetAuth = fal
         const shouldReconnect = statusCode !== DisconnectReason.loggedOut && !wasReplaced;
 
         logger.warn(
-          { tenantId, statusCode, shouldReconnect, wasReplaced },
+          { tenantId, statusCode, shouldReconnect, wasReplaced, hasReceivedQr, attempt },
           'WhatsApp Web socket connection closed'
         );
 
@@ -464,11 +501,32 @@ async function initWhatsAppSession(tenantId, forceNew = false, { resetAuth = fal
         if (wasReplaced) {
           clearReconnectTimer(tenantId);
           activeSockets.delete(tenantId);
+          sessionErrors.set(tenantId, 'WhatsApp session was replaced by another connection. Please click Get a new QR code.');
           await whatsappWebRepository.setSessionStatus(tenantId, 'disconnected');
           logger.error(
             { tenantId },
             'WhatsApp session was taken over by another client. Not reconnecting - check for a second server instance or WhatsApp Web open elsewhere.'
           );
+          return;
+        }
+
+        const paired = Boolean(state.creds?.me?.id);
+
+        // If the handshake closed before ANY QR code arrived, retry cleanly up to 2 times
+        // (e.g., transient 405/408/401 on stale keys or WA Web version mismatch) instead of
+        // immediately telling the user "The QR code expired before it was scanned."
+        if (!paired && !hasReceivedQr && attempt < 2) {
+          disposeAuth();
+          if (authDisposers.get(tenantId) === disposeAuth) authDisposers.delete(tenantId);
+          if (authFlushers.get(tenantId) === flushAuth) authFlushers.delete(tenantId);
+          activeSockets.set(tenantId, { sock: null, qr: null, status: 'connecting', paired: false });
+          const timer = setTimeout(() => {
+            reconnectTimers.delete(tenantId);
+            initWhatsAppSession(tenantId, false, { resetAuth: true, attempt: attempt + 1 }).catch((err) => {
+              logger.error({ err, tenantId, attempt: attempt + 1 }, 'WhatsApp pre-QR retry failed');
+            });
+          }, 700);
+          reconnectTimers.set(tenantId, timer);
           return;
         }
 
@@ -491,12 +549,17 @@ async function initWhatsAppSession(tenantId, forceNew = false, { resetAuth = fal
           const isRestart = statusCode === DisconnectReason.restartRequired;
           const nextStatus = isRestart ? 'connecting' : 'disconnected';
 
-          const paired = Boolean(state.creds?.me?.id);
           if (!paired && !isRestart) {
             clearReconnectTimer(tenantId);
             activeSockets.delete(tenantId);
+            if (!hasReceivedQr) {
+              sessionErrors.set(
+                tenantId,
+                `Could not load QR code from WhatsApp (${statusCode || 'connection closed'}). Click "Get a new QR code" to retry.`
+              );
+            }
             await whatsappWebRepository.setSessionStatus(tenantId, 'disconnected').catch(() => {});
-            logger.info({ tenantId, statusCode }, 'WhatsApp QR expired without a scan - not reconnecting until the user asks for a new one');
+            logger.info({ tenantId, statusCode, hasReceivedQr }, 'WhatsApp pre-pairing session closed');
             return;
           }
 
@@ -514,6 +577,7 @@ async function initWhatsAppSession(tenantId, forceNew = false, { resetAuth = fal
         }
       } else if (connection === 'open') {
         clearReconnectTimer(tenantId);
+        sessionErrors.delete(tenantId);
         // sock.user.id is "919136520538:66@s.whatsapp.net" — jidNormalizedUser strips
         // the device suffix (:66) so cleanPhone only keeps the actual phone digits.
         const phoneNumber = cleanPhone(jidNormalizedUser(sock.user?.id || '').split('@')[0]);
@@ -1459,6 +1523,7 @@ async function getSessionStatus(tenantId) {
     status,
     canSend: hasLive,
     linking: Boolean(!hasLive && status === 'connecting' && (inMemory?.paired || dbSession?.status === 'connected')),
+    qrError: !hasLive ? (sessionErrors.get(tenantId) || null) : null,
     qrCode: inMemory?.qr || dbSession?.qr_code_data || null,
     phoneNumber: dbSession?.phone_number || cleanPhone(jidNormalizedUser(inMemory?.sock?.user?.id || '').split('@')[0]) || '',
     connectedAt: dbSession?.connected_at || null,

@@ -21,6 +21,7 @@ export default function WhatsAppQRModal({ isOpen, onClose, onConnected }) {
       setStatus(data.status);
       setLinking(Boolean(data.linking));
       setQrCode(data.status === 'qrcode' ? data.qrCode : null);
+      if (data.qrError) setError(data.qrError);
       if (data.phoneNumber) setPhoneNumber(data.phoneNumber);
       if (data.status === 'connected') {
         if (onConnected) onConnected(data);
@@ -44,6 +45,9 @@ export default function WhatsAppQRModal({ isOpen, onClose, onConnected }) {
   useEffect(() => {
     if (!isOpen) return;
 
+    setQrCode(null);
+    setError('');
+    setLinking(false);
     fetchStatusAndConnect(false);
 
     // 1.5s keeps the handshake feeling responsive - the pair -> 515 -> redial
@@ -56,6 +60,8 @@ export default function WhatsAppQRModal({ isOpen, onClose, onConnected }) {
         if (connectingRef.current) return;
         setStatus(data.status);
         setLinking(Boolean(data.linking));
+        if (data.qrError) setError(data.qrError);
+        else if (data.status === 'qrcode' || data.status === 'connected') setError('');
         // Drop the QR as soon as we leave the 'qrcode' phase. The backend
         // nulls qr_code_data once the scan lands, so holding on to the old
         // image would leave a dead QR on screen through the whole handshake.
@@ -167,13 +173,14 @@ export default function WhatsAppQRModal({ isOpen, onClose, onConnected }) {
                     <div className="absolute inset-0 rounded-2xl border-2 border-emerald-500/30 pointer-events-none" />
                   </div>
                 ) : status === 'disconnected' && !loading ? (
-                  // The server stops an unscanned session once its QR expires
-                  // rather than minting new ones forever - so say so, instead
-                  // of spinning on "Generating QR code" that will never come.
                   <div className="w-56 h-56 flex flex-col items-center justify-center gap-3 text-slate-500 text-center">
                     <QrCode className="w-8 h-8 text-slate-400" />
-                    <span className="text-xs font-medium">The QR code expired before it was scanned.</span>
-                    <span className="text-[11px] text-slate-400/80">Get a new one when your phone is ready.</span>
+                    <span className="text-xs font-medium">
+                      {error ? 'Could not start WhatsApp QR session.' : 'The QR code expired before it was scanned.'}
+                    </span>
+                    <span className="text-[11px] text-slate-400/80">
+                      {error ? 'Click below to try again.' : 'Get a new one when your phone is ready.'}
+                    </span>
                   </div>
                 ) : (
                   <div className="w-56 h-56 flex flex-col items-center justify-center gap-3 text-slate-400">

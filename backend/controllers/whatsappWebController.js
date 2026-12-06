@@ -64,10 +64,10 @@ async function startSession(req, res, next) {
 
     await whatsappWebService.initWhatsAppSession(tenantId, true, { resetAuth: fresh });
 
-    // Wait briefly (up to ~3.6s) so QR generation or instant session resume
-    // lands in the very first response instead of flashing an empty spinner.
+    // Wait briefly (up to ~6s) so live WA Web version fetch + any pre-QR retry
+    // has time to produce the QR code on the very first click.
     let status = await whatsappWebService.getSessionStatus(tenantId);
-    for (let i = 0; i < 18 && status.status === 'connecting' && !status.qrCode; i += 1) {
+    for (let i = 0; i < 30 && status.status === 'connecting' && !status.qrCode; i += 1) {
       await new Promise((resolve) => setTimeout(resolve, 200));
       status = await whatsappWebService.getSessionStatus(tenantId);
       if (status.status === 'qrcode' || status.status === 'connected' || status.status === 'disconnected') break;
