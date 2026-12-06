@@ -55,7 +55,7 @@ const CLOUD_AUDIO_MIMES = new Set([
   'audio/ogg',
 ]);
 
-async function sendText(tenantId, { chat, messageText, mediaBuffer, fileName, mimeType, userId, storedMediaRef = null, isVoiceNote = false }) {
+async function sendText(tenantId, { chat, messageText, mediaBuffer, fileName, mimeType, userId, storedMediaRef = null, isVoiceNote = false, sender = 'agent' }) {
   const transport = await assertReadyToSend(tenantId, chat);
 
   if (mediaBuffer && mimeType) {
@@ -119,29 +119,41 @@ async function sendText(tenantId, { chat, messageText, mediaBuffer, fileName, mi
     );
 
     const messageId = result?.messages?.[0]?.id || null;
-    await whatsappWebRepository.insertMessage(tenantId, {
+    const isAiBot = sender === 'ai_bot';
+    const inserted = await whatsappWebRepository.insertMessage(tenantId, {
       chatId: chat.id,
       messageId,
       direction: 'outbound',
-      sender: 'agent',
+      sender: isAiBot ? 'ai_bot' : 'agent',
       messageText,
       status: 'sent',
       messageType,
       mediaUrl,
-      userId,
+      userId: isAiBot ? null : userId,
     });
     const preview = messageText || (
       messageType === 'image' ? '📷 Photo' : messageType === 'audio' ? '🎤 Voice Note' : messageType === 'video' ? '🎥 Video' : `📄 ${fileName || 'Attachment'}`
     );
-    await whatsappWebRepository.recordHumanReplyOnChat(chat.id, preview);
+    if (isAiBot) {
+      await whatsappWebRepository.recordAiReplyOnChat(chat.id, preview);
+    } else {
+      await whatsappWebRepository.recordHumanReplyOnChat(chat.id, preview);
+    }
 
-    if (messageText && String(messageText).trim().length > 1) {
+    if (!isAiBot && messageText && String(messageText).trim().length > 1) {
       setImmediate(() => {
         require('./leadService').autoFillFromChatHistory(tenantId, chat.phone, { latestMessage: messageText }).catch(() => {});
       });
     }
 
-    return { sent: true, via: 'cloud_api', messageId, mediaUrl: r2Service.resolveMediaUrl(mediaUrl), messageType };
+    return {
+      sent: true,
+      via: 'cloud_api',
+      messageId,
+      mediaUrl: r2Service.resolveMediaUrl(mediaUrl),
+      messageType,
+      message: inserted?.message || inserted,
+    };
   }
 
   const webRes = await whatsappWebService.sendManualMessage(tenantId, {
@@ -155,9 +167,10 @@ async function sendText(tenantId, { chat, messageText, mediaBuffer, fileName, mi
     userId,
     storedMediaRef,
     isVoiceNote,
+    sender,
   });
 
-  if (messageText && String(messageText).trim().length > 1) {
+  if (sender !== 'ai_bot' && messageText && String(messageText).trim().length > 1) {
     setImmediate(() => {
       require('./leadService').autoFillFromChatHistory(tenantId, chat.phone, { latestMessage: messageText }).catch(() => {});
     });
@@ -314,4 +327,122 @@ async function findOrStartChat(tenantId, { phone, customerName = '', aiEnabled =
   });
 }
 
-module.exports = { isDialablePhone, assertReadyToSend, sendText, sendTemplate, chooseTransportForNewChat, toWhatsAppNumber, findOrStartChat };
+function formatQuotationDaysForPdf(quotation) {
+  if (!quotation) return '';
+  const days = Array.isArray(quotation.itineraryDays) ? quotation.itineraryDays : [];
+  let text = days
+    .filter((d) => String(d?.title || d?.description || '').trim())
+    .map((d, idx) => `Day ${d.day || idx + 1}: ${d.title || ''}\n${d.description || ''}`.trim())
+    .join('\n\n');
+
+  if (!text && quotation.tripName) {
+    const parts = [];
+    if (Number(quotation.priceQuote) > 0) {
+      parts.push(`Package Price: ₹${Number(quotation.priceQuote).toLocaleString('en-IN')}`);
+    }
+    if (Array.isArray(quotation.highlights) && quotation.highlights.length > 0) {
+      parts.push(`Highlights:\n${quotation.highlights.map((h) => `• ${h}`).join('\n')}`);
+    }
+    if (Array.isArray(quotation.inclusions) && quotation.inclusions.length > 0) {
+      parts.push(`Inclusions:\n${quotation.inclusions.map((i) => `• ${i}`).join('\n')}`);
+    }
+    text = parts.join('\n\n');
+  }
+  return text.trim();
+}
+
+async function resolveQuotationForPdf(tenantId, quotationId) {
+  if (!quotationId) return null;
+  const quotationService = require('./quotationService');
+  const idStr = String(quotationId).trim();
+  const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(idStr);
+  if (isUuid) {
+    const byUuid = await quotationService.getQuotationByUuid(idStr);
+    if (byUuid && String(byUuid.tenantId) === String(tenantId)) return byUuid;
+  }
+  return quotationService.getQuotationById(tenantId, idStr);
+}
+
+/**
+ * Sends a quotation brochure PDF or CRM-generated PDF via whichever transport
+ * owns the chat. Reuses uploaded brochure PDFs via `storedMediaRef` so R2 never
+ * stores duplicate copies.
+ */
+async function sendQuotationPdf(
+  tenantId,
+  {
+    chat,
+    quotation = null,
+    quotationId = null,
+    tripName = '',
+    itineraryText = '',
+    userId = null,
+    sender = 'agent',
+    caption = null,
+  }
+) {
+  const itineraryPdfService = require('./itineraryPdfService');
+  const resolvedQuotation = quotation || (quotationId ? await resolveQuotationForPdf(tenantId, quotationId) : null);
+  const resolvedTripName = String(tripName || resolvedQuotation?.tripName || 'Travel Itinerary').trim();
+
+  const daysText = String(itineraryText || formatQuotationDaysForPdf(resolvedQuotation) || '').trim();
+  const hasUploadedPdf = Boolean(resolvedQuotation?.brochurePdfUrl);
+  const pref = resolvedQuotation?.sharePreference || (hasUploadedPdf ? 'uploaded_pdf' : 'crm_link');
+  const shouldUseUploadedPdf = hasUploadedPdf && (pref === 'uploaded_pdf' || !daysText);
+
+  const defaultCaption = `Hi! Please find attached the travel itinerary for *${resolvedTripName}* ✈️`;
+  const finalCaption = caption === null || caption === undefined ? defaultCaption : caption;
+
+  if (shouldUseUploadedPdf) {
+    const stored = await r2Service.readStoredBuffer(resolvedQuotation.brochurePdfUrl);
+    if (stored?.buffer && stored.buffer.length > 0) {
+      return sendText(tenantId, {
+        chat,
+        messageText: finalCaption,
+        mediaBuffer: stored.buffer,
+        fileName: resolvedQuotation.brochurePdfName || itineraryPdfService.itineraryFileName(resolvedTripName),
+        mimeType: 'application/pdf',
+        userId,
+        sender,
+        storedMediaRef: resolvedQuotation.brochurePdfUrl,
+      });
+    }
+    if (!daysText) {
+      const err = new Error('Saved brochure PDF could not be read from storage. Please re-upload the PDF.');
+      err.status = 404;
+      throw err;
+    }
+  }
+
+  if (!daysText) {
+    const err = new Error('This itinerary has no day-by-day schedule or uploaded PDF to send.');
+    err.status = 400;
+    throw err;
+  }
+
+  const pdfBuffer = await itineraryPdfService.buildSimpleWhatsappItineraryPdf({
+    tripName: resolvedTripName,
+    itineraryText: daysText,
+  });
+
+  return sendText(tenantId, {
+    chat,
+    messageText: finalCaption,
+    mediaBuffer: pdfBuffer,
+    fileName: itineraryPdfService.itineraryFileName(resolvedTripName),
+    mimeType: 'application/pdf',
+    userId,
+    sender,
+  });
+}
+
+module.exports = {
+  isDialablePhone,
+  assertReadyToSend,
+  sendText,
+  sendTemplate,
+  sendQuotationPdf,
+  chooseTransportForNewChat,
+  toWhatsAppNumber,
+  findOrStartChat,
+};

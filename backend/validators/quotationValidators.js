@@ -9,6 +9,7 @@ const quotationValidators = [
   body('email').optional({ checkFalsy: true }).isEmail().withMessage('A valid email is required.'),
   body('phone').optional({ checkFalsy: true }).matches(/^[0-9+\-\s()]{7,15}$/).withMessage('A valid phone number is required.'),
   body('priceQuote').optional().isFloat({ min: 0 }).withMessage('Price quote must be a positive number.'),
+  body('sharePreference').optional().isIn(['uploaded_pdf', 'crm_pdf', 'crm_link']).withMessage('Invalid WhatsApp share preference.'),
 ];
 
 module.exports = { quotationValidators };

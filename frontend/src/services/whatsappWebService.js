@@ -102,8 +102,8 @@ export const whatsappWebService = {
     return res.data;
   },
 
-  sendItineraryPdf: async (chatId, tripName, itineraryText) => {
-    const res = await api.post('/whatsapp-web/send-itinerary-pdf', { chatId, tripName, itineraryText });
+  sendItineraryPdf: async (chatId, tripName, itineraryText = '', quotationId = null) => {
+    const res = await api.post('/whatsapp-web/send-itinerary-pdf', { chatId, tripName, itineraryText, quotationId });
     return res.data;
   },
 

@@ -789,10 +789,11 @@ export default function WhatsAppChat() {
 
   const buildItineraryQuoteMessage = (q, pricing = null, includeClosing = false) => {
     const link = `${window.location.origin}/quote-preview/${q.id}`;
-    const nights = q.itineraryDays?.length > 1 ? q.itineraryDays.length - 1 : 0;
-    const duration = `${q.itineraryDays?.length || 1}D / ${nights}N`;
+    const daysLen = Array.isArray(q.itineraryDays) ? q.itineraryDays.length : 0;
+    const nights = daysLen > 1 ? daysLen - 1 : 0;
+    const duration = daysLen > 0 ? ` (${daysLen}D / ${nights}N)` : '';
 
-    let msg = `Hi ${selectedChat?.customer_name || 'there'}! Here is the customized travel itinerary for *${q.tripName}* (${duration}) ✈️\n\n`;
+    let msg = `Hi ${selectedChat?.customer_name || 'there'}! Here is the customized travel itinerary for *${q.tripName}*${duration} ✈️\n\n`;
     msg += `🌐 *Interactive Itinerary Link:*\n${link}\n`;
 
     if (pricing && pricing.perPerson > 0 && pricing.pax >= 1) {
@@ -845,8 +846,8 @@ export default function WhatsAppChat() {
     if (!selectedChat) return;
     if (!ensureWhatsappConnected()) return;
     const formattedText = formatDaysToText(q);
-    if (!formattedText) {
-      toast.error('This itinerary has no day-by-day details to generate a PDF.');
+    if (!formattedText && !q.brochurePdfUrl) {
+      toast.error('This itinerary has no uploaded PDF or day-by-day details to send.');
       return;
     }
     setSendingQuotationId(q.id || q.quotationId);
@@ -854,12 +855,17 @@ export default function WhatsAppChat() {
     try {
       const chatId = await ensureRealChatId();
       if (!chatId) throw new Error('Could not initialize conversation.');
-      await whatsappWebService.sendItineraryPdf(chatId, q.tripName, formattedText);
-      toast.success(`Itinerary PDF for "${q.tripName}" generated & sent!`);
+      await whatsappWebService.sendItineraryPdf(chatId, q.tripName, formattedText || '', q.id);
+      const sentUploaded = Boolean(q.brochurePdfUrl && (q.sharePreference === 'uploaded_pdf' || !formattedText));
+      toast.success(
+        sentUploaded
+          ? `Uploaded PDF brochure for "${q.tripName}" sent!`
+          : `Itinerary PDF for "${q.tripName}" generated & sent!`
+      );
       setItineraryModalOpen(false);
       await loadChatMessages(chatId);
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Could not generate & send the itinerary PDF.');
+      toast.error(err.response?.data?.message || 'Could not send the itinerary PDF.');
     } finally {
       setSendingQuotationId(null);
       setSendingActionType(null);

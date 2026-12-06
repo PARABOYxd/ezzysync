@@ -55,8 +55,17 @@ function CatalogQuotationCard({
       }
     : null;
 
-  const nights = q.itineraryDays?.length > 1 ? q.itineraryDays.length - 1 : 0;
-  const durationText = `${q.itineraryDays?.length || 1}D${nights > 0 ? ` / ${nights}N` : ''}`;
+  const daysCount = Array.isArray(q.itineraryDays) ? q.itineraryDays.length : 0;
+  const nights = daysCount > 1 ? daysCount - 1 : 0;
+  const durationText = daysCount > 0 ? `${daysCount}D${nights > 0 ? ` / ${nights}N` : ''}` : 'PDF';
+  const hasUploadedPdf = Boolean(q.brochurePdfUrl);
+  const sharePref = q.sharePreference || (hasUploadedPdf ? 'uploaded_pdf' : 'crm_link');
+  const shareBadge =
+    hasUploadedPdf && sharePref === 'uploaded_pdf'
+      ? { label: 'Own PDF', cls: 'bg-teal-50 text-teal-700 dark:bg-teal-950/60 dark:text-teal-300 border-teal-200/70' }
+      : sharePref === 'crm_pdf'
+        ? { label: 'CRM PDF', cls: 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 border-indigo-200/70' }
+        : { label: 'CRM Link', cls: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 border-slate-200/70' };
   const isSendingThis = sendingQuotationId === (q.id || q.quotationId);
 
   return (
@@ -77,6 +86,9 @@ function CatalogQuotationCard({
               <span className="px-1.5 py-0.5 text-[10px] font-bold rounded bg-brand-50 text-brand-700 dark:bg-brand-950/60 dark:text-brand-300 shrink-0">
                 {durationText}
               </span>
+              <span className={`px-1.5 py-0.5 text-[10px] font-semibold rounded border shrink-0 ${shareBadge.cls}`}>
+                {shareBadge.label}
+              </span>
             </div>
             <div className="flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400 mt-1">
               {q.priceQuote > 0 && (
@@ -84,8 +96,12 @@ function CatalogQuotationCard({
                   {formatCurrency(q.priceQuote)}
                 </span>
               )}
-              <span>•</span>
-              <span>{q.itineraryDays?.length || 1} Days Timeline</span>
+              {q.priceQuote > 0 && <span>•</span>}
+              <span>
+                {daysCount > 0
+                  ? `${daysCount} Days Timeline`
+                  : (q.brochurePdfName || 'Uploaded Brochure PDF')}
+              </span>
             </div>
             {q.highlights && q.highlights.length > 0 && (
               <p className="text-[10px] text-slate-400 dark:text-slate-500 truncate mt-0.5">
@@ -116,9 +132,13 @@ function CatalogQuotationCard({
           {/* Send as PDF */}
           <button
             type="button"
-            disabled={isSendingThis}
+            disabled={isSendingThis || (!hasUploadedPdf && daysCount === 0)}
             onClick={() => onSendExistingPdf(q)}
-            title="Generate PDF from this itinerary and send to WhatsApp"
+            title={
+              hasUploadedPdf && (sharePref === 'uploaded_pdf' || daysCount === 0)
+                ? `Send uploaded brochure PDF (${q.brochurePdfName || 'brochure.pdf'}) to WhatsApp`
+                : 'Generate PDF from this itinerary and send to WhatsApp'
+            }
             className="px-2.5 py-1.5 text-xs font-semibold rounded-xl bg-teal-600 hover:bg-teal-500 text-white flex items-center gap-1 shadow-xs transition-all disabled:opacity-50 cursor-pointer"
           >
             {isSendingThis && sendingActionType === 'pdf' ? (
@@ -126,7 +146,7 @@ function CatalogQuotationCard({
             ) : (
               <FileText size={12} />
             )}
-            <span>Send PDF</span>
+            <span>{hasUploadedPdf && (sharePref === 'uploaded_pdf' || daysCount === 0) ? 'Send Brochure' : 'Send PDF'}</span>
           </button>
 
           {/* Insert Into Chat */}

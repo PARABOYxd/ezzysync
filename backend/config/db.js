@@ -469,6 +469,9 @@ async function ensureSchema() {
   try {
     await query(`ALTER TABLE quotations ADD COLUMN IF NOT EXISTS departure_days JSONB DEFAULT '[]'::jsonb;`);
     await query(`ALTER TABLE quotations ADD COLUMN IF NOT EXISTS trip_types JSONB DEFAULT '[]'::jsonb;`);
+    await query(`ALTER TABLE quotations ADD COLUMN IF NOT EXISTS brochure_pdf_url TEXT DEFAULT '';`);
+    await query(`ALTER TABLE quotations ADD COLUMN IF NOT EXISTS brochure_pdf_name TEXT DEFAULT '';`);
+    await query(`ALTER TABLE quotations ADD COLUMN IF NOT EXISTS share_preference TEXT DEFAULT 'crm_link';`);
   } catch (err) {
     logger.warn({ err }, 'Note adding departure_days and trip_types to quotations');
   }
