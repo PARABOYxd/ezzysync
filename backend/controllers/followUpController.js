@@ -4,13 +4,17 @@ const { shouldScopeToSelf } = require('../config/permissions');
 
 async function list(req, res, next) {
   try {
-    const { overdue, dueToday, search } = req.query;
+    const { overdue, dueToday, search, departureDate, departureFrom, departureTo, trip } = req.query;
     const assignedTo = shouldScopeToSelf(req.user, 'followUps') ? req.user.name : req.query.assignedTo;
     const followUps = await followUpRepository.listDueFollowUps(req.user.tenantId, {
       overdue: overdue === 'true',
       dueToday: dueToday === 'true',
       assignedTo,
       search,
+      departureDate,
+      departureFrom,
+      departureTo,
+      trip,
     });
     res.json({ followUps });
   } catch (err) {
@@ -20,9 +24,16 @@ async function list(req, res, next) {
 
 async function listCompleted(req, res, next) {
   try {
-    const { search } = req.query;
+    const { search, departureDate, departureFrom, departureTo, trip } = req.query;
     const assignedTo = shouldScopeToSelf(req.user, 'followUps') ? req.user.name : req.query.assignedTo;
-    const followUps = await followUpRepository.listCompletedFollowUps(req.user.tenantId, { assignedTo, search });
+    const followUps = await followUpRepository.listCompletedFollowUps(req.user.tenantId, {
+      assignedTo,
+      search,
+      departureDate,
+      departureFrom,
+      departureTo,
+      trip,
+    });
     res.json({ followUps });
   } catch (err) {
     next(err);

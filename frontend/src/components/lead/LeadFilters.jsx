@@ -4,6 +4,7 @@ import Input from '../ui/Input.jsx';
 import Select from '../ui/Select.jsx';
 import Button from '../ui/Button.jsx';
 import TeamMemberSelect from '../common/TeamMemberSelect.jsx';
+import DepartureFilterField from '../common/DepartureFilterField.jsx';
 import { useAuth } from '../../hooks/useAuth.jsx';
 
 const LEAD_STAGES = ['New', 'Contacted', 'Qualified', 'Negotiating', 'Won', 'Lost'];
@@ -39,7 +40,7 @@ export default function LeadFilters({ filters, onChange }) {
   const isTeamMember = user?.role === 'TEAM_MEMBER';
   const [localSearch, setLocalSearch] = useState(filters.search || '');
   const [showFilters, setShowFilters] = useState(() => Boolean(
-    filters.departureDate || filters.tripName || filters.priority || filters.assignedTo || filters.createdFrom || filters.createdTo
+    filters.departureFrom || filters.departureTo || filters.tripName || filters.priority || filters.assignedTo || filters.createdFrom || filters.createdTo
   ));
 
   const filtersRef = useRef(filters);
@@ -64,7 +65,7 @@ export default function LeadFilters({ filters, onChange }) {
 
   const activeCount = [
     Boolean(filters.stage),
-    Boolean(filters.departureDate),
+    Boolean(filters.departureFrom || filters.departureTo),
     Boolean(filters.tripName),
     Boolean(filters.priority),
     Boolean(filters.assignedTo),
@@ -78,7 +79,8 @@ export default function LeadFilters({ filters, onChange }) {
       ...filters,
       search: '',
       stage: '',
-      departureDate: '',
+      departureFrom: '',
+      departureTo: '',
       tripName: '',
       priority: '',
       assignedTo: '',
@@ -206,16 +208,13 @@ export default function LeadFilters({ filters, onChange }) {
             />
           </div>
 
-          {/* Departure Date Filter */}
-          <div className="w-36">
-            <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wide mb-1">Departure Date</label>
-            <input
-              type="date"
-              value={filters.departureDate || ''}
-              onChange={set('departureDate')}
-              className="input h-8 text-xs w-full bg-white dark:bg-zinc-800 border-slate-200 dark:border-zinc-700"
-            />
-          </div>
+          {/* Departure Date Filter (Single Date / Custom Range / Month) */}
+          <DepartureFilterField
+            label="Departure Date"
+            from={filters.departureFrom}
+            to={filters.departureTo}
+            onChange={({ from, to }) => onChange({ ...filters, departureFrom: from, departureTo: to, page: 1 })}
+          />
 
           <div className="w-36">
             <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wide mb-1">Priority</label>

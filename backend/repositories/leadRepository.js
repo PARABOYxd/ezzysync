@@ -1,4 +1,5 @@
 const { query } = require('../config/db');
+const { appendDepartureDateFilter } = require('../utils/departureFilterSql');
 
 // Deleted leads are soft-deleted, so without the filter a "deleted" lead kept
 // opening from its own URL, and could still be edited, converted, claimed or
@@ -56,7 +57,7 @@ async function updateLead(tenantId, leadId, merged, updatedAt, customerId) {
 async function listLeadsPaged(params) {
   const {
     tenantId, page = 1, limit = 10, search = '', stage = '', stages = '', priority = '', assignedTo = '', sort = 'newest', includeDeleted = false,
-    createdFrom = '', createdTo = '', departureDate = '', tripName = '',
+    createdFrom = '', createdTo = '', departureDate = '', departureFrom = '', departureTo = '', tripName = '',
   } = params;
 
   const values = [tenantId];
@@ -79,11 +80,16 @@ async function listLeadsPaged(params) {
       values.push(stageFilter);
     }
   }
-  if (departureDate) {
-    whereClauses.push(`(departure_date = $${paramIndex} OR departure_date LIKE $${paramIndex} || '%')`);
-    values.push(departureDate);
-    paramIndex++;
-  }
+  const prevLen = values.length;
+  appendDepartureDateFilter({
+    columnExpr: 'departure_date',
+    whereClauses,
+    values,
+    departureDate,
+    departureFrom,
+    departureTo,
+  });
+  paramIndex += values.length - prevLen;
   if (tripName && tripName.trim()) {
     whereClauses.push(`interest ILIKE $${paramIndex++}`);
     values.push(`%${tripName.trim()}%`);

@@ -221,6 +221,11 @@ async function ensureSchema() {
     );
   `);
   await query(`CREATE INDEX IF NOT EXISTS idx_bookings_tenant ON bookings(tenant_id);`);
+  await query(`
+    CREATE INDEX IF NOT EXISTS idx_bookings_tenant_departure_iso
+    ON bookings (tenant_id, LEFT(departure, 10))
+    WHERE deleted = FALSE AND departure ~ '^\\d{4}-\\d{2}-\\d{2}';
+  `);
 
   // Also recovered from 5d46fc9. Ordered after bookings because expenses
   // references both bookings and tour_batches.
@@ -612,6 +617,11 @@ async function ensureSchema() {
   try {
     await query(`ALTER TABLE leads ADD COLUMN IF NOT EXISTS departure_date TEXT DEFAULT '';`);
     await query(`ALTER TABLE leads ADD COLUMN IF NOT EXISTS travelers INTEGER;`);
+    await query(`
+      CREATE INDEX IF NOT EXISTS idx_leads_tenant_departure_iso
+      ON leads (tenant_id, LEFT(departure_date, 10))
+      WHERE deleted = FALSE AND departure_date ~ '^\\d{4}-\\d{2}-\\d{2}';
+    `);
   } catch (err) {
     logger.warn({ err }, 'Note adding departure_date/travelers to leads');
   }
