@@ -112,6 +112,11 @@ export const whatsappWebService = {
     return res.data;
   },
 
+  deleteChat: async (chatId) => {
+    const res = await api.delete(`/whatsapp-web/chats/${chatId}`);
+    return res.data;
+  },
+
   /** Ready-made messages, for a chat whose 24-hour window has closed. */
   listTemplates: async () => {
     const res = await api.get('/whatsapp-web/templates');

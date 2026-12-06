@@ -128,6 +128,29 @@ async function listChats(req, res, next) {
   }
 }
 
+async function deleteChat(req, res, next) {
+  try {
+    const { chatId } = req.params;
+    if (!UUID_RE.test(chatId)) {
+      return res.status(400).json({ message: 'Invalid chat ID.' });
+    }
+    const deleted = await whatsappWebRepository.deleteChat(req.user.tenantId, chatId);
+    if (!deleted) return res.status(404).json({ message: 'Chat not found' });
+
+    try {
+      const websocketService = require('../services/websocketService');
+      websocketService.broadcastToTenant(req.user.tenantId, {
+        type: 'WHATSAPP_CHATS_UPDATED',
+        chatId: deleted.id,
+      });
+    } catch {}
+
+    res.json({ success: true, chatId: deleted.id });
+  } catch (err) {
+    next(err);
+  }
+}
+
 async function assignChat(req, res, next) {
   try {
     const { chatId } = req.params;
@@ -596,6 +619,7 @@ module.exports = {
   listQuickReplies,
   startChat,
   assignChat,
+  deleteChat,
   addChatFollowUp,
   getChatFollowUps,
 };
