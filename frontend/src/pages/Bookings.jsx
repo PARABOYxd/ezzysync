@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { useSearchParams, useNavigate } from 'react-router-dom';
+import { useSearchParams, useNavigate, useLocation } from 'react-router-dom';
+import { buildWhatsAppChatNav } from '../utils/whatsappMessageFormatters';
 import { Plus } from 'lucide-react';
 import BookingFilters from '../components/booking/BookingFilters.jsx';
 import BookingTable from '../components/booking/BookingTable.jsx';
@@ -16,6 +17,7 @@ import { usePermission } from '../hooks/usePermission.js';
 export default function Bookings() {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
+  const location = useLocation();
   const [bookings, setBookings] = useState([]);
   const [loading, setLoading] = useState(true);
   const [filters, setFilters] = useState(() => ({
@@ -125,7 +127,11 @@ export default function Bookings() {
       toast.error('This booking has no phone number on file.');
       return;
     }
-    navigate(`/whatsapp-chat?phone=${encodeURIComponent(b.phone.replace(/[^\d]/g, ''))}&openItinerary=1`);
+    const { to, state } = buildWhatsAppChatNav(b.phone, location, {
+      openItinerary: true,
+      returnLabel: 'Bookings',
+    });
+    navigate(to, { state });
   };
 
   const handleOpenChat = (b) => {
@@ -133,7 +139,8 @@ export default function Bookings() {
       toast.error('This booking has no phone number on file.');
       return;
     }
-    navigate(`/whatsapp-chat?phone=${encodeURIComponent(b.phone.replace(/[^\d]/g, ''))}`);
+    const { to, state } = buildWhatsAppChatNav(b.phone, location, { returnLabel: 'Bookings' });
+    navigate(to, { state });
   };
 
   const canCreate = usePermission('bookings', 'create');

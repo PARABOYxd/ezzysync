@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
+import { buildWhatsAppChatNav } from '../../utils/whatsappMessageFormatters';
 import Drawer from '../common/Drawer.jsx';
 import Textarea from '../ui/Textarea.jsx';
 import Input from '../ui/Input.jsx';
@@ -44,6 +45,7 @@ export default function LeadViewDrawer({ open, onClose, lead, onRefresh, onEdit 
   const isTeamMember = user?.role === 'TEAM_MEMBER';
   const toast = useToast();
   const navigate = useNavigate();
+  const location = useLocation();
   const [followUps, setFollowUps] = useState([]);
   const [note, setNote] = useState('');
   const [noteError, setNoteError] = useState('');
@@ -161,7 +163,10 @@ export default function LeadViewDrawer({ open, onClose, lead, onRefresh, onEdit 
               {currentLead.phone && (
                 <button
                   type="button"
-                  onClick={() => navigate(`/whatsapp-chat?phone=${encodeURIComponent(currentLead.phone.replace(/[^\d]/g, ''))}`)}
+                  onClick={() => {
+                    const { to, state } = buildWhatsAppChatNav(currentLead.phone, location);
+                    navigate(to, { state });
+                  }}
                   className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-600 hover:underline cursor-pointer"
                 >
                   <MessageSquare size={13} /> Open Conversation
