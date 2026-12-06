@@ -9,7 +9,7 @@ import * as bookingService from '../services/bookingService';
 import { SkeletonTableRows } from '../components/common/Skeleton.jsx';
 import EmptyState from '../components/common/EmptyState.jsx';
 import Pagination from '../components/common/Pagination.jsx';
-import DepartureFilterField from '../components/common/DepartureFilterField.jsx';
+import DateRangeField from '../components/common/DateRangeField.jsx';
 import { useToast } from '../hooks/useToast.jsx';
 import CompleteFollowUpDrawer from '../components/followup/CompleteFollowUpDrawer.jsx';
 import LeadViewDrawer from '../components/lead/LeadViewDrawer.jsx';
@@ -613,14 +613,16 @@ export default function FollowUps() {
             />
           </div>
 
-          <DepartureFilterField
+          <DateRangeField
             label="Departure Date"
             from={departureFrom}
             to={departureTo}
             compact={false}
-            onChange={({ from, to }) => {
-              setDepartureFrom(from);
-              setDepartureTo(to);
+            onFromChange={(e) => setDepartureFrom(e.target.value)}
+            onToChange={(e) => setDepartureTo(e.target.value)}
+            onClear={() => {
+              setDepartureFrom('');
+              setDepartureTo('');
             }}
           />
 
