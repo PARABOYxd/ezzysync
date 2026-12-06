@@ -127,6 +127,23 @@ async function sendWhatsAppMessage(booking, settings, mediaLink, customText, med
       if (text) {
         payload.image.caption = text;
       }
+    } else if (mediaType === 'audio') {
+      payload = {
+        messaging_product: 'whatsapp',
+        to: normalizedTo,
+        type: 'audio',
+        audio: { link: mediaLink },
+      };
+    } else if (mediaType === 'video') {
+      payload = {
+        messaging_product: 'whatsapp',
+        to: normalizedTo,
+        type: 'video',
+        video: { link: mediaLink },
+      };
+      if (text) {
+        payload.video.caption = text;
+      }
     } else {
       const nameOfFile = filename || `Document-${Date.now()}.pdf`;
       payload = {

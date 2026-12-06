@@ -285,7 +285,8 @@ async function createLeadFromChat(req, res, next) {
 async function sendMessage(req, res, next) {
   try {
     const { chatId } = req.params;
-    const { messageText } = req.body;
+    const { messageText, isVoiceNote } = req.body;
+    const voiceNoteFlag = isVoiceNote === true || isVoiceNote === 'true';
     const files = req.files || [];
 
     const chat = await whatsappWebRepository.findChatById(req.user.tenantId, chatId);
@@ -300,7 +301,6 @@ async function sendMessage(req, res, next) {
     // uploading/pacing attachments.
     await whatsappSendService.assertReadyToSend(req.user.tenantId, chat);
 
-    const base = { chatId, phone: chat.phone, jid: chat.jid };
     const results = [];
 
     if (!files.length) {
@@ -325,6 +325,7 @@ async function sendMessage(req, res, next) {
             mediaBuffer: file.buffer,
             fileName: file.originalname,
             mimeType: file.mimetype,
+            isVoiceNote: voiceNoteFlag,
           })
         );
       }

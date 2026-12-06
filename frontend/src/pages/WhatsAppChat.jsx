@@ -472,10 +472,12 @@ export default function WhatsAppChat() {
 
     setSending(true);
     try {
+      const isVoiceNote = attachments.length === 1 && Boolean(attachments[0]?.isVoiceNote);
       await whatsappWebService.sendMessage(
         selectedChat.id,
         inputText.trim(),
-        attachments.map((a) => a.file)
+        attachments.map((a) => a.file),
+        { isVoiceNote }
       );
       setInputText('');
       clearAttachment();
@@ -627,7 +629,7 @@ export default function WhatsAppChat() {
    * the per-file size the backend enforces, and duplicates - picking the same
    * file twice would otherwise send the customer two copies of it.
    */
-  const addFiles = (picked) => {
+  const addFiles = (picked, { isVoiceNote = false, openPreview = true } = {}) => {
     const incoming = Array.from(picked || []);
     if (fileInputRef.current) fileInputRef.current.value = '';
     if (!incoming.length) return;
@@ -661,13 +663,14 @@ export default function WhatsAppChat() {
         id: `${file.name}-${file.size}-${file.lastModified}-${Math.random().toString(36).slice(2, 8)}`,
         file,
         url: URL.createObjectURL(file),
+        isVoiceNote: Boolean(isVoiceNote),
       });
       room -= 1;
     }
 
     if (accepted.length) {
       setAttachments((prev) => [...prev, ...accepted]);
-      setAttachmentPreviewOpen(true);
+      if (openPreview) setAttachmentPreviewOpen(true);
     }
     if (problems.length) {
       toast.error(problems.join(' '));

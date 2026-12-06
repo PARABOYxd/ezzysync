@@ -69,13 +69,14 @@ export const whatsappWebService = {
   },
 
   // `files` accepts a single File or an array - the backend takes up to 8.
-  sendMessage: async (chatId, messageText, files = null) => {
+  sendMessage: async (chatId, messageText, files = null, { isVoiceNote = false } = {}) => {
     const list = files ? (Array.isArray(files) ? files : [files]) : [];
 
     if (list.length) {
       const formData = new FormData();
       list.forEach((f) => formData.append('files', f));
       if (messageText) formData.append('messageText', messageText);
+      if (isVoiceNote) formData.append('isVoiceNote', 'true');
       const res = await api.post(`/whatsapp-web/chats/${chatId}/send`, formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
       });
