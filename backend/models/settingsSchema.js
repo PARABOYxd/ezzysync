@@ -4,6 +4,7 @@ const DEFAULT_KEYS = [
   'autoSendInvoiceEmail', 'autoSendInvoiceWhatsapp', 'autoRemindersEnabled',
   'whatsappPhoneNumberId', 'whatsappAccessToken', 'whatsappWabaId', 'whatsappBusinessId', 'whatsappAppSecret',
   'instagramUsername', 'instagramAccountId', 'instagramAccessToken', 'whatsappAiAutoReply', 'whatsappDefaultChatMode',
+  'whatsappWelcomeEnabled', 'whatsappWelcomeMessage',
   'paymentAccountName', 'paymentUpiId', 'paymentQrUrl'
 ];
 
@@ -46,6 +47,8 @@ const COLUMN_MAP = {
   instagramAccessToken: 'instagram_access_token',
   whatsappAiAutoReply: 'whatsapp_ai_auto_reply',
   whatsappDefaultChatMode: 'whatsapp_default_chat_mode',
+  whatsappWelcomeEnabled: 'whatsapp_welcome_enabled',
+  whatsappWelcomeMessage: 'whatsapp_welcome_message',
   paymentAccountName: 'payment_account_name',
   paymentUpiId: 'payment_upi_id',
   paymentQrUrl: 'payment_qr_url'
@@ -66,7 +69,7 @@ function rowToSettings(row, { includeSecrets = false } = {}) {
       obj[k] = val !== undefined ? !!val : true;
     } else if (k === 'whatsappAiAutoReply') {
       obj[k] = val !== undefined && val !== null ? !!val : true;
-    } else if (k === 'autoSendInvoice' || k === 'autoSendInvoiceEmail' || k === 'autoSendInvoiceWhatsapp' || k === 'autoRemindersEnabled') {
+    } else if (k === 'autoSendInvoice' || k === 'autoSendInvoiceEmail' || k === 'autoSendInvoiceWhatsapp' || k === 'autoRemindersEnabled' || k === 'whatsappWelcomeEnabled') {
       obj[k] = !!val;
     } else if (k === 'whatsappDefaultChatMode') {
       obj[k] = val || 'ai';

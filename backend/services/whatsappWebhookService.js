@@ -8,6 +8,7 @@ const bookingRepository = require('../repositories/bookingRepository');
 const aiPolicy = require('./whatsappAiPolicy');
 const adReferral = require('./whatsappAdReferral');
 const whatsappWindow = require('./whatsappWindowService');
+const whatsappWelcomeService = require('./whatsappWelcomeService');
 const aiService = require('./aiService');
 const { broadcastToTenant } = require('./websocketService');
 const logger = require('../utils/logger');
@@ -203,18 +204,33 @@ async function processIncomingWebhook(body) {
         message: saved.message
       });
 
+      // Send tenant's configured Default Welcome Message once on a brand-new
+      // Cloud API conversation before AI auto-reply (no double-reply on msg 1).
+      const chatForWelcome = await whatsappWebRepository.findChatById(tenantId, saved.chat.id);
+      const welcomeResult = saved.duplicate
+        ? { sent: false }
+        : await whatsappWelcomeService.trySendWelcomeMessage({
+            tenantId,
+            chat: chatForWelcome || saved.chat,
+            senderPhone: from,
+            customerName: contactName,
+            allowAutoReply: true,
+          });
+
       // Trigger Automated AI Reply if enabled
       try {
         // The same gates the QR path applies. This used to check only
         // ai_enabled and needs_human, so on Cloud API a customer's "STOP"
         // was ignored, a tenant whose plan no longer includes AI still got
         // automated replies, and a redelivered webhook could answer twice.
-        const verdict = await aiPolicy.canAiReply(tenantId, saved.chat, {
-          messageAgeSeconds: msgTimestamp
-            ? Math.max(0, Math.floor(Date.now() / 1000) - Number(msgTimestamp))
-            : 0,
-          isBacklog: false,
-        });
+        const verdict = welcomeResult.sent
+          ? { allowed: false, reason: 'default welcome message sent' }
+          : await aiPolicy.canAiReply(tenantId, saved.chat, {
+              messageAgeSeconds: msgTimestamp
+                ? Math.max(0, Math.floor(Date.now() / 1000) - Number(msgTimestamp))
+                : 0,
+              isBacklog: false,
+            });
 
         // An automated reply is free-form, so Meta will only deliver it
         // inside the 24-hour window. In practice the window is always
