@@ -15,11 +15,12 @@ import { useItineraryDays } from '../../hooks/useItineraryDays.js';
 import { usePlanStatus } from '../../hooks/usePlanStatus.js';
 import TagListEditor from './TagListEditor.jsx';
 import PickupOptionsEditor from './PickupOptionsEditor.jsx';
+import CustomSectionsEditor from './CustomSectionsEditor.jsx';
 import {
   MapPin, Plus, Trash, ArrowUp, ArrowDown,
   ClipboardList, Sparkles, Wand2, IndianRupee, CheckCircle2, XCircle,
   Home, Plane, Car, Tag, Calendar, CalendarDays, Users,
-  FileText, Upload, ExternalLink, Link2
+  FileText, Upload, ExternalLink, Link2, Download
 } from 'lucide-react';
 
 const resolveStoredUrl = (url) => {
@@ -41,7 +42,7 @@ const tripNameFromFilename = (name) =>
 const emptyForm = {
   tripName: '', priceQuote: '',
   itineraryDays: [{ day: 1, title: 'Day 1: Arrival & Exploration', description: '' }],
-  inclusions: [], exclusions: [], highlights: [], pickupOptions: [],
+  inclusions: [], exclusions: [], highlights: [], pickupOptions: [], customSections: [],
   departureDays: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
   tripTypes: ['group', 'customized'],
   hotelCostPerPax: 0, flightCostPerPax: 0, transportCostPerPax: 0, otherCostPerPax: 0, costTemplateId: '',
@@ -312,6 +313,7 @@ export default function QuotationFormModal({ open, onClose, onSaved, quotation, 
         brochurePdfUrl: quotation.brochurePdfUrl || '',
         brochurePdfName: quotation.brochurePdfName || '',
         sharePreference: quotation.sharePreference || (quotation.brochurePdfUrl ? 'uploaded_pdf' : 'crm_link'),
+        customSections: Array.isArray(quotation.customSections) ? quotation.customSections : [],
         departureDays: Array.isArray(quotation.departureDays || quotation.departure_days) && (quotation.departureDays || quotation.departure_days).length > 0
           ? (quotation.departureDays || quotation.departure_days)
           : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
@@ -894,6 +896,12 @@ export default function QuotationFormModal({ open, onClose, onSaved, quotation, 
           />
         </div>
 
+        {/* Custom Sections & Policies (Cancellation Policy, Notes, Highlights) */}
+        <CustomSectionsEditor
+          sections={form.customSections || []}
+          onChange={(sections) => setForm({ ...form, customSections: sections })}
+        />
+
         {/* Departure Days & Tour Availability */}
         <div className="pt-2 border-t border-slate-200">
           <div className="bg-slate-50/90 border border-slate-200/90 rounded-2xl p-4 space-y-3 shadow-2xs">
@@ -1169,8 +1177,40 @@ export default function QuotationFormModal({ open, onClose, onSaved, quotation, 
         )}
 
         {/* Footer Controls */}
-        <div className="flex justify-between items-center pt-5 border-t border-slate-200">
-          <span className="text-xs text-slate-500 font-medium">Fields with * are mandatory</span>
+        <div className="flex flex-wrap justify-between items-center gap-3 pt-5 border-t border-slate-200">
+          <div className="flex items-center gap-3">
+            <span className="text-xs text-slate-500 font-medium">Fields with * are mandatory</span>
+            {isEdit && quotation?.quotationId && (
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    const { blob, fileName } = await quotationService.downloadQuotationPdf(quotation.quotationId, form.tripName);
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = fileName;
+                    document.body.appendChild(a);
+                    a.click();
+                    a.remove();
+                    URL.revokeObjectURL(url);
+                    refreshPlan();
+                  } catch (err) {
+                    toast.error(err.response?.data?.message || 'PDF download failed.');
+                  }
+                }}
+                title={
+                  limits?.maxPdfDownloads > 0
+                    ? `Download branded itinerary PDF (${planUsage?.pdfDownloads ?? 0}/${limits.maxPdfDownloads} used this month)`
+                    : 'Available on paid plans (Solo / Pro)'
+                }
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition cursor-pointer"
+              >
+                <Download size={13} />
+                Download PDF
+              </button>
+            )}
+          </div>
           <div className="flex gap-3">
             <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
             <Button type="submit" disabled={saving || brochureBusy} className="text-xs gap-1.5">

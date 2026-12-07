@@ -43,7 +43,7 @@ async function findCustomerContext(tenantId, phone) {
 async function listQuotationsForPrompt(tenantId, limit = 25) {
   const { rows } = await query(
     `SELECT id, quotation_id, trip_name, price_quote, itinerary_days, departure_days, trip_types, pickup_options, highlights, inclusions, exclusions,
-            brochure_pdf_url, brochure_pdf_name, share_preference
+            brochure_pdf_url, brochure_pdf_name, share_preference, custom_sections
      FROM quotations WHERE tenant_id = $1
      ORDER BY created_at DESC LIMIT $2`,
     [tenantId, limit]

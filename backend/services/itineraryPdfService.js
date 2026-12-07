@@ -253,9 +253,273 @@ function buildSimpleWhatsappItineraryPdf({ tripName, itineraryText }) {
   });
 }
 
+function cleanPdfText(val) {
+  return String(val ?? '')
+    .replace(/₹/g, 'Rs. ')
+    .replace(/[–—]/g, '-')
+    .replace(/[“”]/g, '"')
+    .replace(/[‘’]/g, "'")
+    .replace(/•/g, '-')
+    .replace(/[^\x09\x0A\x0D\x20-\x7E]/g, '')
+    .trim();
+}
+
+function formatInrForPdf(amount) {
+  const n = Number(amount || 0);
+  if (!Number.isFinite(n) || n <= 0) return '';
+  return `Rs. ${n.toLocaleString('en-IN')}`;
+}
+
+async function fetchLogoBufferSafe(logoUrl) {
+  const cleanUrl = String(logoUrl || '').trim();
+  if (!cleanUrl || /\.svg(\?|$)/i.test(cleanUrl)) return null;
+  try {
+    const r2Service = require('./r2Service');
+    const stored = await Promise.race([
+      r2Service.readStoredBuffer(cleanUrl),
+      new Promise((resolve) => setTimeout(() => resolve(null), 4000)),
+    ]);
+    if (stored?.buffer && stored.buffer.length > 0 && /image\/(png|jpe?g|webp)/i.test(stored.contentType || '')) {
+      // PDFKit supports PNG/JPEG directly (skip WebP unless JPEG/PNG)
+      if (/image\/(png|jpe?g)/i.test(stored.contentType)) {
+        return stored.buffer;
+      }
+    }
+  } catch (e) {}
+  return null;
+}
+
+function ensurePageSpace(doc, minHeight = 70) {
+  if (doc.y + minHeight > doc.page.height - 60) {
+    doc.addPage();
+    doc.y = 48;
+  }
+}
+
+/**
+ * Generates a structured, agency-branded PDF for a saved quotation / itinerary
+ * including schedule badges, day-by-day timeline, pickups, inclusions,
+ * exclusions, and custom sections (Cancellation Policy, notes, highlights).
+ */
+async function buildQuotationPdf(quotation, settings = {}) {
+  const rawColor = String(settings?.invoiceAccentColor || '#0f766e').trim();
+  const brandColor = /^#[0-9a-f]{6}$/i.test(rawColor) ? rawColor : '#0f766e';
+  const companyName = cleanPdfText(settings?.companyName || 'Travel Agency') || 'Travel Agency';
+  const logoBuffer = await fetchLogoBufferSafe(settings?.companyLogoUrl);
+
+  return new Promise((resolve, reject) => {
+    try {
+      const doc = new PDFDocument({ size: 'A4', margin: 48 });
+      const chunks = [];
+      doc.on('data', (chunk) => chunks.push(chunk));
+      doc.on('end', () => resolve(Buffer.concat(chunks)));
+      doc.on('error', reject);
+
+      const pageW = doc.page.width - 96; // 48px margins both sides
+      const leftX = 48;
+
+      // Top Branded Banner Bar
+      doc.rect(0, 0, doc.page.width, 108).fill(brandColor);
+
+      let titleLeft = leftX;
+      if (logoBuffer) {
+        try {
+          doc.save();
+          doc.roundedRect(leftX, 24, 58, 58, 8).fill('#ffffff');
+          doc.image(logoBuffer, leftX + 4, 28, { fit: [50, 50], align: 'center', valign: 'center' });
+          doc.restore();
+          titleLeft = leftX + 72;
+        } catch (e) {
+          titleLeft = leftX;
+        }
+      }
+
+      doc.fillColor('#ffffff').font('Helvetica').fontSize(9.5)
+        .text(companyName.toUpperCase(), titleLeft, 24, { width: doc.page.width - titleLeft - 48 });
+
+      const tripTitle = cleanPdfText(quotation?.tripName || 'Custom Travel Itinerary') || 'Custom Travel Itinerary';
+      doc.fillColor('#ffffff').font('Helvetica-Bold').fontSize(19)
+        .text(tripTitle, titleLeft, 41, { width: doc.page.width - titleLeft - 48, height: 48, ellipsis: true });
+
+      const contactBits = [settings?.phone, settings?.email, settings?.address].map(cleanPdfText).filter(Boolean);
+      if (contactBits.length > 0) {
+        doc.fillColor('#e2e8f0').font('Helvetica').fontSize(8.5)
+          .text(contactBits.join('  |  '), titleLeft, 88, { width: doc.page.width - titleLeft - 48, ellipsis: true });
+      }
+
+      doc.y = 124;
+
+      // Summary Box (Price, Duration, Departures, Formats)
+      const days = Array.isArray(quotation?.itineraryDays) ? quotation.itineraryDays : [];
+      const nights = days.length > 1 ? days.length - 1 : 0;
+      const durationLabel = days.length > 0 ? `${days.length} Days / ${nights} Nights` : 'Itinerary Brochure';
+      const depDays = Array.isArray(quotation?.departureDays) ? quotation.departureDays : [];
+      const depLabel = depDays.length === 7 ? 'Daily Departures' : depDays.length > 0 ? `Every ${depDays.join(', ')}` : 'Custom Dates';
+      const types = Array.isArray(quotation?.tripTypes) ? quotation.tripTypes : [];
+      const typeLabel = types.length > 0
+        ? types.map((t) => (t === 'group' ? 'Fixed Group Batch' : t === 'customized' ? 'Customized Private' : t)).join(' & ')
+        : 'Customized & Group';
+      const priceLabel = formatInrForPdf(quotation?.priceQuote) || 'Price on Request';
+
+      doc.roundedRect(leftX, doc.y, pageW, 56, 8).fillAndStroke('#f8fafc', '#e2e8f0');
+      const cardY = doc.y;
+      doc.fillColor('#64748b').font('Helvetica-Bold').fontSize(8).text('PACKAGE PRICE', leftX + 14, cardY + 10);
+      doc.fillColor(brandColor).font('Helvetica-Bold').fontSize(15).text(priceLabel, leftX + 14, cardY + 22);
+      doc.fillColor('#64748b').font('Helvetica').fontSize(8).text('per person', leftX + 14, cardY + 40);
+
+      const rightColX = leftX + 210;
+      doc.fillColor('#1e293b').font('Helvetica-Bold').fontSize(9.5)
+        .text(`${durationLabel}   |   ${depLabel}`, rightColX, cardY + 14, { width: pageW - 224 });
+      doc.fillColor('#475569').font('Helvetica').fontSize(9)
+        .text(`Tour Format: ${cleanPdfText(typeLabel)}`, rightColX, cardY + 32, { width: pageW - 224 });
+
+      doc.y = cardY + 72;
+
+      const drawSectionTitle = (heading) => {
+        ensurePageSpace(doc, 45);
+        doc.moveDown(0.3);
+        doc.fillColor(brandColor).font('Helvetica-Bold').fontSize(12).text(cleanPdfText(heading).toUpperCase(), leftX);
+        doc.moveTo(leftX, doc.y + 2).lineTo(leftX + pageW, doc.y + 2).strokeColor('#e2e8f0').lineWidth(0.8).stroke();
+        doc.y += 8;
+      };
+
+      // Highlights
+      const highlights = Array.isArray(quotation?.highlights) ? quotation.highlights.map(cleanPdfText).filter(Boolean) : [];
+      if (highlights.length > 0) {
+        drawSectionTitle('Trip Highlights');
+        highlights.forEach((h) => {
+          ensurePageSpace(doc, 20);
+          doc.fillColor('#334155').font('Helvetica').fontSize(9.5).text(`-  ${h}`, leftX + 8, doc.y, { width: pageW - 12, lineGap: 3 });
+        });
+        doc.moveDown(0.5);
+      }
+
+      // Day-by-Day Schedule
+      if (days.length > 0) {
+        drawSectionTitle('Detailed Day-by-Day Itinerary');
+        days.forEach((d, idx) => {
+          ensurePageSpace(doc, 55);
+          const dayNum = d.day || idx + 1;
+          const dTitle = cleanPdfText(d.title || `Day ${dayNum} Plan`);
+          const dDesc = cleanPdfText(d.description || '');
+
+          doc.fillColor(brandColor).font('Helvetica-Bold').fontSize(10.5)
+            .text(`Day ${dayNum}: ${dTitle}`, leftX + 4, doc.y, { width: pageW - 8 });
+          if (dDesc) {
+            doc.moveDown(0.15);
+            doc.fillColor('#475569').font('Helvetica').fontSize(9.5)
+              .text(dDesc, leftX + 12, doc.y, { width: pageW - 16, lineGap: 3.5 });
+          }
+          doc.moveDown(0.5);
+        });
+      }
+
+      // Pickup Options
+      const pickups = Array.isArray(quotation?.pickupOptions) ? quotation.pickupOptions : [];
+      if (pickups.length > 0) {
+        drawSectionTitle('Pickup Options & Pricing');
+        pickups.forEach((opt) => {
+          const loc = cleanPdfText(opt?.location || opt?.name || '');
+          if (!loc) return;
+          ensurePageSpace(doc, 20);
+          const pStr = formatInrForPdf(opt?.price) || 'Included';
+          const rowY = doc.y;
+          doc.fillColor('#334155').font('Helvetica').fontSize(9.5).text(`-  ${loc}`, leftX + 8, rowY, { width: pageW - 130 });
+          doc.fillColor(brandColor).font('Helvetica-Bold').fontSize(9.5).text(pStr, leftX + pageW - 115, rowY, { width: 110, align: 'right' });
+          doc.y = rowY + 16;
+        });
+        doc.moveDown(0.4);
+      }
+
+      // Inclusions & Exclusions
+      const inclusions = Array.isArray(quotation?.inclusions) ? quotation.inclusions.map(cleanPdfText).filter(Boolean) : [];
+      if (inclusions.length > 0) {
+        drawSectionTitle("What's Included");
+        inclusions.forEach((inc) => {
+          ensurePageSpace(doc, 18);
+          doc.fillColor('#1e293b').font('Helvetica').fontSize(9.5).text(`+  ${inc}`, leftX + 8, doc.y, { width: pageW - 12, lineGap: 3 });
+        });
+        doc.moveDown(0.4);
+      }
+
+      const exclusions = Array.isArray(quotation?.exclusions) ? quotation.exclusions.map(cleanPdfText).filter(Boolean) : [];
+      if (exclusions.length > 0) {
+        drawSectionTitle("What's Not Included");
+        exclusions.forEach((exc) => {
+          ensurePageSpace(doc, 18);
+          doc.fillColor('#475569').font('Helvetica').fontSize(9.5).text(`x  ${exc}`, leftX + 8, doc.y, { width: pageW - 12, lineGap: 3 });
+        });
+        doc.moveDown(0.4);
+      }
+
+      // Custom Sections (Policies, Highlights Box, Notes)
+      const customSections = Array.isArray(quotation?.customSections) ? quotation.customSections : [];
+      customSections.forEach((sec) => {
+        const sTitle = cleanPdfText(sec?.title);
+        const style = sec?.style === 'highlight' || sec?.style === 'paragraph' ? sec.style : 'list';
+        const items = Array.isArray(sec?.items) ? sec.items.map(cleanPdfText).filter(Boolean) : [];
+        const bodyText = cleanPdfText(sec?.text || '');
+        if (!sTitle && items.length === 0 && !bodyText) return;
+
+        if (style === 'highlight') {
+          const contentStr = items.length > 0 ? items.map((it) => `-  ${it}`).join('\n') : bodyText;
+          doc.font('Helvetica').fontSize(9.5);
+          const textH = doc.heightOfString(contentStr || '-', { width: pageW - 28, lineGap: 3 });
+          const boxH = Math.max(44, textH + (sTitle ? 34 : 18));
+          ensurePageSpace(doc, boxH + 12);
+
+          const boxY = doc.y + 4;
+          doc.roundedRect(leftX, boxY, pageW, boxH, 7).fillAndStroke('#fffbeb', '#fde68a');
+          doc.rect(leftX, boxY, 4, boxH).fill('#d97706');
+          let innerY = boxY + 10;
+          if (sTitle) {
+            doc.fillColor('#92400e').font('Helvetica-Bold').fontSize(10.5)
+              .text(sTitle, leftX + 14, innerY, { width: pageW - 24 });
+            innerY = doc.y + 4;
+          }
+          if (contentStr) {
+            doc.fillColor('#78350f').font('Helvetica').fontSize(9.5)
+              .text(contentStr, leftX + 14, innerY, { width: pageW - 28, lineGap: 3 });
+          }
+          doc.y = boxY + boxH + 10;
+        } else if (style === 'paragraph') {
+          if (sTitle) drawSectionTitle(sTitle);
+          if (bodyText) {
+            ensurePageSpace(doc, 30);
+            doc.fillColor('#334155').font('Helvetica').fontSize(9.5)
+              .text(bodyText, leftX + 4, doc.y, { width: pageW - 8, lineGap: 3.5 });
+            doc.moveDown(0.5);
+          }
+        } else {
+          if (sTitle) drawSectionTitle(sTitle);
+          const listRows = items.length > 0 ? items : bodyText.split('\n').map(cleanPdfText).filter(Boolean);
+          listRows.forEach((line) => {
+            ensurePageSpace(doc, 18);
+            doc.fillColor('#334155').font('Helvetica').fontSize(9.5)
+              .text(`-  ${line}`, leftX + 8, doc.y, { width: pageW - 12, lineGap: 3 });
+          });
+          doc.moveDown(0.4);
+        }
+      });
+
+      // Closing Footer
+      ensurePageSpace(doc, 40);
+      doc.moveDown(0.8);
+      const footerLine = cleanPdfText(settings?.invoiceFooter || `Prepared by ${companyName}`);
+      doc.fillColor('#94a3b8').font('Helvetica-Oblique').fontSize(8.5)
+        .text(footerLine, leftX, doc.y, { align: 'center', width: pageW });
+
+      doc.end();
+    } catch (err) {
+      reject(err);
+    }
+  });
+}
+
 module.exports = {
   fetchCoverImages,
   buildItineraryPdf,
+  buildQuotationPdf,
   itineraryFileName,
   buildSimpleWhatsappItineraryPdf,
 };

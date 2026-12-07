@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import * as quotationService from '../services/quotationService';
 import { formatCurrency } from '../utils/formatters';
-import { Plane, ChevronDown, CheckCircle2, XCircle, MapPin, ShieldCheck, Calendar, CalendarDays, Sparkles, Navigation, Users } from 'lucide-react';
+import { Plane, ChevronDown, CheckCircle2, XCircle, MapPin, ShieldCheck, Calendar, CalendarDays, Sparkles, Navigation, Users, FileText } from 'lucide-react';
 import { useToast } from '../hooks/useToast.jsx';
 
 export default function QuotationPreview() {
@@ -69,12 +69,16 @@ export default function QuotationPreview() {
   return (
     <div className="min-h-screen bg-gradient-to-b from-slate-50 to-white pb-20 font-sans">
       {/* Top Navbar */}
-      <div className="absolute top-0 left-0 right-0 z-10 px-6 py-4 flex items-center justify-between">
+      <div className="absolute top-0 left-0 right-0 z-10 px-4 sm:px-6 py-4 flex items-center justify-between">
         {settings.companyLogoUrl ? (
-          <img src={settings.companyLogoUrl} alt="Logo" className="h-10 object-contain bg-white/90 rounded-lg px-3 py-1.5 shadow-sm backdrop-blur-sm" />
+          <img
+            src={settings.companyLogoUrl}
+            alt={settings.companyName || 'Logo'}
+            className="h-11 sm:h-12 w-auto max-w-[170px] object-contain rounded-xl drop-shadow-[0_2px_10px_rgba(0,0,0,0.45)]"
+          />
         ) : (
-          <div className="h-10 flex items-center gap-2 font-bold text-white text-lg bg-black/30 px-3 py-1.5 rounded-lg backdrop-blur-md">
-            <Plane size={20} />
+          <div className="h-10 flex items-center gap-2 font-bold text-white text-base sm:text-lg bg-black/35 px-3 py-1.5 rounded-xl backdrop-blur-md">
+            <Plane size={18} />
             {settings.companyName || 'EzzySync Travels'}
           </div>
         )}
@@ -152,43 +156,82 @@ export default function QuotationPreview() {
           </div>
         </div>
 
-        {/* Departure & Tour Availability Banner */}
+        {/* Departure & Tour Availability Card */}
         {((quotation.departureDays && quotation.departureDays.length > 0) || (quotation.tripTypes && quotation.tripTypes.length > 0)) && (
-          <div className="bg-white border border-slate-200 rounded-2xl p-4.5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-            <div className="flex items-center gap-3">
-              <div className="p-2.5 rounded-xl bg-brand-50 text-brand-700 shrink-0">
-                <CalendarDays size={18} />
+          <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
+            <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-slate-100">
+              {/* Departure Schedule */}
+              <div className="p-4 sm:p-5 flex items-start gap-3">
+                <div className="p-2.5 rounded-xl bg-blue-50 text-blue-600 shrink-0">
+                  <CalendarDays size={18} />
+                </div>
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                    Departure Schedule
+                  </span>
+                  <p className="text-xs font-bold text-slate-800 leading-snug">
+                    {quotation.departureDays?.length === 7
+                      ? 'Daily Departures Available'
+                      : quotation.departureDays?.length > 0
+                        ? `Weekly Departures`
+                        : 'Flexible / Custom Dates'}
+                  </p>
+                  {quotation.departureDays?.length === 7 ? (
+                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                      Every Day (Mon – Sun)
+                    </span>
+                  ) : quotation.departureDays?.length > 0 ? (
+                    <div className="flex flex-wrap gap-1.5 pt-0.5">
+                      {quotation.departureDays.map((day) => (
+                        <span
+                          key={day}
+                          className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200"
+                        >
+                          Every {day}
+                        </span>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
               </div>
-              <div>
-                <span className="font-bold text-slate-800 block text-xs">
-                  {quotation.departureDays?.length === 7
-                    ? 'Daily Departures Available'
-                    : quotation.departureDays?.length > 0
-                    ? `Departs Weekly on ${quotation.departureDays.join(', ')}`
-                    : 'Custom Departure Dates'}
-                </span>
-                <span className="text-slate-500 text-[11px]">
-                  {quotation.tripTypes?.includes('group') && quotation.tripTypes?.includes('customized')
-                    ? 'Available both as a Fixed Group Batch & 100% Customized Private Tour'
-                    : quotation.tripTypes?.includes('group')
-                    ? 'Fixed Group Batch departures'
-                    : quotation.tripTypes?.includes('customized')
-                    ? '100% Customized Private Tour'
-                    : 'Contact us for departures and customization'}
-                </span>
-              </div>
-            </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
-              {quotation.departureDays?.length === 7 ? (
-                <span className="px-3 py-1 rounded-full text-[11px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-200">
-                  Daily
-                </span>
-              ) : quotation.departureDays?.length > 0 ? (
-                <span className="px-3 py-1 rounded-full text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
-                  {quotation.departureDays.join(', ')}
-                </span>
-              ) : null}
+              {/* Tour Format / Batch Availability */}
+              <div className="p-4 sm:p-5 flex items-start gap-3">
+                <div className="p-2.5 rounded-xl bg-violet-50 text-violet-600 shrink-0">
+                  <Users size={18} />
+                </div>
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                    Tour Availability
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {quotation.tripTypes?.includes('group') && (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-brand-50 text-brand-700 border border-brand-200">
+                        <Users size={11} /> Fixed Group Batch
+                      </span>
+                    )}
+                    {quotation.tripTypes?.includes('customized') && (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-violet-50 text-violet-700 border border-violet-200">
+                        <Sparkles size={11} /> Customized Private
+                      </span>
+                    )}
+                    {(!quotation.tripTypes || quotation.tripTypes.length === 0) && (
+                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600">
+                        On Request
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-slate-500 leading-snug">
+                    {quotation.tripTypes?.includes('group') && quotation.tripTypes?.includes('customized')
+                      ? 'Book seats in a scheduled batch or request a private customized trip.'
+                      : quotation.tripTypes?.includes('group')
+                        ? 'Join fellow travelers on fixed group departures.'
+                        : quotation.tripTypes?.includes('customized')
+                          ? '100% private trip tailored to your preferred dates.'
+                          : 'Contact us for batch and private tour options.'}
+                  </p>
+                </div>
+              </div>
             </div>
           </div>
         )}
@@ -320,6 +363,81 @@ export default function QuotationPreview() {
                 </li>
               ))}
             </ul>
+          </div>
+        )}
+
+        {/* Custom Sections & Policies */}
+        {Array.isArray(quotation.customSections) && quotation.customSections.length > 0 && (
+          <div className="space-y-4">
+            {quotation.customSections.map((sec, idx) => {
+              const title = sec?.title;
+              const style = sec?.style || 'list';
+              const items = Array.isArray(sec?.items) ? sec.items.filter(Boolean) : [];
+              const text = sec?.text || '';
+              if (!title && items.length === 0 && !text) return null;
+
+              if (style === 'highlight') {
+                return (
+                  <div
+                    key={sec.id || idx}
+                    className="bg-amber-50/80 border border-amber-200 border-l-4 border-l-amber-500 rounded-2xl p-5 shadow-sm"
+                  >
+                    {title && (
+                      <h4 className="text-xs font-bold text-amber-900 uppercase tracking-wider flex items-center gap-1.5 mb-2">
+                        <Sparkles size={14} className="text-amber-600" />
+                        {title}
+                      </h4>
+                    )}
+                    {items.length > 0 ? (
+                      <ul className="space-y-1.5">
+                        {items.map((item, i) => (
+                          <li key={i} className="flex items-start gap-2 text-xs text-amber-950 font-medium">
+                            <span className="text-amber-600 font-bold mt-0.5">•</span>
+                            <span>{item}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="text-xs text-amber-950 whitespace-pre-line leading-relaxed font-medium">{text}</p>
+                    )}
+                  </div>
+                );
+              }
+
+              if (style === 'paragraph') {
+                return (
+                  <div key={sec.id || idx} className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
+                    {title && (
+                      <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1.5 mb-2.5">
+                        <FileText size={14} style={{ color: brandColor }} />
+                        {title}
+                      </h4>
+                    )}
+                    <p className="text-xs text-slate-600 whitespace-pre-line leading-relaxed">{text}</p>
+                  </div>
+                );
+              }
+
+              const bulletLines = items.length > 0 ? items : text.split('\n').map((l) => l.trim()).filter(Boolean);
+              return (
+                <div key={sec.id || idx} className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
+                  {title && (
+                    <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1.5 mb-3">
+                      <FileText size={14} style={{ color: brandColor }} />
+                      {title}
+                    </h4>
+                  )}
+                  <ul className="space-y-2">
+                    {bulletLines.map((item, i) => (
+                      <li key={i} className="flex items-start gap-2 text-xs text-slate-600">
+                        <span className="w-1.5 h-1.5 rounded-full shrink-0 mt-1.5" style={{ backgroundColor: brandColor }} />
+                        <span>{item}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              );
+            })}
           </div>
         )}
 

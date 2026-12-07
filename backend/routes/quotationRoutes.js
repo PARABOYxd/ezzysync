@@ -15,6 +15,7 @@ router.post('/:id/accept-public', publicLimiter, ctrl.accept);
 // Authenticated CRM team routes
 router.use(requireAuth);
 router.get('/', requirePermission('quotations', 'read'), ctrl.list);
+router.get('/:id/download-pdf', requirePermission('quotations', 'read'), ctrl.downloadPdf);
 router.get('/:id', requirePermission('quotations', 'read'), ctrl.getOne);
 router.post('/', requirePermission('quotations', 'create'), quotationValidators, validate, ctrl.create);
 router.put('/:id', requirePermission('quotations', 'update'), quotationValidators, validate, ctrl.update);

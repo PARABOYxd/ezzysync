@@ -40,11 +40,12 @@ router.get('/me', async (req, res, next) => {
     const { tenantId } = req.user;
     const limits = await planService.getTenantPlanLimits(tenantId);
 
-    const [seatsUsed, bookingsUsed, brochurePdfsUsed, aiUsage] = await Promise.all([
+    const [seatsUsed, bookingsUsed, brochurePdfsUsed, aiUsage, pdfUsage] = await Promise.all([
       planRepository.countTeamMembers(tenantId),
       planRepository.countActiveBookings(tenantId),
       planRepository.countBrochurePdfs(tenantId),
       require('../services/aiUsageService').getUsage(tenantId),
+      require('../services/pdfDownloadUsageService').getUsage(tenantId),
     ]);
 
     res.json({
@@ -60,6 +61,8 @@ router.get('/me', async (req, res, next) => {
       limits: {
         maxTeamMembers: limits.maxTeamMembers,
         maxBookings: limits.maxBookings,
+        maxBrochurePdfs: limits.maxBrochurePdfs ?? 5,
+        maxPdfDownloads: limits.maxPdfDownloads ?? 0,
         canUseAi: limits.canUseAi,
         aiActionsPerMonth: limits.aiActionsPerMonth ?? 0,
         canDownloadInvoice: limits.canDownloadInvoice,
@@ -72,6 +75,8 @@ router.get('/me', async (req, res, next) => {
         teamMembers: seatsUsed,
         bookings: bookingsUsed,
         brochurePdfs: brochurePdfsUsed,
+        pdfDownloads: pdfUsage.used,
+        pdfDownloadsResetOn: pdfUsage.resetsOn,
         // This month's AI actions, for the meter on the plan page and the AI buttons.
         aiActions: aiUsage.used,
         aiActionsResetOn: aiUsage.resetsOn,

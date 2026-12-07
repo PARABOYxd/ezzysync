@@ -8,6 +8,30 @@ const planRepository = require('../repositories/planRepository');
 const r2Service = require('./r2Service');
 
 const VALID_SHARE_PREFS = new Set(['uploaded_pdf', 'crm_pdf', 'crm_link']);
+const VALID_SECTION_STYLES = new Set(['list', 'highlight', 'paragraph']);
+
+function normalizeCustomSections(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((sec, idx) => {
+      if (!sec || typeof sec !== 'object') return null;
+      const title = String(sec.title || '').trim();
+      const style = VALID_SECTION_STYLES.has(sec.style) ? sec.style : 'list';
+      const items = Array.isArray(sec.items)
+        ? sec.items.map((x) => String(x || '').trim()).filter(Boolean)
+        : [];
+      const text = String(sec.text || '').trim();
+      if (!title && items.length === 0 && !text) return null;
+      return {
+        id: String(sec.id || `sec-${idx + 1}`),
+        title,
+        style,
+        items,
+        text,
+      };
+    })
+    .filter(Boolean);
+}
 
 function normalizeSharePreference(pref, brochurePdfUrl) {
   if (VALID_SHARE_PREFS.has(pref)) {
@@ -81,6 +105,7 @@ function rowToQuotation(row) {
     brochurePdfUrl: row.brochure_pdf_url || '',
     brochurePdfName: row.brochure_pdf_name || '',
     sharePreference: normalizeSharePreference(row.share_preference, row.brochure_pdf_url),
+    customSections: normalizeCustomSections(row.custom_sections),
   };
 }
 
@@ -110,6 +135,7 @@ async function createQuotation(tenantId, data) {
     brochurePdfUrl,
     brochurePdfName,
     sharePreference,
+    customSections: normalizeCustomSections(data.customSections),
   }, customerId);
   return rowToQuotation(row);
 }
@@ -193,6 +219,7 @@ async function updateQuotation(tenantId, quotationId, updates) {
   merged.brochurePdfUrl = String(merged.brochurePdfUrl || '').trim();
   merged.brochurePdfName = merged.brochurePdfUrl ? String(merged.brochurePdfName || '').trim() : '';
   merged.sharePreference = normalizeSharePreference(merged.sharePreference, merged.brochurePdfUrl);
+  merged.customSections = normalizeCustomSections(merged.customSections);
 
   await enforceBrochurePdfQuota(tenantId, merged.brochurePdfUrl, existing.brochurePdfUrl);
 
@@ -340,6 +367,41 @@ async function syncPdfToAi(tenantId, quotationId) {
   return quotationPlan;
 }
 
+async function downloadQuotationPdf(tenantId, quotationId) {
+  const quotation = await getQuotationById(tenantId, quotationId);
+  if (!quotation) {
+    const err = new Error('Quotation not found.');
+    err.status = 404;
+    throw err;
+  }
+
+  const pdfDownloadUsageService = require('./pdfDownloadUsageService');
+  const allowance = await pdfDownloadUsageService.tryConsume(tenantId);
+  if (!allowance.ok) {
+    const msg = allowance.reason === 'plan'
+      ? 'Branded itinerary PDF download is available on paid plans (Solo & Pro) and active Trial. Upgrade your plan to unlock downloads.'
+      : `Monthly PDF download limit reached (${allowance.used}/${allowance.limit}). Resets on ${allowance.resetsOn} or upgrade to Pro for higher limits.`;
+    const err = new Error(msg);
+    err.status = allowance.reason === 'plan' ? 403 : 402;
+    throw err;
+  }
+
+  try {
+    const settingsService = require('./settingsService');
+    const itineraryPdfService = require('./itineraryPdfService');
+    const settings = await settingsService.getSettings(tenantId);
+    const buffer = await itineraryPdfService.buildQuotationPdf(quotation, settings);
+    return {
+      buffer,
+      fileName: itineraryPdfService.itineraryFileName(quotation.tripName || quotation.quotationId),
+      usage: allowance,
+    };
+  } catch (err) {
+    await pdfDownloadUsageService.refund(tenantId);
+    throw err;
+  }
+}
+
 module.exports = {
   createQuotation,
   getQuotationById,
@@ -351,4 +413,5 @@ module.exports = {
   getDashboardStats,
   duplicateQuotation,
   syncPdfToAi,
+  downloadQuotationPdf,
 };
