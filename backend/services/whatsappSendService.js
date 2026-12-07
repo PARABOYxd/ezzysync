@@ -414,6 +414,21 @@ async function sendQuotationPdf(
     }
   }
 
+  if (resolvedQuotation) {
+    const quotationService = require('./quotationService');
+    const cachedPdf = await quotationService.getOrBuildCachedCatalogPdf(tenantId, resolvedQuotation);
+    return sendText(tenantId, {
+      chat,
+      messageText: finalCaption,
+      mediaBuffer: cachedPdf.buffer,
+      fileName: cachedPdf.fileName,
+      mimeType: 'application/pdf',
+      userId,
+      sender,
+      storedMediaRef: cachedPdf.storedMediaRef,
+    });
+  }
+
   if (!daysText) {
     const err = new Error('This itinerary has no day-by-day schedule or uploaded PDF to send.');
     err.status = 400;

@@ -474,6 +474,8 @@ async function ensureSchema() {
     await query(`ALTER TABLE quotations ADD COLUMN IF NOT EXISTS share_preference TEXT DEFAULT 'crm_link';`);
     await query(`ALTER TABLE quotations ADD COLUMN IF NOT EXISTS custom_sections JSONB DEFAULT '[]'::jsonb;`);
     await query(`ALTER TABLE quotations ADD COLUMN IF NOT EXISTS gallery_urls JSONB DEFAULT '[]'::jsonb;`);
+    await query(`ALTER TABLE quotations ADD COLUMN IF NOT EXISTS generated_pdf_ref TEXT DEFAULT '';`);
+    await query(`ALTER TABLE quotations ADD COLUMN IF NOT EXISTS generated_pdf_at TIMESTAMPTZ DEFAULT NULL;`);
   } catch (err) {
     logger.warn({ err }, 'Note adding departure_days and trip_types to quotations');
   }

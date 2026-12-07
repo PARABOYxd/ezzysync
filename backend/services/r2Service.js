@@ -195,6 +195,30 @@ async function uploadPrivateFile(fileBuffer, originalName, mimeType, subFolder =
   return `${PRIVATE_PREFIX}${key}`;
 }
 
+/**
+ * Stores/overwrites a file at an exact deterministic private key (e.g. cached
+ * catalog PDF per itinerary), so repeated WhatsApp sends reuse 1 R2 object and
+ * itinerary updates overwrite cleanly without leaving duplicate copies.
+ */
+async function uploadPrivateFileAtKey(fileBuffer, exactKey, mimeType = 'application/pdf') {
+  const cleanKey = String(exactKey || '').replace(/^\/+/, '');
+  if (!isSafeKey(cleanKey)) {
+    throw new Error('Invalid storage key for private file upload.');
+  }
+
+  if (isR2Configured && s3Client) {
+    try {
+      await putToR2(privateBucketName, cleanKey, fileBuffer, mimeType);
+      return `${PRIVATE_PREFIX}${cleanKey}`;
+    } catch (err) {
+      logger.error({ err, key: cleanKey }, '[r2Service] Deterministic R2 upload failed, falling back to local storage');
+    }
+  }
+
+  writeLocal(PRIVATE_LOCAL_DIR, cleanKey, fileBuffer);
+  return `${PRIVATE_PREFIX}${cleanKey}`;
+}
+
 // Derived rather than reusing JWT_SECRET directly, so a media signature can
 // never be mistaken for anything else signed with the same secret.
 const signingKey = crypto.createHash('sha256').update(`media-links:${env.jwtSecret}`).digest();
@@ -395,6 +419,7 @@ module.exports = {
   uploadImage,
   uploadFile,
   uploadPrivateFile,
+  uploadPrivateFileAtKey,
   resolveMediaUrl,
   verifyMediaLink,
   openPrivateFile,

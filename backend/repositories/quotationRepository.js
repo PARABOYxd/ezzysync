@@ -67,6 +67,7 @@ async function updateQuotation(tenantId, quotationId, merged) {
        highlights = $13, pickup_options = $14, banner_url = $15, related_quotations = $16,
        hotel_cost_per_pax = $17, flight_cost_per_pax = $18, transport_cost_per_pax = $19, other_cost_per_pax = $20, cost_template_id = $21,
        departure_days = $22, trip_types = $23, brochure_pdf_url = $24, brochure_pdf_name = $25, share_preference = $26, custom_sections = $27, gallery_urls = $28,
+       generated_pdf_at = NULL,
        updated_at = now()
      WHERE tenant_id = $9 AND quotation_id = $10
      RETURNING *`,
@@ -111,6 +112,39 @@ async function countByBrochurePdfUrl(tenantId, pdfUrl) {
     [tenantId, pdfUrl]
   );
   return rows[0]?.count || 0;
+}
+
+async function updateGeneratedPdfCache(tenantId, quotationId, { ref, generatedAt = new Date() }) {
+  const { rows } = await query(
+    `UPDATE quotations
+     SET generated_pdf_ref = $1, generated_pdf_at = $2
+     WHERE tenant_id = $3 AND quotation_id = $4
+     RETURNING *`,
+    [ref || '', generatedAt || null, tenantId, quotationId]
+  );
+  return rows[0] || null;
+}
+
+async function invalidateGeneratedPdfsForTenant(tenantId) {
+  await query(
+    `UPDATE quotations
+     SET generated_pdf_at = NULL
+     WHERE tenant_id = $1 AND COALESCE(generated_pdf_ref, '') <> ''`,
+    [tenantId]
+  );
+}
+
+async function countMessagesUsingMediaRef(tenantId, mediaRef) {
+  if (!mediaRef) return 0;
+  try {
+    const { rows } = await query(
+      `SELECT COUNT(*)::int AS count FROM whatsapp_messages WHERE tenant_id = $1 AND media_url = $2`,
+      [tenantId, mediaRef]
+    );
+    return rows[0]?.count || 0;
+  } catch {
+    return 0;
+  }
 }
 
 async function deleteQuotation(tenantId, quotationId) {
@@ -188,4 +222,7 @@ module.exports = {
   deleteQuotation,
   listQuotationsPaged,
   countByBrochurePdfUrl,
+  updateGeneratedPdfCache,
+  invalidateGeneratedPdfsForTenant,
+  countMessagesUsingMediaRef,
 };

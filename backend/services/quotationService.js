@@ -141,6 +141,8 @@ function rowToQuotation(row) {
     sharePreference: normalizeSharePreference(row.share_preference, row.brochure_pdf_url),
     customSections: normalizeCustomSections(row.custom_sections),
     galleryUrls: normalizeGalleryUrls(row.gallery_urls),
+    generatedPdfRef: row.generated_pdf_ref || '',
+    generatedPdfAt: row.generated_pdf_at || null,
   };
 }
 
@@ -295,6 +297,13 @@ async function deleteQuotation(tenantId, quotationId) {
   const row = await quotationRepository.deleteQuotation(tenantId, quotationId);
   if (existing.brochurePdfUrl) {
     cleanupUnusedPdf(tenantId, existing.brochurePdfUrl);
+  }
+  if (existing.generatedPdfRef) {
+    quotationRepository.countMessagesUsingMediaRef(tenantId, existing.generatedPdfRef)
+      .then((cnt) => {
+        if (cnt === 0) return r2Service.deleteStoredFile(existing.generatedPdfRef);
+      })
+      .catch(() => {});
   }
   return rowToQuotation(row);
 }
@@ -502,6 +511,63 @@ async function consumeSignedPdfDownload({ tenantId, quotationId, exp, sig }) {
   return result;
 }
 
+/**
+ * Returns the colorful CRM-generated brochure PDF for WhatsApp sharing, cached
+ * at a deterministic R2 key (`whatsapp/catalog-pdfs/<tenant>/<quotationId>/<slug>.pdf`).
+ * Sending to 100 leads reuses 1 single R2 object; editing the quotation or
+ * agency branding clears `generatedPdfAt`, so the next send overwrites cleanly.
+ */
+async function getOrBuildCachedCatalogPdf(tenantId, quotation) {
+  const itineraryPdfService = require('./itineraryPdfService');
+  const fileName = itineraryPdfService.itineraryFileName(quotation.tripName || quotation.quotationId);
+  const exactKey = `whatsapp/catalog-pdfs/${tenantId}/${quotation.quotationId}/${fileName}`;
+  const expectedRef = `${r2Service.PRIVATE_PREFIX}${exactKey}`;
+
+  const isCacheFresh = Boolean(
+    quotation.generatedPdfRef === expectedRef &&
+    quotation.generatedPdfAt &&
+    (!quotation.updatedAt || new Date(quotation.generatedPdfAt).getTime() >= new Date(quotation.updatedAt).getTime())
+  );
+
+  if (isCacheFresh) {
+    const existing = await r2Service.readStoredBuffer(quotation.generatedPdfRef);
+    if (existing?.buffer && existing.buffer.length > 0) {
+      return {
+        buffer: existing.buffer,
+        fileName,
+        storedMediaRef: quotation.generatedPdfRef,
+        cached: true,
+      };
+    }
+  }
+
+  const settingsService = require('./settingsService');
+  const settings = await settingsService.getSettings(tenantId);
+  const buffer = await itineraryPdfService.buildQuotationPdf(quotation, settings);
+  const storedRef = await r2Service.uploadPrivateFileAtKey(buffer, exactKey, 'application/pdf');
+
+  // If trip name changed cleanly, delete the old unused slug key if no chats point to it
+  if (quotation.generatedPdfRef && quotation.generatedPdfRef !== storedRef) {
+    quotationRepository.countMessagesUsingMediaRef(tenantId, quotation.generatedPdfRef)
+      .then((cnt) => {
+        if (cnt === 0) return r2Service.deleteStoredFile(quotation.generatedPdfRef);
+      })
+      .catch(() => {});
+  }
+
+  await quotationRepository.updateGeneratedPdfCache(tenantId, quotation.quotationId, {
+    ref: storedRef,
+    generatedAt: new Date(),
+  }).catch(() => {});
+
+  return {
+    buffer,
+    fileName,
+    storedMediaRef: storedRef,
+    cached: false,
+  };
+}
+
 module.exports = {
   createQuotation,
   getQuotationById,
@@ -516,4 +582,5 @@ module.exports = {
   downloadQuotationPdf,
   issuePdfDownloadLink,
   consumeSignedPdfDownload,
+  getOrBuildCachedCatalogPdf,
 };
