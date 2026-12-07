@@ -45,7 +45,7 @@ export function ToastProvider({ children, initialError = null }) {
   return (
     <ToastContext.Provider value={toast}>
       {children}
-      <div className="fixed bottom-4 right-4 z-[100] flex flex-col gap-2 w-80 max-w-[90vw]">
+      <div className="fixed bottom-20 sm:bottom-5 left-1/2 -translate-x-1/2 sm:left-auto sm:translate-x-0 sm:right-4 z-[120] flex flex-col gap-2 w-80 max-w-[92vw] pointer-events-none">
         {toasts.map((t) => (
           <div
             key={t.id}
@@ -54,7 +54,7 @@ export function ToastProvider({ children, initialError = null }) {
             title="Click to dismiss"
             // whitespace-pre-line so the reference id lands on its own line;
             // break-words so a long id cannot push the toast off screen.
-            className={`rounded-xl px-4 py-3 shadow-soft text-sm font-medium text-white animate-[fadeIn_.2s_ease] cursor-pointer whitespace-pre-line break-words ${
+            className={`pointer-events-auto rounded-xl px-4 py-3 shadow-soft text-sm font-medium text-white animate-[fadeIn_.2s_ease] cursor-pointer whitespace-pre-line break-words ${
               t.type === 'success' ? 'bg-emerald-600' : t.type === 'error' ? 'bg-red-600' : t.type === 'warning' ? 'bg-amber-600' : 'bg-slate-800'
             }`}
           >

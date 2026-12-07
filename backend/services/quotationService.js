@@ -8,7 +8,7 @@ const planRepository = require('../repositories/planRepository');
 const r2Service = require('./r2Service');
 
 const VALID_SHARE_PREFS = new Set(['uploaded_pdf', 'crm_pdf', 'crm_link']);
-const VALID_SECTION_STYLES = new Set(['list', 'highlight', 'paragraph']);
+const VALID_SECTION_STYLES = new Set(['list', 'highlight', 'paragraph', 'key_value']);
 
 function normalizeCustomSections(raw) {
   if (!Array.isArray(raw)) return [];
@@ -20,13 +20,22 @@ function normalizeCustomSections(raw) {
       const items = Array.isArray(sec.items)
         ? sec.items.map((x) => String(x || '').trim()).filter(Boolean)
         : [];
+      const pairs = Array.isArray(sec.pairs)
+        ? sec.pairs
+            .map((p) => ({
+              label: String(p?.label || '').trim(),
+              value: String(p?.value || '').trim(),
+            }))
+            .filter((p) => p.label || p.value)
+        : [];
       const text = String(sec.text || '').trim();
-      if (!title && items.length === 0 && !text) return null;
+      if (!title && items.length === 0 && pairs.length === 0 && !text) return null;
       return {
         id: String(sec.id || `sec-${idx + 1}`),
         title,
         style,
         items,
+        pairs,
         text,
       };
     })

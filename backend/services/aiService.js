@@ -601,9 +601,14 @@ function formatPackagesForPrompt(itineraries, { maxPackages = 4, maxDays = 8, fo
         .slice(0, 3)
         .map((s) => {
           const title = String(s?.title || '').trim();
-          const body = Array.isArray(s?.items) && s.items.length > 0
-            ? s.items.slice(0, 3).join('; ')
-            : String(s?.text || '').replace(/\s+/g, ' ').trim();
+          const pairsStr = Array.isArray(s?.pairs) && s.pairs.length > 0
+            ? s.pairs.slice(0, 4).map((p) => `${p?.label || ''}: ${p?.value || ''}`).join('; ')
+            : '';
+          const body = pairsStr || (
+            Array.isArray(s?.items) && s.items.length > 0
+              ? s.items.slice(0, 3).join('; ')
+              : String(s?.text || '').replace(/\s+/g, ' ').trim()
+          );
           if (!title && !body) return '';
           return `${title || 'Note'}: ${body.slice(0, 110)}`;
         })

@@ -20,16 +20,20 @@ const PDF_DOWNLOAD_LIMITS = {
 };
 
 function getMaxBrochurePdfsForPlan(planId) {
-  const key = String(planId || 'FREE').toUpperCase();
+  const key = String(planId || 'FREE').toUpperCase().trim();
   if (key === 'SUSPENDED' || key === 'PAUSED' || key === 'EXPIRED') return 0;
   if (BROCHURE_PDF_LIMITS[key] !== undefined) return BROCHURE_PDF_LIMITS[key];
+  if (key.startsWith('SOLO')) return BROCHURE_PDF_LIMITS.SOLO;
+  if (key.startsWith('FREE')) return BROCHURE_PDF_LIMITS.FREE;
   return 100;
 }
 
 function getMaxPdfDownloadsForPlan(planId) {
-  const key = String(planId || 'FREE').toUpperCase();
+  const key = String(planId || 'FREE').toUpperCase().trim();
   if (key === 'SUSPENDED' || key === 'PAUSED' || key === 'EXPIRED') return 0;
   if (PDF_DOWNLOAD_LIMITS[key] !== undefined) return PDF_DOWNLOAD_LIMITS[key];
+  if (key.startsWith('SOLO')) return PDF_DOWNLOAD_LIMITS.SOLO;
+  if (key.startsWith('FREE')) return PDF_DOWNLOAD_LIMITS.FREE;
   return 200;
 }
 
