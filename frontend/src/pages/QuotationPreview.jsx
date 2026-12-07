@@ -1,15 +1,26 @@
 import React, { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import * as quotationService from '../services/quotationService';
+import { API_BASE_URL } from '../services/api';
 import { formatCurrency } from '../utils/formatters';
-import { Plane, ChevronDown, CheckCircle2, XCircle, MapPin, ShieldCheck, Calendar, CalendarDays, Sparkles, Navigation, Users, FileText } from 'lucide-react';
+import { Plane, ChevronDown, CheckCircle2, XCircle, MapPin, ShieldCheck, Calendar, CalendarDays, Sparkles, Navigation, Users, FileText, Home, Utensils, Camera, X } from 'lucide-react';
 import { useToast } from '../hooks/useToast.jsx';
+
+const resolveMediaUrl = (url) => {
+  if (!url) return '';
+  if (url.includes('/uploads/')) {
+    const relativePath = url.substring(url.indexOf('/uploads/'));
+    return `${API_BASE_URL.replace('/api', '')}${relativePath}`;
+  }
+  return url;
+};
 
 export default function QuotationPreview() {
   const { uuid } = useParams();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [expandedDay, setExpandedDay] = useState(1);
+  const [lightboxUrl, setLightboxUrl] = useState(null);
   const [errorMsg, setErrorMsg] = useState('');
   const [accepting, setAccepting] = useState(false);
   const [accepted, setAccepted] = useState(false);
@@ -298,10 +309,26 @@ export default function QuotationPreview() {
                     </button>
 
                     {isExpanded && (
-                      <div className="px-5 pb-5 pl-5 sm:pl-[4.25rem] border-t border-slate-100 pt-3 bg-slate-50/30">
+                      <div className="px-5 pb-5 pl-5 sm:pl-[4.25rem] border-t border-slate-100 pt-3 bg-slate-50/30 space-y-2.5">
                         <p className="text-xs text-slate-600 whitespace-pre-line leading-relaxed">
                           {d.description || 'Outline details not specified.'}
                         </p>
+                        {(String(d.stay || '').trim() || String(d.meals || '').trim()) && (
+                          <div className="flex flex-wrap gap-2 pt-0.5">
+                            {String(d.stay || '').trim() && (
+                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-teal-50 text-teal-800 border border-teal-200/80">
+                                <Home size={11} className="text-teal-600 shrink-0" />
+                                Stay: {d.stay}
+                              </span>
+                            )}
+                            {String(d.meals || '').trim() && (
+                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200/80">
+                                <Utensils size={11} className="text-amber-600 shrink-0" />
+                                Meals: {d.meals}
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
@@ -363,6 +390,35 @@ export default function QuotationPreview() {
                 </li>
               ))}
             </ul>
+          </div>
+        )}
+
+        {/* Trip Photo Gallery (Strictly hidden if not added) */}
+        {Array.isArray(quotation.galleryUrls) && quotation.galleryUrls.length > 0 && (
+          <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
+            <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1.5 mb-3">
+              <Camera size={14} style={{ color: brandColor }} /> Trip Gallery
+            </h4>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+              {quotation.galleryUrls.map((rawUrl, i) => {
+                const src = resolveMediaUrl(rawUrl);
+                return (
+                  <button
+                    key={i}
+                    type="button"
+                    onClick={() => setLightboxUrl(src)}
+                    className="group relative aspect-[4/3] rounded-xl overflow-hidden bg-slate-100 border border-slate-200 cursor-pointer focus:outline-none"
+                  >
+                    <img
+                      src={src}
+                      alt={`${quotation.tripName} photo ${i + 1}`}
+                      loading="lazy"
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                    />
+                  </button>
+                );
+              })}
+            </div>
           </div>
         )}
 
@@ -503,6 +559,28 @@ export default function QuotationPreview() {
         <p>{settings.companyName || 'EzzySync Travels'} | Address: {settings.address || '-'}</p>
         {settings.invoiceFooter && <p className="mt-1">{settings.invoiceFooter}</p>}
       </footer>
+
+      {lightboxUrl && (
+        <div
+          className="fixed inset-0 z-50 bg-black/85 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setLightboxUrl(null)}
+        >
+          <button
+            type="button"
+            onClick={() => setLightboxUrl(null)}
+            className="absolute top-4 right-4 w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer"
+            aria-label="Close photo"
+          >
+            <X size={20} />
+          </button>
+          <img
+            src={lightboxUrl}
+            alt="Gallery preview"
+            className="max-w-full max-h-[85vh] rounded-2xl object-contain shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          />
+        </div>
+      )}
     </div>
   );
 }

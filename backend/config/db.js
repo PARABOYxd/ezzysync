@@ -473,8 +473,16 @@ async function ensureSchema() {
     await query(`ALTER TABLE quotations ADD COLUMN IF NOT EXISTS brochure_pdf_name TEXT DEFAULT '';`);
     await query(`ALTER TABLE quotations ADD COLUMN IF NOT EXISTS share_preference TEXT DEFAULT 'crm_link';`);
     await query(`ALTER TABLE quotations ADD COLUMN IF NOT EXISTS custom_sections JSONB DEFAULT '[]'::jsonb;`);
+    await query(`ALTER TABLE quotations ADD COLUMN IF NOT EXISTS gallery_urls JSONB DEFAULT '[]'::jsonb;`);
   } catch (err) {
     logger.warn({ err }, 'Note adding departure_days and trip_types to quotations');
+  }
+
+  try {
+    await query(`ALTER TABLE settings ADD COLUMN IF NOT EXISTS default_itinerary_policies JSONB DEFAULT '[]'::jsonb;`);
+    await query(`ALTER TABLE settings ADD COLUMN IF NOT EXISTS auto_attach_default_policies BOOLEAN DEFAULT FALSE;`);
+  } catch (err) {
+    logger.warn({ err }, 'Note adding default policy columns to settings');
   }
 
   try {

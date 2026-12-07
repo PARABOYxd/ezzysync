@@ -6,6 +6,7 @@ import Textarea from '../ui/Textarea.jsx';
 import Button from '../ui/Button.jsx';
 import ImageUploadField from '../ui/ImageUploadField.jsx';
 import * as quotationService from '../../services/quotationService';
+import * as settingsService from '../../services/settingsService';
 import { useToast } from '../../hooks/useToast.jsx';
 import * as aiService from '../../services/aiService';
 import { uploadFile } from '../../services/uploadService';
@@ -21,7 +22,7 @@ import {
   MapPin, Plus, Trash, ArrowUp, ArrowDown,
   ClipboardList, Sparkles, Wand2, IndianRupee, CheckCircle2, XCircle,
   Home, Plane, Car, Tag, Calendar, CalendarDays, Users,
-  FileText, Upload, ExternalLink, Link2, Download
+  FileText, Upload, ExternalLink, Link2, Download, Camera, Utensils
 } from 'lucide-react';
 
 const resolveStoredUrl = (url) => {
@@ -42,8 +43,8 @@ const tripNameFromFilename = (name) =>
 
 const emptyForm = {
   tripName: '', priceQuote: '',
-  itineraryDays: [{ day: 1, title: 'Day 1: Arrival & Exploration', description: '' }],
-  inclusions: [], exclusions: [], highlights: [], pickupOptions: [], customSections: [],
+  itineraryDays: [{ day: 1, title: 'Day 1: Arrival & Exploration', description: '', stay: '', meals: '' }],
+  inclusions: [], exclusions: [], highlights: [], pickupOptions: [], customSections: [], galleryUrls: [],
   departureDays: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
   tripTypes: ['group', 'customized'],
   hotelCostPerPax: 0, flightCostPerPax: 0, transportCostPerPax: 0, otherCostPerPax: 0, costTemplateId: '',
@@ -65,9 +66,12 @@ export default function QuotationFormModal({ open, onClose, onSaved, quotation, 
   const [aiTheme, setAiTheme] = useState('');
   const [aiLoading, setAiLoading] = useState(false);
   const [showAiBuilder, setShowAiBuilder] = useState(false);
+  const [showBrochureSection, setShowBrochureSection] = useState(false);
   const [aiGeneratedSuccess, setAiGeneratedSuccess] = useState(false);
   const [uploadingBanner, setUploadingBanner] = useState(false);
   const [selectedBannerFile, setSelectedBannerFile] = useState(null);
+  const [uploadingGallery, setUploadingGallery] = useState(false);
+  const [defaultPolicies, setDefaultPolicies] = useState([]);
   const [uploadingBrochure, setUploadingBrochure] = useState(false);
   const [parsingItineraryPdf, setParsingItineraryPdf] = useState(false);
   const [autoExtractOnUpload, setAutoExtractOnUpload] = useState(true);
@@ -316,6 +320,7 @@ export default function QuotationFormModal({ open, onClose, onSaved, quotation, 
         brochurePdfName: quotation.brochurePdfName || '',
         sharePreference: quotation.sharePreference || (quotation.brochurePdfUrl ? 'uploaded_pdf' : 'crm_link'),
         customSections: Array.isArray(quotation.customSections) ? quotation.customSections : [],
+        galleryUrls: Array.isArray(quotation.galleryUrls) ? quotation.galleryUrls : [],
         departureDays: Array.isArray(quotation.departureDays || quotation.departure_days) && (quotation.departureDays || quotation.departure_days).length > 0
           ? (quotation.departureDays || quotation.departure_days)
           : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
@@ -325,6 +330,7 @@ export default function QuotationFormModal({ open, onClose, onSaved, quotation, 
       } : emptyForm);
       setErrors({});
       setShowAiBuilder(false);
+      setShowBrochureSection(false);
       setAiGeneratedSuccess(false);
       setAutoExtractOnUpload(!isAiLocked);
       setAiRoughIdea(quotation?.tripName || '');
@@ -338,8 +344,92 @@ export default function QuotationFormModal({ open, onClose, onSaved, quotation, 
       } else {
         setShowCosting(false);
       }
+
+      // Load saved agency default policies template & optionally auto-attach on new itinerary
+      settingsService.getSettings()
+        .then((s) => {
+          const savedPolicies = Array.isArray(s?.defaultItineraryPolicies) ? s.defaultItineraryPolicies : [];
+          setDefaultPolicies(savedPolicies);
+          if (!quotation && s?.autoAttachDefaultPolicies && savedPolicies.length > 0) {
+            const cloned = savedPolicies.map((sec, idx) => ({
+              ...sec,
+              id: `sec-${Date.now()}-${idx}`,
+              items: Array.isArray(sec.items) ? [...sec.items] : [],
+              pairs: Array.isArray(sec.pairs) ? sec.pairs.map((p) => ({ ...p })) : [],
+            }));
+            setForm((prev) => (prev.customSections?.length > 0 ? prev : { ...prev, customSections: cloned }));
+          }
+        })
+        .catch(() => {});
     }
   }, [open, quotation]);
+
+  const handleLoadDefaultPolicies = () => {
+    if (!defaultPolicies.length) return;
+    const existingTitles = new Set(
+      (form.customSections || []).map((s) => String(s?.title || '').trim().toLowerCase()).filter(Boolean)
+    );
+    const additions = defaultPolicies
+      .filter((sec) => !existingTitles.has(String(sec?.title || '').trim().toLowerCase()))
+      .map((sec, idx) => ({
+        ...sec,
+        id: `sec-${Date.now()}-${idx}`,
+        items: Array.isArray(sec.items) ? [...sec.items] : [],
+        pairs: Array.isArray(sec.pairs) ? sec.pairs.map((p) => ({ ...p })) : [],
+      }));
+
+    if (additions.length === 0) {
+      toast.info('Agency default policies are already added.');
+      return;
+    }
+    setForm((prev) => ({ ...prev, customSections: [...(prev.customSections || []), ...additions] }));
+    toast.success(`Loaded ${additions.length} default ${additions.length === 1 ? 'policy' : 'policies'}!`);
+  };
+
+  const handleGalleryUpload = async (e) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (!files.length) return;
+
+    const current = Array.isArray(form.galleryUrls) ? form.galleryUrls : [];
+    const remaining = 6 - current.length;
+    if (remaining <= 0) {
+      toast.error('Maximum 6 gallery photos allowed per itinerary.');
+      return;
+    }
+    const batch = files.slice(0, remaining);
+    if (files.length > remaining) {
+      toast.info(`Only ${remaining} more ${remaining === 1 ? 'photo' : 'photos'} can be added (max 6).`);
+    }
+
+    setUploadingGallery(true);
+    const uploadedUrls = [];
+    for (const file of batch) {
+      if (!file.type.startsWith('image/')) {
+        toast.error(`Skipped "${file.name}" — only image files allowed.`);
+        continue;
+      }
+      if (file.size > 5 * 1024 * 1024) {
+        toast.error(`Skipped "${file.name}" — max image size is 5MB.`);
+        continue;
+      }
+      try {
+        const url = await uploadFile(file);
+        if (url) uploadedUrls.push(url);
+      } catch (err) {
+        toast.error(err.response?.data?.message || `Failed to upload "${file.name}".`);
+      }
+    }
+    setUploadingGallery(false);
+
+    if (uploadedUrls.length > 0) {
+      setForm((prev) => ({
+        ...prev,
+        galleryUrls: [...(prev.galleryUrls || []), ...uploadedUrls].slice(0, 6),
+      }));
+      toast.success(`Added ${uploadedUrls.length} gallery ${uploadedUrls.length === 1 ? 'photo' : 'photos'}.`);
+    }
+  };
 
   const set = (key) => (e) => {
     setForm({ ...form, [key]: e.target.value });
@@ -428,192 +518,221 @@ export default function QuotationFormModal({ open, onClose, onSaved, quotation, 
     !isAiLocked && isEdit && hasBrochure && form.brochurePdfUrl === quotation?.brochurePdfUrl
   );
 
+  const shareModeLabel =
+    form.sharePreference === 'uploaded_pdf' && hasBrochure
+      ? 'Own PDF'
+      : form.sharePreference === 'crm_pdf'
+        ? 'CRM PDF'
+        : 'CRM Link';
+
   return (
     <Drawer open={open} onClose={onClose} title={isEdit ? 'Edit Itinerary' : 'Create Itinerary'}>
       <form onSubmit={handleSubmit} className="space-y-5">
-        {/* Brochure PDF + WhatsApp Share Preference (works on ALL plans, including Free) */}
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3.5 shadow-2xs">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+        {/* Brochure PDF + WhatsApp Share Preference - collapsed until opened (works on ALL plans) */}
+        <div className={`rounded-2xl border transition ${showBrochureSection ? 'border-teal-200 bg-teal-50/30 p-4 space-y-3.5' : 'border-slate-200 bg-white px-4 py-3'}`}>
+          <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
               <span className="p-1.5 rounded-lg bg-teal-50 text-teal-700 shrink-0">
                 <FileText size={16} />
               </span>
               <div className="min-w-0">
-                <p className="text-sm font-semibold text-slate-800">
-                  Brochure PDF & WhatsApp Format
+                <p className="text-sm font-semibold text-slate-800 truncate">
+                  Brochure PDF & Share <span className="font-normal text-slate-400">(optional)</span>
                 </p>
+                <p className="text-[11px] text-slate-500 truncate">
+                  {hasBrochure
+                    ? `PDF attached · WhatsApp mode: ${shareModeLabel}`
+                    : `WhatsApp mode: ${shareModeLabel}${brochureLimit !== undefined ? ` · ${brochureUsed}/${brochureLimit === -1 ? '∞' : brochureLimit} PDFs` : ''}`}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowBrochureSection(!showBrochureSection)}
+              aria-expanded={showBrochureSection}
+              className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                showBrochureSection
+                  ? 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+                  : 'bg-teal-600 hover:bg-teal-700 text-white'
+              }`}
+            >
+              {showBrochureSection ? 'Close' : hasBrochure ? 'Manage PDF' : 'Upload PDF'}
+            </button>
+          </div>
+
+          {showBrochureSection && (
+            <div className="space-y-3.5 pt-3.5 border-t border-teal-200/60">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-[11px] text-slate-500">
                   Upload your own PDF (max 10MB) — works with or without an AI plan.
                 </p>
-              </div>
-            </div>
-            {brochureLimit !== undefined && (
-              <span
-                className={`text-[11px] font-bold px-2.5 py-1 rounded-full border shrink-0 ${
-                  atBrochureQuota
-                    ? 'bg-amber-50 text-amber-700 border-amber-200'
-                    : 'bg-slate-50 text-slate-600 border-slate-200'
-                }`}
-              >
-                {brochureUsed} / {brochureLimit === -1 ? '∞' : brochureLimit} PDFs
-              </span>
-            )}
-          </div>
-
-          {hasBrochure ? (
-            <div className="flex flex-wrap items-center justify-between gap-2.5 p-3 rounded-xl bg-teal-50/60 border border-teal-200">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <FileText size={18} className="text-teal-700 shrink-0" />
-                <div className="min-w-0">
-                  <p className="text-xs font-bold text-slate-800 truncate" title={form.brochurePdfName || 'Uploaded Brochure PDF'}>
-                    {form.brochurePdfName || 'Itinerary Brochure.pdf'}
-                  </p>
-                  <p className="text-[10px] text-teal-700 font-medium">
-                    Attached & ready for WhatsApp sharing
-                  </p>
-                </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                <a
-                  href={resolveStoredUrl(form.brochurePdfUrl)}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 transition"
-                >
-                  <ExternalLink size={12} /> View
-                </a>
-                {canSyncSavedPdf && (
-                  <button
-                    type="button"
-                    disabled={brochureBusy}
-                    onClick={handleSyncSavedPdfAi}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-[11px] font-semibold transition disabled:opacity-50 cursor-pointer"
-                    title="Extract trip name, price & day-by-day details from this saved PDF (1 AI action)"
-                  >
-                    <Sparkles size={12} className={parsingItineraryPdf ? 'animate-spin' : ''} />
-                    {parsingItineraryPdf ? 'Syncing…' : 'Sync AI Details'}
-                  </button>
-                )}
-                <label className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 transition cursor-pointer">
-                  <Upload size={12} /> Replace
-                  <input type="file" accept="application/pdf" className="hidden" disabled={brochureBusy} onChange={handleItineraryPdfUpload} />
-                </label>
-                <button
-                  type="button"
-                  disabled={brochureBusy}
-                  onClick={handleRemoveBrochurePdf}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-rose-200 text-[11px] font-semibold text-rose-600 hover:bg-rose-50 transition cursor-pointer"
-                >
-                  <Trash size={12} /> Remove
-                </button>
-              </div>
-            </div>
-          ) : atBrochureQuota ? (
-            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800 flex items-center justify-between gap-2">
-              <span>
-                {brochureLimit === 0
-                  ? 'Your current plan does not allow PDF uploads. Upgrade to unlock brochure uploads, or use CRM PDF / Link below.'
-                  : `You have reached your plan limit (${brochureUsed}/${brochureLimit} uploaded PDFs). Remove an older PDF or upgrade to upload more.`}
-              </span>
-            </div>
-          ) : (
-            <div className="space-y-2">
-              <label
-                className={`flex items-center justify-center gap-2 border-2 border-dashed rounded-xl p-3 cursor-pointer transition ${
-                  brochureBusy
-                    ? 'border-teal-300 bg-teal-50/60'
-                    : 'border-slate-200 hover:border-teal-400 hover:bg-teal-50/30'
-                }`}
-              >
-                <Upload size={15} className="text-teal-600 shrink-0" />
-                <span className="text-xs font-semibold text-slate-700">
-                  {uploadingBrochure
-                    ? 'Uploading Brochure PDF…'
-                    : parsingItineraryPdf
-                      ? 'Extracting details with AI…'
-                      : 'Upload Itinerary PDF (max 10MB)'}
-                </span>
-                <input
-                  type="file"
-                  accept="application/pdf"
-                  className="hidden"
-                  disabled={brochureBusy}
-                  onChange={handleItineraryPdfUpload}
-                />
-              </label>
-
-              {!isAiLocked && (
-                <label className="flex items-center gap-2 text-[11px] text-slate-600 cursor-pointer select-none pl-0.5">
-                  <input
-                    type="checkbox"
-                    checked={autoExtractOnUpload}
-                    onChange={(e) => setAutoExtractOnUpload(e.target.checked)}
-                    className="rounded border-slate-300 text-violet-600 focus:ring-violet-500"
-                  />
-                  <span>
-                    Auto-fill Trip Name, Price & Days from uploaded PDF using AI <span className="text-slate-400">(1 AI action)</span>
-                  </span>
-                </label>
-              )}
-            </div>
-          )}
-
-          {/* Share Preference Selector */}
-          <div className="pt-2 border-t border-slate-100 space-y-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-bold text-slate-700">When sharing on WhatsApp (AI & Live Chat):</span>
-            </div>
-            <div className="grid grid-cols-3 gap-2">
-              {[
-                {
-                  key: 'uploaded_pdf',
-                  label: 'Own Uploaded PDF',
-                  icon: FileText,
-                  disabled: !hasBrochure,
-                },
-                {
-                  key: 'crm_pdf',
-                  label: 'CRM PDF',
-                  icon: ClipboardList,
-                  disabled: false,
-                },
-                {
-                  key: 'crm_link',
-                  label: 'CRM Web Link',
-                  icon: Link2,
-                  disabled: false,
-                },
-              ].map((opt) => {
-                const Icon = opt.icon;
-                const active = form.sharePreference === opt.key;
-                return (
-                  <button
-                    key={opt.key}
-                    type="button"
-                    disabled={opt.disabled}
-                    onClick={() => setForm((prev) => ({ ...prev, sharePreference: opt.key }))}
-                    className={`flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl border text-[11px] font-semibold transition ${
-                      opt.disabled
-                        ? 'opacity-45 cursor-not-allowed bg-slate-50 border-slate-200 text-slate-400'
-                        : active
-                          ? 'bg-teal-600 border-teal-600 text-white shadow-xs cursor-pointer'
-                          : 'bg-slate-50/70 border-slate-200 text-slate-700 hover:bg-slate-100 cursor-pointer'
+                {brochureLimit !== undefined && (
+                  <span
+                    className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border shrink-0 ${
+                      atBrochureQuota
+                        ? 'bg-amber-50 text-amber-700 border-amber-200'
+                        : 'bg-white text-slate-600 border-slate-200'
                     }`}
                   >
-                    <Icon size={13} />
-                    <span className="truncate">{opt.label}</span>
-                  </button>
-                );
-              })}
+                    {brochureUsed} / {brochureLimit === -1 ? '∞' : brochureLimit} PDFs
+                  </span>
+                )}
+              </div>
+
+              {hasBrochure ? (
+                <div className="flex flex-wrap items-center justify-between gap-2.5 p-3 rounded-xl bg-white border border-teal-200">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <FileText size={18} className="text-teal-700 shrink-0" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-slate-800 truncate" title={form.brochurePdfName || 'Uploaded Brochure PDF'}>
+                        {form.brochurePdfName || 'Itinerary Brochure.pdf'}
+                      </p>
+                      <p className="text-[10px] text-teal-700 font-medium">
+                        Attached & ready for WhatsApp sharing
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    <a
+                      href={resolveStoredUrl(form.brochurePdfUrl)}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 transition"
+                    >
+                      <ExternalLink size={12} /> View
+                    </a>
+                    {canSyncSavedPdf && (
+                      <button
+                        type="button"
+                        disabled={brochureBusy}
+                        onClick={handleSyncSavedPdfAi}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-[11px] font-semibold transition disabled:opacity-50 cursor-pointer"
+                        title="Extract trip name, price & day-by-day details from this saved PDF (1 AI action)"
+                      >
+                        <Sparkles size={12} className={parsingItineraryPdf ? 'animate-spin' : ''} />
+                        {parsingItineraryPdf ? 'Syncing…' : 'Sync AI Details'}
+                      </button>
+                    )}
+                    <label className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 transition cursor-pointer">
+                      <Upload size={12} /> Replace
+                      <input type="file" accept="application/pdf" className="hidden" disabled={brochureBusy} onChange={handleItineraryPdfUpload} />
+                    </label>
+                    <button
+                      type="button"
+                      disabled={brochureBusy}
+                      onClick={handleRemoveBrochurePdf}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-rose-200 text-[11px] font-semibold text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                    >
+                      <Trash size={12} /> Remove
+                    </button>
+                  </div>
+                </div>
+              ) : atBrochureQuota ? (
+                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800 flex items-center justify-between gap-2">
+                  <span>
+                    {brochureLimit === 0
+                      ? 'Your current plan does not allow PDF uploads. Upgrade to unlock brochure uploads, or use CRM PDF / Link below.'
+                      : `You have reached your plan limit (${brochureUsed}/${brochureLimit} uploaded PDFs). Remove an older PDF or upgrade to upload more.`}
+                  </span>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <label
+                    className={`flex items-center justify-center gap-2 border-2 border-dashed rounded-xl p-3 bg-white cursor-pointer transition ${
+                      brochureBusy
+                        ? 'border-teal-300 bg-teal-50/60'
+                        : 'border-slate-200 hover:border-teal-400 hover:bg-teal-50/30'
+                    }`}
+                  >
+                    <Upload size={15} className="text-teal-600 shrink-0" />
+                    <span className="text-xs font-semibold text-slate-700">
+                      {uploadingBrochure
+                        ? 'Uploading Brochure PDF…'
+                        : parsingItineraryPdf
+                          ? 'Extracting details with AI…'
+                          : 'Upload Itinerary PDF (max 10MB)'}
+                    </span>
+                    <input
+                      type="file"
+                      accept="application/pdf"
+                      className="hidden"
+                      disabled={brochureBusy}
+                      onChange={handleItineraryPdfUpload}
+                    />
+                  </label>
+
+                  {!isAiLocked && (
+                    <label className="flex items-center gap-2 text-[11px] text-slate-600 cursor-pointer select-none pl-0.5">
+                      <input
+                        type="checkbox"
+                        checked={autoExtractOnUpload}
+                        onChange={(e) => setAutoExtractOnUpload(e.target.checked)}
+                        className="rounded border-slate-300 text-violet-600 focus:ring-violet-500"
+                      />
+                      <span>
+                        Auto-fill Trip Name, Price & Days from uploaded PDF using AI <span className="text-slate-400">(1 AI action)</span>
+                      </span>
+                    </label>
+                  )}
+                </div>
+              )}
+
+              {/* Share Preference Selector */}
+              <div className="pt-2 border-t border-teal-200/50 space-y-1.5">
+                <span className="text-[11px] font-bold text-slate-700 block">When sharing on WhatsApp (AI & Live Chat):</span>
+                <div className="grid grid-cols-3 gap-2">
+                  {[
+                    {
+                      key: 'uploaded_pdf',
+                      label: 'Own PDF',
+                      icon: FileText,
+                      disabled: !hasBrochure,
+                    },
+                    {
+                      key: 'crm_pdf',
+                      label: 'CRM PDF',
+                      icon: ClipboardList,
+                      disabled: false,
+                    },
+                    {
+                      key: 'crm_link',
+                      label: 'CRM Link',
+                      icon: Link2,
+                      disabled: false,
+                    },
+                  ].map((opt) => {
+                    const Icon = opt.icon;
+                    const active = form.sharePreference === opt.key;
+                    return (
+                      <button
+                        key={opt.key}
+                        type="button"
+                        disabled={opt.disabled}
+                        onClick={() => setForm((prev) => ({ ...prev, sharePreference: opt.key }))}
+                        className={`flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl border text-[11px] font-semibold transition ${
+                          opt.disabled
+                            ? 'opacity-45 cursor-not-allowed bg-slate-50 border-slate-200 text-slate-400'
+                            : active
+                              ? 'bg-teal-600 border-teal-600 text-white shadow-xs cursor-pointer'
+                              : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer'
+                        }`}
+                      >
+                        <Icon size={13} className="shrink-0" />
+                        <span className="truncate">{opt.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="text-[10px] text-slate-500">
+                  {form.sharePreference === 'uploaded_pdf'
+                    ? 'Sends your uploaded PDF brochure on WhatsApp. Fill Price & Highlights below so AI/team can quote pricing accurately.'
+                    : form.sharePreference === 'crm_pdf'
+                      ? 'Generates a branded PDF directly from the Day-by-Day details below and sends it on WhatsApp.'
+                      : 'Sends an interactive web preview link with pickup quote calculator on WhatsApp.'}
+                </p>
+              </div>
             </div>
-            <p className="text-[10px] text-slate-500">
-              {form.sharePreference === 'uploaded_pdf'
-                ? 'Sends your uploaded PDF brochure on WhatsApp. Fill Price & Highlights below so AI/team can quote pricing accurately.'
-                : form.sharePreference === 'crm_pdf'
-                  ? 'Generates a neat PDF directly from the Day-by-Day details below and sends it on WhatsApp.'
-                  : 'Sends an interactive web preview link with pickup quote calculator on WhatsApp.'}
-            </p>
-          </div>
+          )}
         </div>
 
         {/* AI planner - optional, closed until the agent asks for it. Each
@@ -853,6 +972,23 @@ export default function QuotationFormModal({ open, onClose, onSaved, quotation, 
                   value={d.description}
                   onChange={(e) => handleDayChange(index, 'description', e.target.value)}
                 />
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                  <Input
+                    label="Stay / Hotel (Optional)"
+                    icon={Home}
+                    placeholder="e.g. Swiss Alpine Camp / 3★ Hotel"
+                    value={d.stay || ''}
+                    onChange={(e) => handleDayChange(index, 'stay', e.target.value)}
+                  />
+                  <Input
+                    label="Meals (Optional)"
+                    icon={Utensils}
+                    placeholder="e.g. Breakfast & Dinner (MAP)"
+                    value={d.meals || ''}
+                    onChange={(e) => handleDayChange(index, 'meals', e.target.value)}
+                  />
+                </div>
               </div>
             </div>
           ))}
@@ -902,6 +1038,8 @@ export default function QuotationFormModal({ open, onClose, onSaved, quotation, 
         <CustomSectionsEditor
           sections={form.customSections || []}
           onChange={(sections) => setForm({ ...form, customSections: sections })}
+          defaultPolicies={defaultPolicies}
+          onLoadDefaultPolicies={handleLoadDefaultPolicies}
         />
 
         {/* Departure Days & Tour Availability */}
@@ -1088,6 +1226,62 @@ export default function QuotationFormModal({ open, onClose, onSaved, quotation, 
             }}
           />
 
+          {/* Trip Photo Gallery (Optional - hidden everywhere unless added) */}
+          <div className="space-y-2 pt-1">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <label className="text-sm font-semibold text-slate-800 flex items-center gap-1.5">
+                  <Camera size={14} className="text-brand-600" />
+                  Trip Photo Gallery (Optional)
+                </label>
+                <p className="text-[10px] text-slate-400">
+                  Add up to 6 trip/hotel photos. Hidden from client link & PDF if left empty.
+                </p>
+              </div>
+              {(form.galleryUrls || []).length < 6 && (
+                <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold cursor-pointer transition shrink-0">
+                  <Upload size={13} />
+                  {uploadingGallery ? 'Uploading…' : 'Add Photos'}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    className="hidden"
+                    disabled={uploadingGallery}
+                    onChange={handleGalleryUpload}
+                  />
+                </label>
+              )}
+            </div>
+
+            {Array.isArray(form.galleryUrls) && form.galleryUrls.length > 0 && (
+              <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 pt-1">
+                {form.galleryUrls.map((url, idx) => (
+                  <div key={idx} className="relative group aspect-[4/3] rounded-xl overflow-hidden border border-slate-200 bg-slate-100">
+                    <img
+                      src={resolveStoredUrl(url)}
+                      alt={`Trip photo ${idx + 1}`}
+                      className="w-full h-full object-cover"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setForm((prev) => ({
+                          ...prev,
+                          galleryUrls: (prev.galleryUrls || []).filter((_, i) => i !== idx),
+                        }))
+                      }
+                      className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/70 hover:bg-rose-600 text-white flex items-center justify-center text-[10px] font-bold cursor-pointer transition"
+                      title="Remove photo"
+                    >
+                      ×
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
           <div className="space-y-1.5">
             <label className="text-sm font-semibold text-slate-800">Related Trips / Other Itineraries to Show (Optional)</label>
             <p className="text-[10px] text-slate-400">Select other itineraries you want to display at the bottom of this itinerary preview.</p>
@@ -1212,7 +1406,7 @@ export default function QuotationFormModal({ open, onClose, onSaved, quotation, 
           </div>
           <div className="flex gap-3">
             <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
-            <Button type="submit" disabled={saving || brochureBusy} className="text-xs gap-1.5">
+            <Button type="submit" disabled={saving || brochureBusy || uploadingGallery} className="text-xs gap-1.5">
               {saving ? 'Saving...' : brochureBusy ? 'Processing PDF...' : isEdit ? 'Update Itinerary' : 'Create Itinerary'}
             </Button>
           </div>
