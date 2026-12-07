@@ -296,6 +296,8 @@ function ensurePageSpace(doc, minHeight = 70) {
   }
 }
 
+const VALID_PDF_SECTION_STYLES = new Set(['list', 'highlight', 'paragraph', 'key_value']);
+
 /**
  * Generates a structured, agency-branded PDF for a saved quotation / itinerary
  * including schedule badges, day-by-day timeline, pickups, inclusions,
@@ -452,16 +454,39 @@ async function buildQuotationPdf(quotation, settings = {}) {
         doc.moveDown(0.4);
       }
 
-      // Custom Sections (Policies, Highlights Box, Notes)
+      // Custom Sections (Policies, Key-Value Info, Highlights Box, Notes)
       const customSections = Array.isArray(quotation?.customSections) ? quotation.customSections : [];
       customSections.forEach((sec) => {
         const sTitle = cleanPdfText(sec?.title);
-        const style = sec?.style === 'highlight' || sec?.style === 'paragraph' ? sec.style : 'list';
+        const style = VALID_PDF_SECTION_STYLES.has(sec?.style) ? sec.style : 'list';
         const items = Array.isArray(sec?.items) ? sec.items.map(cleanPdfText).filter(Boolean) : [];
+        const pairs = Array.isArray(sec?.pairs)
+          ? sec.pairs.map((p) => ({ label: cleanPdfText(p?.label), value: cleanPdfText(p?.value) })).filter((p) => p.label || p.value)
+          : [];
         const bodyText = cleanPdfText(sec?.text || '');
-        if (!sTitle && items.length === 0 && !bodyText) return;
+        if (!sTitle && items.length === 0 && pairs.length === 0 && !bodyText) return;
 
-        if (style === 'highlight') {
+        if (style === 'key_value') {
+          if (sTitle) drawSectionTitle(sTitle);
+          const kvRows = pairs.length > 0
+            ? pairs
+            : items.map((line) => {
+                const sep = line.indexOf(':');
+                return sep > 0 ? { label: line.slice(0, sep).trim(), value: line.slice(sep + 1).trim() } : { label: line, value: '' };
+              });
+          kvRows.forEach((row) => {
+            ensurePageSpace(doc, 22);
+            const rowY = doc.y;
+            doc.fillColor('#475569').font('Helvetica').fontSize(9.5)
+              .text(row.label || '-', leftX + 8, rowY, { width: Math.floor(pageW * 0.48) });
+            doc.fillColor('#0f172a').font('Helvetica-Bold').fontSize(9.5)
+              .text(row.value || '-', leftX + Math.floor(pageW * 0.52), rowY, { width: Math.floor(pageW * 0.46), align: 'right' });
+            const endY = Math.max(doc.y, rowY + 14) + 3;
+            doc.moveTo(leftX + 8, endY).lineTo(leftX + pageW - 4, endY).strokeColor('#f1f5f9').lineWidth(0.6).stroke();
+            doc.y = endY + 5;
+          });
+          doc.moveDown(0.3);
+        } else if (style === 'highlight') {
           const contentStr = items.length > 0 ? items.map((it) => `-  ${it}`).join('\n') : bodyText;
           doc.font('Helvetica').fontSize(9.5);
           const textH = doc.heightOfString(contentStr || '-', { width: pageW - 28, lineGap: 3 });

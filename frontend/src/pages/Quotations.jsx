@@ -4,8 +4,10 @@ import { Plus, Search, Link2, Check, Trash2, Edit, CopyPlus, CheckCircle, FileTe
 import * as quotationService from '../services/quotationService';
 import { formatCurrency, formatDate } from '../utils/formatters';
 import { useToast } from '../hooks/useToast.jsx';
+import { useAuth } from '../hooks/useAuth.jsx';
 import { usePermission } from '../hooks/usePermission.js';
 import { usePlanStatus } from '../hooks/usePlanStatus.js';
+import { triggerBlobDownload } from '../utils/fileDownload.js';
 import QuotationFormModal from '../components/quotation/QuotationFormModal.jsx';
 import ConfirmDialog from '../components/common/ConfirmDialog.jsx';
 import { QuotationStatusBadge } from '../components/common/StatusBadge.jsx';
@@ -108,35 +110,40 @@ export default function Quotations() {
 
   const [convertingId, setConvertingId] = useState(null);
   const [downloadingId, setDownloadingId] = useState(null);
-  const { limits, usage: planUsage, refresh: refreshPlan } = usePlanStatus();
+  const { user } = useAuth();
+  const { isExpired, isTrial, plan, limits, usage: planUsage, refresh: refreshPlan } = usePlanStatus();
 
-  const pdfLimit = Number(limits?.maxPdfDownloads ?? 0);
+  const hasServerQuota = limits?.maxPdfDownloads !== undefined && limits?.maxPdfDownloads !== null;
+  const isPaidPlan = Boolean(
+    !isExpired &&
+    (isTrial ||
+      user?.planId === 'SOLO' ||
+      user?.planId === 'PRO' ||
+      user?.planId === 'PRO_ACTIVE' ||
+      user?.isSubscribed ||
+      (plan?.id && plan.id !== 'FREE' && plan.id !== 'EXPIRED') ||
+      limits?.canUseAi)
+  );
+  const pdfLimit = hasServerQuota ? Number(limits.maxPdfDownloads) : (isPaidPlan ? null : 0);
   const pdfUsed = Number(planUsage?.pdfDownloads ?? 0);
-  const pdfLocked = limits ? pdfLimit === 0 : false;
+  const pdfLocked = Boolean(isExpired) || (hasServerQuota ? pdfLimit === 0 : !isPaidPlan);
 
   const handleDownloadPdf = async (q) => {
     if (pdfLocked) {
       toast.error('Branded Itinerary PDF downloads require an active Solo or Pro plan.');
       return;
     }
-    if (pdfLimit > 0 && pdfUsed >= pdfLimit) {
+    if (pdfLimit !== null && pdfLimit > 0 && pdfUsed >= pdfLimit) {
       toast.error(`Monthly PDF download limit reached (${pdfUsed}/${pdfLimit}). Wait until ${planUsage?.pdfDownloadsResetOn || 'next month'} or upgrade your plan.`);
       return;
     }
     setDownloadingId(q.quotationId);
     try {
       const { blob, fileName } = await quotationService.downloadQuotationPdf(q.quotationId, q.tripName);
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = fileName;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
+      triggerBlobDownload(blob, fileName);
       refreshPlan();
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Could not download itinerary PDF.');
+      toast.error(err?.response?.data?.message || err?.message || 'Could not download itinerary PDF.');
     } finally {
       setDownloadingId(null);
     }
@@ -192,14 +199,18 @@ export default function Quotations() {
               className={`inline-flex items-center gap-1.5 text-[11px] font-semibold px-3 py-1.5 rounded-xl border ${
                 pdfLocked
                   ? 'bg-slate-50 text-slate-500 border-slate-200 dark:bg-zinc-900 dark:text-zinc-400 dark:border-zinc-800'
-                  : pdfUsed >= pdfLimit && pdfLimit > 0
+                  : pdfLimit !== null && pdfLimit > 0 && pdfUsed >= pdfLimit
                     ? 'bg-amber-50 text-amber-700 border-amber-200'
                     : 'bg-teal-50/70 text-teal-700 border-teal-200 dark:bg-teal-950/40 dark:text-teal-300 dark:border-teal-900'
               }`}
               title="Monthly branded CRM PDF download allowance"
             >
               {pdfLocked ? <Lock size={12} /> : <Download size={12} />}
-              {pdfLocked ? 'PDF Export: Paid Plans' : `PDF Exports: ${pdfUsed} / ${pdfLimit === -1 ? '∞' : pdfLimit}`}
+              {pdfLocked
+                ? 'PDF Export: Paid Plans'
+                : pdfLimit === null
+                  ? 'PDF Export: Active'
+                  : `PDF Exports: ${pdfUsed} / ${pdfLimit === -1 ? '∞' : pdfLimit}`}
             </span>
           )}
           {canCreate && (
@@ -317,7 +328,9 @@ export default function Quotations() {
                       title={
                         pdfLocked
                           ? 'PDF Download is locked on Free plan — upgrade to Solo or Pro'
-                          : `Download Branded Itinerary PDF (${pdfUsed}/${pdfLimit === -1 ? '∞' : pdfLimit} used)`
+                          : pdfLimit === null
+                            ? 'Download Branded Itinerary PDF'
+                            : `Download Branded Itinerary PDF (${pdfUsed}/${pdfLimit === -1 ? '∞' : pdfLimit} used)`
                       }
                       aria-label={`Download PDF for ${q.tripName}`}
                     >

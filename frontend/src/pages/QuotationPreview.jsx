@@ -373,8 +373,30 @@ export default function QuotationPreview() {
               const title = sec?.title;
               const style = sec?.style || 'list';
               const items = Array.isArray(sec?.items) ? sec.items.filter(Boolean) : [];
+              const pairs = Array.isArray(sec?.pairs) ? sec.pairs.filter((p) => p?.label || p?.value) : [];
               const text = sec?.text || '';
-              if (!title && items.length === 0 && !text) return null;
+              if (!title && items.length === 0 && pairs.length === 0 && !text) return null;
+
+              if (style === 'key_value') {
+                return (
+                  <div key={sec.id || idx} className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
+                    {title && (
+                      <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1.5 mb-3">
+                        <FileText size={14} style={{ color: brandColor }} />
+                        {title}
+                      </h4>
+                    )}
+                    <ul className="divide-y divide-slate-100">
+                      {pairs.map((row, i) => (
+                        <li key={i} className="flex items-center justify-between gap-4 py-2.5 text-xs">
+                          <span className="text-slate-600 font-medium">{row.label || '-'}</span>
+                          <span className="font-bold text-slate-900 text-right">{row.value || '-'}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                );
+              }
 
               if (style === 'highlight') {
                 return (

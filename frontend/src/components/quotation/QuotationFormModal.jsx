@@ -10,6 +10,7 @@ import { useToast } from '../../hooks/useToast.jsx';
 import * as aiService from '../../services/aiService';
 import { uploadFile } from '../../services/uploadService';
 import { API_BASE_URL } from '../../services/api';
+import { triggerBlobDownload } from '../../utils/fileDownload';
 import { useAuth } from '../../hooks/useAuth.jsx';
 import { useItineraryDays } from '../../hooks/useItineraryDays.js';
 import { usePlanStatus } from '../../hooks/usePlanStatus.js';
@@ -70,6 +71,7 @@ export default function QuotationFormModal({ open, onClose, onSaved, quotation, 
   const [uploadingBrochure, setUploadingBrochure] = useState(false);
   const [parsingItineraryPdf, setParsingItineraryPdf] = useState(false);
   const [autoExtractOnUpload, setAutoExtractOnUpload] = useState(true);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
 
   const brochureLimit = limits?.maxBrochurePdfs;
   const brochureUsed = Number(planUsage?.brochurePdfs ?? 0);
@@ -1183,31 +1185,28 @@ export default function QuotationFormModal({ open, onClose, onSaved, quotation, 
             {isEdit && quotation?.quotationId && (
               <button
                 type="button"
+                disabled={downloadingPdf}
                 onClick={async () => {
+                  setDownloadingPdf(true);
                   try {
                     const { blob, fileName } = await quotationService.downloadQuotationPdf(quotation.quotationId, form.tripName);
-                    const url = URL.createObjectURL(blob);
-                    const a = document.createElement('a');
-                    a.href = url;
-                    a.download = fileName;
-                    document.body.appendChild(a);
-                    a.click();
-                    a.remove();
-                    URL.revokeObjectURL(url);
+                    triggerBlobDownload(blob, fileName);
                     refreshPlan();
                   } catch (err) {
-                    toast.error(err.response?.data?.message || 'PDF download failed.');
+                    toast.error(err?.response?.data?.message || err?.message || 'PDF download failed.');
+                  } finally {
+                    setDownloadingPdf(false);
                   }
                 }}
                 title={
                   limits?.maxPdfDownloads > 0
                     ? `Download branded itinerary PDF (${planUsage?.pdfDownloads ?? 0}/${limits.maxPdfDownloads} used this month)`
-                    : 'Available on paid plans (Solo / Pro)'
+                    : 'Download branded itinerary PDF'
                 }
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition cursor-pointer disabled:opacity-50"
               >
-                <Download size={13} />
-                Download PDF
+                <Download size={13} className={downloadingPdf ? 'animate-bounce' : ''} />
+                {downloadingPdf ? 'Preparing PDF…' : 'Download PDF'}
               </button>
             )}
           </div>
