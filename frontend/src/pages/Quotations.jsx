@@ -7,7 +7,7 @@ import { useToast } from '../hooks/useToast.jsx';
 import { useAuth } from '../hooks/useAuth.jsx';
 import { usePermission } from '../hooks/usePermission.js';
 import { usePlanStatus } from '../hooks/usePlanStatus.js';
-import { triggerBlobDownload } from '../utils/fileDownload.js';
+import { triggerDirectDownload } from '../utils/fileDownload.js';
 import QuotationFormModal from '../components/quotation/QuotationFormModal.jsx';
 import ConfirmDialog from '../components/common/ConfirmDialog.jsx';
 import { QuotationStatusBadge } from '../components/common/StatusBadge.jsx';
@@ -139,9 +139,9 @@ export default function Quotations() {
     }
     setDownloadingId(q.quotationId);
     try {
-      const { blob, fileName } = await quotationService.downloadQuotationPdf(q.quotationId, q.tripName);
-      triggerBlobDownload(blob, fileName);
-      refreshPlan();
+      const { downloadUrl, fileName } = await quotationService.getQuotationPdfDownloadUrl(q.quotationId);
+      triggerDirectDownload(downloadUrl, fileName);
+      setTimeout(() => refreshPlan(), 1600);
     } catch (err) {
       toast.error(err?.response?.data?.message || err?.message || 'Could not download itinerary PDF.');
     } finally {

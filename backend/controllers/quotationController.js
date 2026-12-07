@@ -134,6 +134,36 @@ async function downloadPdf(req, res, next) {
     await auditService.logAction(req, 'DOWNLOAD_QUOTATION_PDF', { quotationId: req.params.id });
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.send(buffer);
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function createDownloadLink(req, res, next) {
+  try {
+    const data = await quotationService.issuePdfDownloadLink(req.user.tenantId, req.params.id);
+    res.json(data);
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function downloadSignedPdf(req, res, next) {
+  try {
+    const { t: tenantId, exp, sig } = req.query;
+    const { buffer, fileName } = await quotationService.consumeSignedPdfDownload({
+      tenantId,
+      quotationId: req.params.id,
+      exp,
+      sig,
+    });
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     res.send(buffer);
   } catch (err) {
     next(err);
@@ -152,4 +182,6 @@ module.exports = {
   duplicate,
   syncPdfToAi,
   downloadPdf,
+  createDownloadLink,
+  downloadSignedPdf,
 };
