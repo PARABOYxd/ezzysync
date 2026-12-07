@@ -23,6 +23,8 @@ async function getSettingsWithSecrets(tenantId) {
   return rowToSettings(row, { includeSecrets: true });
 }
 
+const JSONB_KEYS = new Set(['defaultItineraryPolicies']);
+
 async function updateSettings(tenantId, updates) {
   await settingsRepository.ensureRow(tenantId);
 
@@ -41,7 +43,11 @@ async function updateSettings(tenantId, updates) {
     if (SECRET_KEYS.includes(key) && value === SECRET_PLACEHOLDER) continue;
 
     fields.push(`${column} = $${i++}`);
-    values.push(value ?? '');
+    if (JSONB_KEYS.has(key)) {
+      values.push(JSON.stringify(Array.isArray(value) ? value : []));
+    } else {
+      values.push(value ?? '');
+    }
   }
 
   if (fields.length > 0) {

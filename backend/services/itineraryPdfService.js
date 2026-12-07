@@ -329,10 +329,16 @@ async function buildQuotationPdf(quotation, settings = {}) {
   const companyName = cleanPdfText(settings?.companyName || 'Travel Agency') || 'Travel Agency';
 
   const bannerSource = String(quotation?.bannerUrl || '').trim() || DEFAULT_BANNER_URL;
-  const [logoBuffer, bannerBuffer] = await Promise.all([
+  const rawGalleryUrls = Array.isArray(quotation?.galleryUrls)
+    ? quotation.galleryUrls.map((u) => String(u || '').trim()).filter(Boolean).slice(0, 4)
+    : [];
+
+  const [logoBuffer, bannerBuffer, ...rawGalleryBuffers] = await Promise.all([
     fetchImageForPdf(settings?.companyLogoUrl, { asPng: true, maxWidth: 400 }),
     fetchImageForPdf(bannerSource, { asPng: false, maxWidth: 1300 }),
+    ...rawGalleryUrls.map((u) => fetchImageForPdf(u, { asPng: false, maxWidth: 650 })),
   ]);
+  const galleryBuffers = rawGalleryBuffers.filter(Boolean);
 
   return new Promise((resolve, reject) => {
     try {
@@ -472,14 +478,12 @@ async function buildQuotationPdf(quotation, settings = {}) {
       const summaryDuration = days.length > 0 ? `${days.length} Days / ${nights} Nights` : 'Custom Brochure';
       const rightSummaryW = 190;
       const rightSummaryX = leftX + pageW - rightSummaryW - 18;
+      const validText = quotation?.validUntil ? `Valid until ${cleanPdfText(quotation.validUntil)}` : '';
       doc.fillColor('#0f172a').font('Helvetica-Bold').fontSize(9.5)
-        .text(summaryDuration, rightSummaryX, priceCardY + 18, { width: rightSummaryW, align: 'right' });
-      const refBits = [];
-      if (quotation?.validUntil) refBits.push(`Valid until ${cleanPdfText(quotation.validUntil)}`);
-      else if (quotation?.quotationId) refBits.push(`Ref: ${cleanPdfText(quotation.quotationId)}`);
-      if (refBits.length > 0) {
+        .text(summaryDuration, rightSummaryX, priceCardY + (validText ? 18 : 26), { width: rightSummaryW, align: 'right' });
+      if (validText) {
         doc.fillColor('#64748b').font('Helvetica').fontSize(8)
-          .text(refBits.join(' | '), rightSummaryX, priceCardY + 34, { width: rightSummaryW, align: 'right' });
+          .text(validText, rightSummaryX, priceCardY + 34, { width: rightSummaryW, align: 'right' });
       }
 
       doc.y = priceCardY + priceCardH + 12;
@@ -619,12 +623,19 @@ async function buildQuotationPdf(quotation, settings = {}) {
           const dayNum = d.day || idx + 1;
           const cleanTitle = stripRedundantDayPrefix(d.title) || `Day ${dayNum} Plan`;
           const dDesc = cleanPdfText(d.description || '');
+          const dStay = cleanPdfText(d.stay || '');
+          const dMeals = cleanPdfText(d.meals || '');
 
           doc.font('Helvetica-Bold').fontSize(10.5);
           const titleH = doc.heightOfString(cleanTitle, { width: pageW - 76 });
           doc.font('Helvetica').fontSize(9);
           const descH = dDesc ? doc.heightOfString(dDesc, { width: pageW - 76, lineGap: 3 }) : 0;
-          const cardH = Math.max(48, 22 + titleH + (descH ? descH + 8 : 0) + 12);
+
+          const dayMetaPills = [];
+          if (dStay) dayMetaPills.push({ label: `Stay: ${dStay}`, bg: '#f0fdfa', stroke: '#99f6e4', text: '#0f766e' });
+          if (dMeals) dayMetaPills.push({ label: `Meals: ${dMeals}`, bg: '#fffbeb', stroke: '#fde68a', text: '#92400e' });
+          const hasMetaPills = dayMetaPills.length > 0;
+          const cardH = Math.max(48, 22 + titleH + (descH ? descH + 8 : 0) + (hasMetaPills ? 24 : 0) + 12);
 
           ensurePageSpace(doc, cardH + 12);
           const cy = doc.y;
@@ -655,6 +666,20 @@ async function buildQuotationPdf(quotation, settings = {}) {
           if (dDesc) {
             doc.fillColor('#475569').font('Helvetica').fontSize(9)
               .text(dDesc, leftX + 46, cy + 24 + titleH + 4, { width: pageW - 62, lineGap: 3 });
+          }
+
+          if (hasMetaPills) {
+            let mx = leftX + 46;
+            const my = cy + 24 + titleH + (descH ? descH + 10 : 6);
+            doc.font('Helvetica-Bold').fontSize(7.8);
+            dayMetaPills.forEach((mp) => {
+              const mw = Math.min(Math.floor((pageW - 70) / 2), Math.ceil(doc.widthOfString(mp.label) + 18));
+              doc.save();
+              doc.roundedRect(mx, my, mw, 17, 8.5).fillAndStroke(mp.bg, mp.stroke);
+              doc.fillColor(mp.text).text(mp.label, mx + 9, my + 4.5, { width: mw - 14, lineBreak: false, ellipsis: true });
+              doc.restore();
+              mx += mw + 6;
+            });
           }
 
           doc.y = cy + cardH + 9;
@@ -747,6 +772,38 @@ async function buildQuotationPdf(quotation, settings = {}) {
         });
 
         doc.y = py + cardH + 12;
+      }
+
+      // =========================================================================
+      // 7B. TRIP PHOTO GALLERY (ONLY WHEN ADDED)
+      // =========================================================================
+      if (galleryBuffers.length > 0) {
+        const thumbH = 76;
+        const cardH = 38 + thumbH + 14;
+        ensurePageSpace(doc, cardH + 12);
+        const gy = doc.y;
+        drawRoundedCard(doc, leftX, gy, pageW, cardH, { radius: 12 });
+
+        doc.fillColor(brandColor).font('Helvetica-Bold').fontSize(8.5)
+          .text('TRIP GALLERY', leftX + 16, gy + 14, { characterSpacing: 0.7 });
+
+        const gap = 8;
+        const cols = galleryBuffers.length;
+        const thumbW = Math.floor((pageW - 32 - gap * (cols - 1)) / cols);
+        let gx = leftX + 16;
+        const ty = gy + 34;
+
+        galleryBuffers.forEach((gBuf) => {
+          try {
+            doc.save();
+            doc.roundedRect(gx, ty, thumbW, thumbH, 7).clip();
+            doc.image(gBuf, gx, ty, { cover: [thumbW, thumbH], align: 'center', valign: 'center' });
+            doc.restore();
+          } catch (e) {}
+          gx += thumbW + gap;
+        });
+
+        doc.y = gy + cardH + 12;
       }
 
       // =========================================================================

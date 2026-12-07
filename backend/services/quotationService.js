@@ -30,6 +30,11 @@ function verifyPdfToken(tenantId, quotationId, exp, sig) {
 const VALID_SHARE_PREFS = new Set(['uploaded_pdf', 'crm_pdf', 'crm_link']);
 const VALID_SECTION_STYLES = new Set(['list', 'highlight', 'paragraph', 'key_value']);
 
+function normalizeGalleryUrls(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw.map((u) => String(u || '').trim()).filter(Boolean).slice(0, 6);
+}
+
 function normalizeCustomSections(raw) {
   if (!Array.isArray(raw)) return [];
   return raw
@@ -135,6 +140,7 @@ function rowToQuotation(row) {
     brochurePdfName: row.brochure_pdf_name || '',
     sharePreference: normalizeSharePreference(row.share_preference, row.brochure_pdf_url),
     customSections: normalizeCustomSections(row.custom_sections),
+    galleryUrls: normalizeGalleryUrls(row.gallery_urls),
   };
 }
 
@@ -165,6 +171,7 @@ async function createQuotation(tenantId, data) {
     brochurePdfName,
     sharePreference,
     customSections: normalizeCustomSections(data.customSections),
+    galleryUrls: normalizeGalleryUrls(data.galleryUrls),
   }, customerId);
   return rowToQuotation(row);
 }
@@ -249,6 +256,7 @@ async function updateQuotation(tenantId, quotationId, updates) {
   merged.brochurePdfName = merged.brochurePdfUrl ? String(merged.brochurePdfName || '').trim() : '';
   merged.sharePreference = normalizeSharePreference(merged.sharePreference, merged.brochurePdfUrl);
   merged.customSections = normalizeCustomSections(merged.customSections);
+  merged.galleryUrls = normalizeGalleryUrls(merged.galleryUrls);
 
   await enforceBrochurePdfQuota(tenantId, merged.brochurePdfUrl, existing.brochurePdfUrl);
 

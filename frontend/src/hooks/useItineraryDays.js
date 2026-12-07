@@ -12,7 +12,7 @@ export function useItineraryDays(form, setForm, toast) {
 
   const addDay = () => {
     const days = [...form.itineraryDays];
-    days.push({ day: days.length + 1, title: '', description: '' });
+    days.push({ day: days.length + 1, title: '', description: '', stay: '', meals: '' });
     setForm({ ...form, itineraryDays: days });
     toast.success(`Day ${days.length} added to itinerary!`);
   };

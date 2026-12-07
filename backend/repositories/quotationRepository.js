@@ -21,8 +21,8 @@ async function insertQuotation(tenantId, quotationId, data, customerId) {
     `INSERT INTO quotations (
        tenant_id, quotation_id, customer_name, email, phone, trip_name, price_quote, valid_until, status, itinerary_days, customer_id, inclusions, exclusions, highlights, pickup_options, banner_url, related_quotations,
        hotel_cost_per_pax, flight_cost_per_pax, transport_cost_per_pax, other_cost_per_pax, cost_template_id,
-       departure_days, trip_types, brochure_pdf_url, brochure_pdf_name, share_preference, custom_sections
-     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28)
+       departure_days, trip_types, brochure_pdf_url, brochure_pdf_name, share_preference, custom_sections, gallery_urls
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29)
      RETURNING *`,
     [
       tenantId,
@@ -52,7 +52,8 @@ async function insertQuotation(tenantId, quotationId, data, customerId) {
       data.brochurePdfUrl || '',
       data.brochurePdfName || '',
       data.sharePreference || (data.brochurePdfUrl ? 'uploaded_pdf' : 'crm_link'),
-      JSON.stringify(data.customSections || [])
+      JSON.stringify(data.customSections || []),
+      JSON.stringify(data.galleryUrls || [])
     ]
   );
   return rows[0];
@@ -65,7 +66,7 @@ async function updateQuotation(tenantId, quotationId, merged) {
        valid_until = $6, status = $7, itinerary_days = $8, inclusions = $11, exclusions = $12,
        highlights = $13, pickup_options = $14, banner_url = $15, related_quotations = $16,
        hotel_cost_per_pax = $17, flight_cost_per_pax = $18, transport_cost_per_pax = $19, other_cost_per_pax = $20, cost_template_id = $21,
-       departure_days = $22, trip_types = $23, brochure_pdf_url = $24, brochure_pdf_name = $25, share_preference = $26, custom_sections = $27,
+       departure_days = $22, trip_types = $23, brochure_pdf_url = $24, brochure_pdf_name = $25, share_preference = $26, custom_sections = $27, gallery_urls = $28,
        updated_at = now()
      WHERE tenant_id = $9 AND quotation_id = $10
      RETURNING *`,
@@ -96,7 +97,8 @@ async function updateQuotation(tenantId, quotationId, merged) {
       merged.brochurePdfUrl || '',
       merged.brochurePdfName || '',
       merged.sharePreference || (merged.brochurePdfUrl ? 'uploaded_pdf' : 'crm_link'),
-      JSON.stringify(merged.customSections || [])
+      JSON.stringify(merged.customSections || []),
+      JSON.stringify(merged.galleryUrls || [])
     ]
   );
   return rows[0];

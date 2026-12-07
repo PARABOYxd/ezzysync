@@ -23,7 +23,15 @@ const STYLES = [
   { key: 'paragraph', label: 'Paragraph Text', icon: AlignLeft },
 ];
 
-export default function CustomSectionsEditor({ sections = [], onChange }) {
+export default function CustomSectionsEditor({
+  sections = [],
+  onChange,
+  defaultPolicies = [],
+  onLoadDefaultPolicies = null,
+  heading = 'Custom Sections & Policies (Optional)',
+  subheading = 'Add Cancellation Policy, Quick Facts (Key-Value), Notes or Special Highlights in list, key-value, highlight, or paragraph format.',
+  bordered = true,
+}) {
   const [bulletInputs, setBulletInputs] = useState({});
 
   const addSection = (preset = null) => {
@@ -129,24 +137,36 @@ export default function CustomSectionsEditor({ sections = [], onChange }) {
   };
 
   return (
-    <div className="space-y-3 pt-2 border-t border-slate-200">
+    <div className={`space-y-3 ${bordered ? 'pt-2 border-t border-slate-200' : ''}`}>
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <div>
           <h4 className="text-sm font-bold text-slate-800 flex items-center gap-1.5">
             <FileText size={15} className="text-brand-600" />
-            <span>Custom Sections & Policies (Optional)</span>
+            <span>{heading}</span>
           </h4>
           <p className="text-[11px] text-slate-400">
-            Add Cancellation Policy, Quick Facts (Key-Value), Notes or Special Highlights in list, key-value, highlight, or paragraph format.
+            {subheading}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => addSection(null)}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold shadow-2xs transition cursor-pointer shrink-0 self-start sm:self-auto"
-        >
-          <Plus size={14} /> Add Section
-        </button>
+        <div className="flex flex-wrap items-center gap-1.5 shrink-0 self-start sm:self-auto">
+          {Array.isArray(defaultPolicies) && defaultPolicies.length > 0 && onLoadDefaultPolicies && (
+            <button
+              type="button"
+              onClick={onLoadDefaultPolicies}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-teal-50 hover:bg-teal-100 border border-teal-200 text-teal-800 text-xs font-semibold transition cursor-pointer"
+              title="Load your saved agency default policies from Settings"
+            >
+              Load Agency Policies ({defaultPolicies.length})
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => addSection(null)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold shadow-2xs transition cursor-pointer"
+          >
+            <Plus size={14} /> Add Section
+          </button>
+        </div>
       </div>
 
       {/* 1-Click Presets */}
