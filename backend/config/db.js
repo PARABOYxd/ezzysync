@@ -472,8 +472,23 @@ async function ensureSchema() {
     await query(`ALTER TABLE quotations ADD COLUMN IF NOT EXISTS brochure_pdf_url TEXT DEFAULT '';`);
     await query(`ALTER TABLE quotations ADD COLUMN IF NOT EXISTS brochure_pdf_name TEXT DEFAULT '';`);
     await query(`ALTER TABLE quotations ADD COLUMN IF NOT EXISTS share_preference TEXT DEFAULT 'crm_link';`);
+    await query(`ALTER TABLE quotations ADD COLUMN IF NOT EXISTS custom_sections JSONB DEFAULT '[]'::jsonb;`);
   } catch (err) {
     logger.warn({ err }, 'Note adding departure_days and trip_types to quotations');
+  }
+
+  try {
+    await query(`
+      CREATE TABLE IF NOT EXISTS pdf_downloads_monthly (
+        tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        period TEXT NOT NULL,
+        used INT NOT NULL DEFAULT 0,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        PRIMARY KEY (tenant_id, period)
+      );
+    `);
+  } catch (err) {
+    logger.warn({ err }, 'Note creating pdf_downloads_monthly table');
   }
 
   // Walkthrough requests schema creation

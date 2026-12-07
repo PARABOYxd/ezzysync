@@ -128,6 +128,18 @@ async function syncPdfToAi(req, res, next) {
   }
 }
 
+async function downloadPdf(req, res, next) {
+  try {
+    const { buffer, fileName } = await quotationService.downloadQuotationPdf(req.user.tenantId, req.params.id);
+    await auditService.logAction(req, 'DOWNLOAD_QUOTATION_PDF', { quotationId: req.params.id });
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+    res.send(buffer);
+  } catch (err) {
+    next(err);
+  }
+}
+
 module.exports = {
   list,
   getOne,
@@ -139,4 +151,5 @@ module.exports = {
   getDashboardStats,
   duplicate,
   syncPdfToAi,
+  downloadPdf,
 };

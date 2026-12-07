@@ -1,10 +1,11 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { copyText } from '../utils/clipboard.js';
-import { Plus, Search, Link2, Check, Trash2, Edit, CopyPlus, CheckCircle, FileText } from 'lucide-react';
+import { Plus, Search, Link2, Check, Trash2, Edit, CopyPlus, CheckCircle, FileText, Download, Lock } from 'lucide-react';
 import * as quotationService from '../services/quotationService';
 import { formatCurrency, formatDate } from '../utils/formatters';
 import { useToast } from '../hooks/useToast.jsx';
 import { usePermission } from '../hooks/usePermission.js';
+import { usePlanStatus } from '../hooks/usePlanStatus.js';
 import QuotationFormModal from '../components/quotation/QuotationFormModal.jsx';
 import ConfirmDialog from '../components/common/ConfirmDialog.jsx';
 import { QuotationStatusBadge } from '../components/common/StatusBadge.jsx';
@@ -106,6 +107,40 @@ export default function Quotations() {
   };
 
   const [convertingId, setConvertingId] = useState(null);
+  const [downloadingId, setDownloadingId] = useState(null);
+  const { limits, usage: planUsage, refresh: refreshPlan } = usePlanStatus();
+
+  const pdfLimit = Number(limits?.maxPdfDownloads ?? 0);
+  const pdfUsed = Number(planUsage?.pdfDownloads ?? 0);
+  const pdfLocked = limits ? pdfLimit === 0 : false;
+
+  const handleDownloadPdf = async (q) => {
+    if (pdfLocked) {
+      toast.error('Branded Itinerary PDF downloads require an active Solo or Pro plan.');
+      return;
+    }
+    if (pdfLimit > 0 && pdfUsed >= pdfLimit) {
+      toast.error(`Monthly PDF download limit reached (${pdfUsed}/${pdfLimit}). Wait until ${planUsage?.pdfDownloadsResetOn || 'next month'} or upgrade your plan.`);
+      return;
+    }
+    setDownloadingId(q.quotationId);
+    try {
+      const { blob, fileName } = await quotationService.downloadQuotationPdf(q.quotationId, q.tripName);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      refreshPlan();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Could not download itinerary PDF.');
+    } finally {
+      setDownloadingId(null);
+    }
+  };
 
   // The customer confirming by phone/in person has no other way to become a
   // booking - previously only the emailed public preview link could accept a
@@ -151,17 +186,34 @@ export default function Quotations() {
             onChange={(e) => setSearchInput(e.target.value)}
           />
         </div>
-        {canCreate && (
-          <button
-            className="btn-primary"
-            onClick={() => {
-              setEditingQuotation(null);
-              setFormOpen(true);
-            }}
-          >
-            <Plus size={16} /> Create Quotation / Itinerary
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto justify-between sm:justify-end">
+          {limits && (
+            <span
+              className={`inline-flex items-center gap-1.5 text-[11px] font-semibold px-3 py-1.5 rounded-xl border ${
+                pdfLocked
+                  ? 'bg-slate-50 text-slate-500 border-slate-200 dark:bg-zinc-900 dark:text-zinc-400 dark:border-zinc-800'
+                  : pdfUsed >= pdfLimit && pdfLimit > 0
+                    ? 'bg-amber-50 text-amber-700 border-amber-200'
+                    : 'bg-teal-50/70 text-teal-700 border-teal-200 dark:bg-teal-950/40 dark:text-teal-300 dark:border-teal-900'
+              }`}
+              title="Monthly branded CRM PDF download allowance"
+            >
+              {pdfLocked ? <Lock size={12} /> : <Download size={12} />}
+              {pdfLocked ? 'PDF Export: Paid Plans' : `PDF Exports: ${pdfUsed} / ${pdfLimit === -1 ? '∞' : pdfLimit}`}
+            </span>
+          )}
+          {canCreate && (
+            <button
+              className="btn-primary"
+              onClick={() => {
+                setEditingQuotation(null);
+                setFormOpen(true);
+              }}
+            >
+              <Plus size={16} /> Create Quotation / Itinerary
+            </button>
+          )}
+        </div>
       </div>
 
       {/* ── CARD GRID LAYOUT ── */}
@@ -256,6 +308,20 @@ export default function Quotations() {
                       aria-label={`Copy the customer link for ${q.tripName}`}
                     >
                       {copiedId === q.quotationId ? <Check size={15} className="text-emerald-600" /> : <Link2 size={15} />}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDownloadPdf(q)}
+                      disabled={downloadingId === q.quotationId}
+                      className={`${iconBtn} ${pdfLocked ? 'opacity-60' : ''}`}
+                      title={
+                        pdfLocked
+                          ? 'PDF Download is locked on Free plan — upgrade to Solo or Pro'
+                          : `Download Branded Itinerary PDF (${pdfUsed}/${pdfLimit === -1 ? '∞' : pdfLimit} used)`
+                      }
+                      aria-label={`Download PDF for ${q.tripName}`}
+                    >
+                      {pdfLocked ? <Lock size={14} /> : <Download size={15} className={downloadingId === q.quotationId ? 'animate-bounce text-brand-600' : ''} />}
                     </button>
                     {canCreate && (
                       <button

@@ -595,6 +595,23 @@ function formatPackagesForPrompt(itineraries, { maxPackages = 4, maxDays = 8, fo
       parts.push(`Exclusions: ${exclusions.slice(0, 5).join(', ')}`);
     }
 
+    const customSections = it.custom_sections || it.customSections;
+    if (Array.isArray(customSections) && customSections.length > 0) {
+      const secSummary = customSections
+        .slice(0, 3)
+        .map((s) => {
+          const title = String(s?.title || '').trim();
+          const body = Array.isArray(s?.items) && s.items.length > 0
+            ? s.items.slice(0, 3).join('; ')
+            : String(s?.text || '').replace(/\s+/g, ' ').trim();
+          if (!title && !body) return '';
+          return `${title || 'Note'}: ${body.slice(0, 110)}`;
+        })
+        .filter(Boolean)
+        .join(' | ');
+      if (secSummary) parts.push(secSummary);
+    }
+
     const hasUploadedPdf = Boolean(String(it.brochure_pdf_url || '').trim());
     const sharePref = it.share_preference || (hasUploadedPdf ? 'uploaded_pdf' : 'crm_link');
     const wantsPdfAutoSend =
