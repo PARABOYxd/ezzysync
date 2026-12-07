@@ -1,3 +1,5 @@
+const crypto = require('crypto');
+const env = require('../config/env');
 const quotationRepository = require('../repositories/quotationRepository');
 const bookingService = require('./bookingService');
 const bookingRepository = require('../repositories/bookingRepository');
@@ -6,6 +8,24 @@ const customerService = require('./customerService');
 const planService = require('./planService');
 const planRepository = require('../repositories/planRepository');
 const r2Service = require('./r2Service');
+
+const pdfSigningKey = crypto.createHash('sha256').update(`quotation-pdf:${env.jwtSecret}`).digest();
+const signedPdfCache = new Map(); // sig -> { buffer, fileName, expiresAt }
+
+function signPdfToken(tenantId, quotationId, exp) {
+  return crypto
+    .createHmac('sha256', pdfSigningKey)
+    .update(`${tenantId}\n${quotationId}\n${exp}`)
+    .digest('base64url');
+}
+
+function verifyPdfToken(tenantId, quotationId, exp, sig) {
+  if (!tenantId || !quotationId || !/^\d+$/.test(String(exp || '')) || typeof sig !== 'string') return false;
+  if (Number(exp) < Date.now()) return false;
+  const expected = Buffer.from(signPdfToken(tenantId, quotationId, exp));
+  const given = Buffer.from(sig);
+  return expected.length === given.length && crypto.timingSafeEqual(expected, given);
+}
 
 const VALID_SHARE_PREFS = new Set(['uploaded_pdf', 'crm_pdf', 'crm_link']);
 const VALID_SECTION_STYLES = new Set(['list', 'highlight', 'paragraph', 'key_value']);
@@ -411,6 +431,69 @@ async function downloadQuotationPdf(tenantId, quotationId) {
   }
 }
 
+async function issuePdfDownloadLink(tenantId, quotationId) {
+  const quotation = await getQuotationById(tenantId, quotationId);
+  if (!quotation) {
+    const err = new Error('Quotation not found.');
+    err.status = 404;
+    throw err;
+  }
+
+  const [limits, usage] = await Promise.all([
+    planService.getTenantPlanLimits(tenantId),
+    require('./pdfDownloadUsageService').getUsage(tenantId),
+  ]);
+  const limit = Number(limits.maxPdfDownloads ?? 0);
+  if (limits.isExpired || limit === 0) {
+    const err = new Error('Branded itinerary PDF download is available on paid plans (Solo & Pro) and active Trial. Upgrade your plan to unlock downloads.');
+    err.status = 403;
+    throw err;
+  }
+  if (limit > 0 && usage.used >= limit) {
+    const err = new Error(`Monthly PDF download limit reached (${usage.used}/${limit}). Resets on ${usage.resetsOn} or upgrade to Pro for higher limits.`);
+    err.status = 402;
+    throw err;
+  }
+
+  const exp = Date.now() + 120 * 1000;
+  const sig = signPdfToken(tenantId, quotation.quotationId, exp);
+  const itineraryPdfService = require('./itineraryPdfService');
+  const fileName = itineraryPdfService.itineraryFileName(quotation.tripName || quotation.quotationId);
+  const downloadPath = `/quotations/public-pdf/${encodeURIComponent(quotation.quotationId)}?t=${encodeURIComponent(tenantId)}&exp=${exp}&sig=${encodeURIComponent(sig)}`;
+
+  return { downloadPath, fileName };
+}
+
+async function consumeSignedPdfDownload({ tenantId, quotationId, exp, sig }) {
+  if (!verifyPdfToken(tenantId, quotationId, exp, sig)) {
+    const err = new Error('PDF download link expired or invalid. Please click Download again.');
+    err.status = 403;
+    throw err;
+  }
+
+  const now = Date.now();
+  for (const [k, v] of signedPdfCache.entries()) {
+    if (v.expiresAt < now) signedPdfCache.delete(k);
+  }
+  const cached = signedPdfCache.get(sig);
+  if (cached && cached.expiresAt >= now) {
+    return { buffer: cached.buffer, fileName: cached.fileName };
+  }
+
+  const result = await downloadQuotationPdf(tenantId, quotationId);
+  if (signedPdfCache.size >= 30) {
+    const oldest = signedPdfCache.keys().next().value;
+    if (oldest) signedPdfCache.delete(oldest);
+  }
+  signedPdfCache.set(sig, {
+    buffer: result.buffer,
+    fileName: result.fileName,
+    expiresAt: now + 45 * 1000,
+  });
+
+  return result;
+}
+
 module.exports = {
   createQuotation,
   getQuotationById,
@@ -423,4 +506,6 @@ module.exports = {
   duplicateQuotation,
   syncPdfToAi,
   downloadQuotationPdf,
+  issuePdfDownloadLink,
+  consumeSignedPdfDownload,
 };

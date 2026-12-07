@@ -1,30 +1,15 @@
 /**
- * Triggers a client-side download from a Blob while handling mobile browsers
- * (Android Chrome & iOS Safari/PWA) cleanly: avoids synchronous URL revocation
- * before the browser finishes reading the Blob, and opens iOS Safari viewers.
+ * Triggers a direct OS/browser download from a server-signed HTTPS URL with
+ * `Content-Disposition: attachment`. Works reliably across Android Chrome/PWA,
+ * iOS Safari/PWA, and Desktop without creating `blob:` URLs or redirecting.
  */
-export function triggerBlobDownload(blob, fileName = 'document.pdf') {
-  const url = URL.createObjectURL(blob);
-  const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
-  const isIos = /iPad|iPhone|iPod/i.test(ua) || (navigator?.platform === 'MacIntel' && navigator?.maxTouchPoints > 1);
-
-  if (isIos) {
-    const win = window.open(url, '_blank', 'noopener,noreferrer');
-    if (!win) {
-      window.location.assign(url);
-    }
-    setTimeout(() => URL.revokeObjectURL(url), 60000);
-    return;
-  }
-
+export function triggerDirectDownload(downloadUrl, fileName = 'document.pdf') {
   const a = document.createElement('a');
-  a.href = url;
+  a.href = downloadUrl;
   a.download = fileName;
+  a.rel = 'noopener noreferrer';
   a.style.display = 'none';
   document.body.appendChild(a);
   a.click();
-  setTimeout(() => {
-    a.remove();
-    URL.revokeObjectURL(url);
-  }, 60000);
+  setTimeout(() => a.remove(), 1500);
 }

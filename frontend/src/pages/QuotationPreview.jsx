@@ -287,7 +287,7 @@ export default function QuotationPreview() {
                         <div>
                           <span className="text-[9px] uppercase font-bold tracking-wider" style={{ color: brandColor }}>Day {d.day}</span>
                           <h4 className="text-sm font-bold text-slate-800 leading-tight mt-0.5">
-                            {d.title || `Day ${d.day} Outline`}
+                            {String(d.title || '').replace(/^day\s*\d+\s*[:\-–.]*\s*/i, '').trim() || `Day ${d.day} Outline`}
                           </h4>
                         </div>
                       </div>

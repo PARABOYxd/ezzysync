@@ -10,7 +10,7 @@ import { useToast } from '../../hooks/useToast.jsx';
 import * as aiService from '../../services/aiService';
 import { uploadFile } from '../../services/uploadService';
 import { API_BASE_URL } from '../../services/api';
-import { triggerBlobDownload } from '../../utils/fileDownload';
+import { triggerDirectDownload } from '../../utils/fileDownload';
 import { useAuth } from '../../hooks/useAuth.jsx';
 import { useItineraryDays } from '../../hooks/useItineraryDays.js';
 import { usePlanStatus } from '../../hooks/usePlanStatus.js';
@@ -1189,9 +1189,9 @@ export default function QuotationFormModal({ open, onClose, onSaved, quotation, 
                 onClick={async () => {
                   setDownloadingPdf(true);
                   try {
-                    const { blob, fileName } = await quotationService.downloadQuotationPdf(quotation.quotationId, form.tripName);
-                    triggerBlobDownload(blob, fileName);
-                    refreshPlan();
+                    const { downloadUrl, fileName } = await quotationService.getQuotationPdfDownloadUrl(quotation.quotationId);
+                    triggerDirectDownload(downloadUrl, fileName);
+                    setTimeout(() => refreshPlan(), 1600);
                   } catch (err) {
                     toast.error(err?.response?.data?.message || err?.message || 'PDF download failed.');
                   } finally {

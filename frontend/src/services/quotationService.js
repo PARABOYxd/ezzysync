@@ -1,4 +1,4 @@
-import api from './api';
+import api, { API_BASE_URL } from './api';
 
 export const getQuotations = (params) => api.get('/quotations', { params }).then((r) => r.data);
 export const getQuotation = (id) => api.get(`/quotations/${id}`).then((r) => r.data.quotation);
@@ -10,28 +10,11 @@ export const acceptQuotation = (id) => api.post(`/quotations/${id}/accept`).then
 export const acceptQuotationPublic = (id, tenantId) => api.post(`/quotations/${id}/accept-public`, { tenantId }).then((r) => r.data);
 export const duplicateQuotation = (id) => api.post(`/quotations/${id}/duplicate`).then((r) => r.data.quotation);
 export const syncPdfToAi = (id) => api.post(`/quotations/${id}/sync-pdf-ai`).then((r) => r.data.quotationPlan);
-export const downloadQuotationPdf = async (id, fallbackTripName = 'itinerary') => {
-  try {
-    const res = await api.get(`/quotations/${id}/download-pdf`, { responseType: 'blob' });
-    const disposition = res.headers?.['content-disposition'] || '';
-    const match = disposition.match(/filename="?([^"]+)"?/i);
-    const slug = String(fallbackTripName || 'itinerary').toLowerCase().replace(/[^a-z0-9]/g, '-');
-    return {
-      blob: res.data,
-      fileName: match?.[1] || `Itinerary-${slug}.pdf`,
-    };
-  } catch (err) {
-    if (err.response?.data instanceof Blob) {
-      try {
-        const text = await err.response.data.text();
-        const parsed = JSON.parse(text);
-        if (parsed?.message) {
-          err.response.data = parsed;
-        }
-      } catch {
-        // ignore JSON parse errors
-      }
-    }
-    throw err;
-  }
+export const getQuotationPdfDownloadUrl = async (id) => {
+  const res = await api.post(`/quotations/${id}/download-link`);
+  const base = API_BASE_URL.replace(/\/$/, '');
+  return {
+    downloadUrl: `${base}${res.data.downloadPath}`,
+    fileName: res.data.fileName,
+  };
 };
