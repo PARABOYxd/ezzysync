@@ -24,6 +24,7 @@ async function getSettingsWithSecrets(tenantId) {
 }
 
 const JSONB_KEYS = new Set(['defaultItineraryPolicies']);
+const PDF_BRANDING_KEYS = new Set(['companyName', 'companyLogoUrl', 'invoiceAccentColor', 'invoiceFooter', 'address', 'whatsappNumber', 'emailSenderName']);
 
 async function updateSettings(tenantId, updates) {
   await settingsRepository.ensureRow(tenantId);
@@ -31,10 +32,12 @@ async function updateSettings(tenantId, updates) {
   const fields = [];
   const values = [];
   let i = 1;
+  let brandingChanged = false;
 
   for (const [key, value] of Object.entries(updates)) {
     const column = COLUMN_MAP[key];
     if (!column) continue;
+    if (PDF_BRANDING_KEYS.has(key)) brandingChanged = true;
 
     // The form posts back everything it was given, including the masked
     // placeholder standing in for a stored credential. Writing that through
@@ -52,6 +55,9 @@ async function updateSettings(tenantId, updates) {
 
   if (fields.length > 0) {
     await settingsRepository.updateSettings(tenantId, fields.join(', '), values, i);
+    if (brandingChanged) {
+      require('../repositories/quotationRepository').invalidateGeneratedPdfsForTenant(tenantId).catch(() => {});
+    }
   }
 
   return getSettings(tenantId);

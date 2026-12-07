@@ -202,7 +202,10 @@ function buildItineraryPdf({ tripName, itineraryText, isPremium, coverImages = [
 }
 
 function itineraryFileName(tripName) {
-  const safeName = tripName.toLowerCase().replace(/[^a-z0-9]/g, '-');
+  const safeName = String(tripName || 'itinerary')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '') || 'itinerary';
   return `Itinerary-${safeName}.pdf`;
 }
 
