@@ -432,18 +432,26 @@ export default function FollowUps() {
 
   const applyFollowUpUpdate = useCallback(({ completedId, followUpMeta, createdFollowUp, payload }) => {
     const completedItem = completedId ? items.find((i) => i.id === completedId) : null;
+    const nextDate = createdFollowUp?.next_follow_up_date || payload?.nextFollowUpDate;
+
+    // If the server response didn't include a real UUID id for a newly
+    // scheduled follow-up, refresh cleanly from the server instead of
+    // storing a synthetic non-UUID id that would fail on a subsequent action.
+    if (nextDate && !createdFollowUp?.id) {
+      load();
+      return;
+    }
 
     setItems((prev) => {
       const next = completedId ? prev.filter((i) => i.id !== completedId) : [...prev];
-      const nextDate = createdFollowUp?.next_follow_up_date || payload?.nextFollowUpDate;
-      if (nextDate && followUpMeta) {
+      if (nextDate && followUpMeta && createdFollowUp?.id) {
         next.push({
-          id: createdFollowUp?.id || `local-${Date.now()}`,
-          note: createdFollowUp?.note || payload?.note || '',
-          activity_type: createdFollowUp?.activity_type || payload?.activityType || 'call',
+          id: createdFollowUp.id,
+          note: createdFollowUp.note || payload?.note || '',
+          activity_type: createdFollowUp.activity_type || payload?.activityType || 'call',
           next_follow_up_date: nextDate,
-          created_by: createdFollowUp?.created_by || user?.name || '',
-          created_at: createdFollowUp?.created_at || new Date().toISOString(),
+          created_by: createdFollowUp.created_by || user?.name || '',
+          created_at: createdFollowUp.created_at || new Date().toISOString(),
           status: 'pending',
           source_type: followUpMeta.source_type,
           source_id: followUpMeta.source_id,
@@ -474,7 +482,7 @@ export default function FollowUps() {
         created_at: new Date().toISOString(),
       }, ...prev]);
     }
-  }, [items, doneLoaded, user?.name]);
+  }, [items, doneLoaded, user?.name, load]);
 
   const handleDoneClick = (row) => {
     if (row.type === 'committed') {
@@ -500,17 +508,23 @@ export default function FollowUps() {
 
   const handleRetryTomorrow = async (row) => {
     if (retryingId) return;
+    const isRealUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (row.sourceType === 'chat' && !isRealUuid.test(String(row.chatId || ''))) {
+      toast.error('This WhatsApp chat thread is no longer active; please follow up from Leads or start a new chat.');
+      return;
+    }
+
     setRetryingId(row.id);
     try {
       const tomorrowStr = localDateOffsetYmd(1);
-      if (row.type === 'committed' && row.originalId) {
+      if (row.type === 'committed' && isRealUuid.test(String(row.originalId || ''))) {
         await followUpService.markFollowUpDone(row.originalId, {
-          outcomeNote: 'Call not answered — retry scheduled for tomorrow',
+          outcomeNote: 'No answer — retry scheduled for tomorrow',
         });
       }
 
       const payload = {
-        note: 'Call not answered — retry tomorrow',
+        note: 'No answer — retry tomorrow',
         activityType: 'call',
         nextFollowUpDate: tomorrowStr,
         assignedTo: row.assignedTo || '',
@@ -520,10 +534,12 @@ export default function FollowUps() {
       if (row.sourceType === 'booking' || row.type === 'nurture-booking') {
         createdRes = await bookingService.addFollowUp(row.sourceId, payload);
       } else if (row.sourceType === 'chat') {
-        createdRes = await whatsappWebService.addChatFollowUp(row.chatId || row.sourceId, payload);
+        createdRes = await whatsappWebService.addChatFollowUp(row.chatId, payload);
       } else {
         createdRes = await leadService.addLeadFollowUp(row.sourceId, payload);
       }
+
+      const createdFollowUp = createdRes?.followUp || (createdRes?.id ? createdRes : null);
 
       applyFollowUpUpdate({
         completedId: row.type === 'committed' ? row.originalId : null,
@@ -539,12 +555,12 @@ export default function FollowUps() {
           departure_date: row.departureDate,
           travelers: row.travelers,
         },
-        createdFollowUp: createdRes?.followUp || null,
+        createdFollowUp,
         payload,
       });
 
       window.dispatchEvent(new Event('followups:updated'));
-      toast.success(`Call not answered — ${row.customerName} scheduled for tomorrow.`);
+      toast.success(`No answer logged — ${row.customerName} rescheduled for tomorrow.`);
     } catch (err) {
       toast.error(err?.response?.data?.message || 'Could not reschedule follow-up.');
     } finally {
@@ -581,18 +597,32 @@ export default function FollowUps() {
   };
 
   const renderCustomer = (row) => (
-    <div className="min-w-0">
-      <p className="text-slate-700 dark:text-zinc-200 font-medium">{row.customerName}</p>
+    <div className="min-w-0 max-w-[175px]">
+      {row.sourceType === 'lead' ? (
+        <button
+          type="button"
+          onClick={() => setViewingLead({ leadId: row.sourceId, customerName: row.customerName })}
+          className="block max-w-full truncate text-left text-slate-800 dark:text-zinc-200 font-semibold hover:text-brand-600 dark:hover:text-brand-400 hover:underline cursor-pointer"
+          title={`View timeline for ${row.customerName}`}
+        >
+          {row.customerName}
+        </button>
+      ) : (
+        <p className="truncate text-slate-800 dark:text-zinc-200 font-semibold" title={row.customerName}>
+          {row.customerName}
+        </p>
+      )}
       <button
+        type="button"
         onClick={() => handleEditClick(row)}
         disabled={editLoadingId === row.id}
-        className="text-xs text-brand-600 dark:text-brand-400 hover:underline disabled:opacity-50 disabled:cursor-wait"
+        className="block max-w-full truncate text-xs text-brand-600 dark:text-brand-400 hover:underline disabled:opacity-50 disabled:cursor-wait cursor-pointer"
         title={`Edit ${row.customerName}'s details`}
       >
         {editLoadingId === row.id ? 'Loading…' : (row.phone || '-')}
       </button>
       {row.noAction && (
-        <p className="text-[10px] text-rose-500 font-semibold mt-0.5">Nothing happened yet</p>
+        <p className="text-[10px] text-rose-500 font-semibold mt-0.5 truncate">Nothing happened yet</p>
       )}
     </div>
   );
@@ -626,12 +656,12 @@ export default function FollowUps() {
     );
   };
 
-  const iconBtn = 'p-2 rounded-lg transition shrink-0 cursor-pointer';
-  const renderActions = (row) => {
+  const iconBtn = 'p-1.5 rounded-lg transition shrink-0 cursor-pointer';
+  const renderActions = (row, { compact = true } = {}) => {
     const telNumber = sanitizeTel(row.phone);
     const isBusy = retryingId === row.id || editLoadingId === row.id;
     return (
-      <div className="flex flex-wrap justify-end items-center gap-1.5">
+      <div className={`flex items-center gap-1.5 ${compact ? 'justify-end flex-nowrap whitespace-nowrap' : 'flex-wrap justify-end'}`}>
         {telNumber && (
           <a
             href={`tel:${telNumber}`}
@@ -668,7 +698,7 @@ export default function FollowUps() {
             {editLoadingId === row.id ? <Loader2 size={14} className="animate-spin" /> : <Pencil size={14} />}
           </button>
         )}
-        {row.sourceType === 'lead' && (
+        {!compact && row.sourceType === 'lead' && (
           <button
             type="button"
             title="View Lead Timeline"
@@ -684,11 +714,11 @@ export default function FollowUps() {
             type="button"
             disabled={isBusy}
             onClick={() => handleRetryTomorrow(row)}
-            title="Call not answered — reschedule for tomorrow"
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200/80 hover:bg-amber-100 dark:bg-amber-950/30 dark:text-amber-300 dark:border-amber-900/50 shrink-0 disabled:opacity-50 cursor-pointer"
+            title="Mark as No Answer & reschedule follow-up for tomorrow"
+            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200/80 hover:bg-amber-100 dark:bg-amber-950/30 dark:text-amber-300 dark:border-amber-900/50 shrink-0 disabled:opacity-50 cursor-pointer"
           >
             {retryingId === row.id ? <Loader2 size={12} className="animate-spin" /> : <PhoneOff size={12} />}
-            <span>Kal Call</span>
+            <span>No Answer</span>
           </button>
         )}
         {row.type !== 'done' && (
@@ -696,7 +726,7 @@ export default function FollowUps() {
             type="button"
             disabled={isBusy}
             onClick={() => handleDoneClick(row)}
-            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold bg-[#F97316] text-white hover:bg-[#ea580c] shrink-0 shadow-sm disabled:opacity-50 cursor-pointer"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-[#F97316] text-white hover:bg-[#ea580c] shrink-0 shadow-sm disabled:opacity-50 cursor-pointer"
           >
             <Check size={13} /> Done
           </button>
@@ -764,10 +794,10 @@ export default function FollowUps() {
         ))}
       </div>
       {/* Top Controls: Universal Search, Staff Filter & Segments */}
-      <div className="flex flex-col lg:flex-row gap-4 justify-between items-start lg:items-center">
-        <div className="flex flex-wrap items-center gap-3 w-full lg:w-auto">
+      <div className="flex flex-col xl:flex-row gap-3 justify-between items-start xl:items-center">
+        <div className="flex flex-wrap items-center gap-2.5 w-full xl:w-auto">
           {/* Universal Search Bar */}
-          <div className="w-full sm:w-72">
+          <div className="w-full sm:w-64">
             <Input 
               icon={Search}
               placeholder="Search customer, phone, staff, trip…" 
@@ -777,7 +807,7 @@ export default function FollowUps() {
           </div>
           {/* Staff Filter for Admins */}
           {!isTeamMember && (
-            <div className="w-full sm:w-52">
+            <div className="w-full sm:w-44">
               <Input 
                 placeholder="Filter by staff member…" 
                 value={assignedTo} 
@@ -933,38 +963,44 @@ export default function FollowUps() {
         <div className="hidden md:block">
           <Table>
             <Thead>
-              <Th>Customer</Th>
-              <Th>Interest</Th>
-              <Th>Note / Action</Th>
-              {!isTeamMember && <Th>Assigned To</Th>}
-              <Th>Status</Th>
-              <Th>Due</Th>
-              <Th className="text-right">Actions</Th>
+              <Th className="px-3 py-2.5">Customer</Th>
+              <Th className="px-3 py-2.5">Interest</Th>
+              <Th className="px-3 py-2.5">Note / Action</Th>
+              {!isTeamMember && <Th className="px-3 py-2.5">Assigned To</Th>}
+              <Th className="px-3 py-2.5">Status</Th>
+              <Th className="px-3 py-2.5">Due</Th>
+              <Th className="px-3 py-2.5 text-right">Actions</Th>
             </Thead>
             <Tbody>
               {loading && <SkeletonTableRows rows={6} cols={isTeamMember ? 6 : 7} />}
               {!loading && pagedRows.map((row) => (
                 <Tr key={row.id}>
-                  <Td>{renderCustomer(row)}</Td>
-                  <Td className="text-slate-500 dark:text-zinc-400">
-                    <span className="font-medium text-slate-700 dark:text-zinc-300">{row.interest || '-'}</span>
+                  <Td className="px-3 py-2.5">{renderCustomer(row)}</Td>
+                  <Td className="px-3 py-2.5 text-slate-500 dark:text-zinc-400 max-w-[180px]">
+                    <span className="block truncate font-medium text-slate-700 dark:text-zinc-300" title={row.interest || ''}>
+                      {row.interest || '-'}
+                    </span>
                     {(row.departureDate || row.travelers) && (
-                      <div className="text-[10px] text-slate-400 flex items-center gap-1.5 mt-0.5">
+                      <div className="text-[10px] text-slate-400 flex items-center gap-1.5 mt-0.5 whitespace-nowrap">
                         {row.departureDate && <span>📅 {row.departureDate.slice(0, 10)}</span>}
                         {row.travelers && <span>👥 {row.travelers} pax</span>}
                       </div>
                     )}
                   </Td>
-                  <Td className="text-slate-500 dark:text-zinc-400">
-                    <span className="flex items-start gap-1.5 max-w-md">
+                  <Td className="px-3 py-2.5 text-slate-500 dark:text-zinc-400 whitespace-normal max-w-[220px]">
+                    <span className="flex items-start gap-1.5">
                       <span className="mt-0.5 shrink-0">{getActivityIcon(row.activityType)}</span>
                       <span className="line-clamp-2" title={row.note}>{row.note}</span>
                     </span>
                   </Td>
-                  {!isTeamMember && <Td className="text-slate-500 dark:text-zinc-400 whitespace-nowrap">{row.assignedTo || '-'}</Td>}
-                  <Td><FollowUpStatusBadge status={row.status} /></Td>
-                  <Td className="whitespace-nowrap">{renderDue(row)}</Td>
-                  <Td>{renderActions(row)}</Td>
+                  {!isTeamMember && (
+                    <Td className="px-3 py-2.5 text-slate-500 dark:text-zinc-400 max-w-[110px]">
+                      <span className="block truncate" title={row.assignedTo || ''}>{row.assignedTo || '-'}</span>
+                    </Td>
+                  )}
+                  <Td className="px-3 py-2.5"><FollowUpStatusBadge status={row.status} /></Td>
+                  <Td className="px-3 py-2.5 whitespace-nowrap">{renderDue(row)}</Td>
+                  <Td className="px-3 py-2.5">{renderActions(row, { compact: true })}</Td>
                 </Tr>
               ))}
             </Tbody>
@@ -995,7 +1031,7 @@ export default function FollowUps() {
                   <FollowUpStatusBadge status={row.status} />
                   {!isTeamMember && row.assignedTo && <span className="truncate">{row.assignedTo}</span>}
                 </div>
-                {renderActions(row)}
+                {renderActions(row, { compact: false })}
               </div>
             </div>
           ))}
