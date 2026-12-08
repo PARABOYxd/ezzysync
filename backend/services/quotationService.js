@@ -1,7 +1,6 @@
 const crypto = require('crypto');
 const env = require('../config/env');
 const quotationRepository = require('../repositories/quotationRepository');
-const bookingService = require('./bookingService');
 const bookingRepository = require('../repositories/bookingRepository');
 const batchRepository = require('../repositories/batchRepository');
 const customerService = require('./customerService');
@@ -178,79 +177,12 @@ async function createQuotation(tenantId, data) {
   return rowToQuotation(row);
 }
 
-async function syncBookingForQuotation(tenantId, quote, actor) {
-  const existingBooking = await bookingService.getBookingBySourceQuotation(tenantId, quote.quotationId);
-  if (existingBooking) {
-    const booking = await bookingService.updateBooking(tenantId, existingBooking.bookingId, {
-      ...existingBooking,
-      customerName: quote.customerName,
-      email: quote.email,
-      phone: quote.phone,
-      trip: quote.tripName,
-      departure: quote.validUntil || new Date().toISOString().slice(0, 10),
-      pricePerPerson: quote.priceQuote,
-      travelStatus: 'Booked',
-      deleted: false,
-      vendorHotelCost: Number(quote.hotelCostPerPax || 0) * (existingBooking.members || 1),
-      vendorFlightCost: Number(quote.flightCostPerPax || 0) * (existingBooking.members || 1),
-      vendorTransportCost: Number(quote.transportCostPerPax || 0) * (existingBooking.members || 1),
-      vendorOtherCost: Number(quote.otherCostPerPax || 0) * (existingBooking.members || 1),
-      costTemplateId: quote.costTemplateId || null,
-    });
-    return { booking, possibleDuplicates: [] };
-  } else {
-    // This quotation has no booking of its own yet. Check whether the
-    // customer already has a different open booking (e.g. from a Lead
-    // conversion) - the two paths don't cross-reference each other, so
-    // without this check we'd silently create a second booking for the
-    // same person instead of flagging it.
-    const customerId = quote.phone
-      ? await customerService.upsertFromContact(tenantId, { name: quote.customerName, email: quote.email, phone: quote.phone })
-      : null;
-    const possibleDuplicates = customerId ? await bookingService.getActiveBookingsByCustomer(tenantId, customerId) : [];
-
-    const bookingPayload = {
-      customerName: quote.customerName,
-      email: quote.email,
-      phone: quote.phone,
-      trip: quote.tripName,
-      departure: quote.validUntil || new Date().toISOString().slice(0, 10),
-      members: 1,
-      pricePerPerson: quote.priceQuote,
-      paid: 0,
-      travelStatus: 'Booked',
-      paymentStatus: 'Pending',
-      notes: `Automatically generated from Accepted Quotation #: ${quote.quotationId}`,
-      sourceQuotationId: quote.quotationId,
-      vendorHotelCost: Number(quote.hotelCostPerPax || 0),
-      vendorFlightCost: Number(quote.flightCostPerPax || 0),
-      vendorTransportCost: Number(quote.transportCostPerPax || 0),
-      vendorOtherCost: Number(quote.otherCostPerPax || 0),
-      costTemplateId: quote.costTemplateId || null,
-    };
-    const booking = await bookingService.createBooking(tenantId, bookingPayload, actor || 'System');
-    return { booking, possibleDuplicates };
-  }
-}
-
 async function updateQuotation(tenantId, quotationId, updates) {
   const existing = await getQuotationById(tenantId, quotationId);
   if (!existing) {
     const err = new Error('Quotation not found.');
     err.status = 404;
     throw err;
-  }
-
-  // Intercept status transition
-  if (updates.status && updates.status !== existing.status) {
-    if (updates.status === 'Accepted') {
-      await syncBookingForQuotation(tenantId, { ...existing, ...updates }, 'Admin Panel');
-    } else if (existing.status === 'Accepted' && updates.status !== 'Accepted') {
-      const booking = await bookingService.getBookingBySourceQuotation(tenantId, quotationId);
-      if (booking) {
-        await bookingService.softDeleteBooking(tenantId, booking.bookingId, 'Admin Panel');
-      }
-    }
   }
 
   const merged = { ...existing, ...updates };
@@ -314,24 +246,6 @@ async function listQuotationsPaged(tenantId, params) {
     quotations: result.quotations.map(rowToQuotation),
     totalCount: result.totalCount,
   };
-}
-
-async function acceptQuotation(tenantId, quotationId, acceptedBy) {
-  const quote = await getQuotationById(tenantId, quotationId);
-  if (!quote) {
-    const err = new Error('Quotation not found.');
-    err.status = 404;
-    throw err;
-  }
-
-  // Sync booking (will create or restore)
-  const { booking, possibleDuplicates } = await syncBookingForQuotation(tenantId, quote, acceptedBy);
-
-  // Update status directly using repository to prevent double hook calls
-  const merged = { ...quote, status: 'Accepted' };
-  await quotationRepository.updateQuotation(tenantId, quotationId, merged);
-
-  return { booking, quotation: merged, possibleDuplicates };
 }
 
 async function getDashboardStats(tenantId) {
@@ -575,7 +489,6 @@ module.exports = {
   updateQuotation,
   deleteQuotation,
   listQuotationsPaged,
-  acceptQuotation,
   getDashboardStats,
   duplicateQuotation,
   syncPdfToAi,

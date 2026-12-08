@@ -4,7 +4,7 @@ import { User, Mail, Phone, Calendar, Clock, MapPin, FileText, ArrowLeft, Activi
 import * as customerService from '../services/customerService';
 import * as bookingService from '../services/bookingService';
 import { formatCurrency, formatDate } from '../utils/formatters';
-import { TravelStatusBadge, PaymentStatusBadge, QuotationStatusBadge, LeadStageBadge } from '../components/common/StatusBadge.jsx';
+import { TravelStatusBadge, PaymentStatusBadge, LeadStageBadge } from '../components/common/StatusBadge.jsx';
 import EmptyState from '../components/common/EmptyState.jsx';
 import { useToast } from '../hooks/useToast.jsx';
 
@@ -219,7 +219,6 @@ export default function CustomerProfile() {
                         <p className="text-[11px] text-slate-400 dark:text-zinc-500 mt-0.5 font-mono">{q.quotation_id}</p>
                       </div>
                       <div className="flex items-center gap-2.5">
-                        <QuotationStatusBadge status={q.status} />
                         <span className="text-sm font-extrabold text-slate-800 dark:text-zinc-200">{formatCurrency(q.price_quote)}</span>
                       </div>
                     </div>
