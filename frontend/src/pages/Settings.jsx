@@ -1,23 +1,28 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, useEffect, useState } from 'react';
 import * as settingsService from '../services/settingsService';
+import { invalidateGmailStatusCache, invalidateGoogleSheetsStatusCache } from '../services/googleService';
 import { getFeatures, fetchFeatures } from '../services/featureService';
 import { uploadFile } from '../services/uploadService';
 import { useToast } from '../hooks/useToast.jsx';
 import { useAuth } from '../hooks/useAuth.jsx';
 import { Settings, Palette, MessageSquare, Instagram, Link2, FileSpreadsheet } from 'lucide-react';
+import lazyPage from '../utils/lazyPage.js';
 import GeneralTab from '../components/settings/GeneralTab.jsx';
-import WhatsAppTab from '../components/settings/WhatsAppTab.jsx';
-import InstagramTab from '../components/settings/InstagramTab.jsx';
-import InvoiceTab from '../components/settings/InvoiceTab.jsx';
-import LeadCaptureTab from '../components/settings/LeadCaptureTab.jsx';
-import LeadSheetsTab from '../components/settings/LeadSheetsTab.jsx';
-import MetaLeadsCard from '../components/settings/MetaLeadsCard.jsx';
+
+const WhatsAppTab = lazyPage(() => import('../components/settings/WhatsAppTab.jsx'));
+const InstagramTab = lazyPage(() => import('../components/settings/InstagramTab.jsx'));
+const InvoiceTab = lazyPage(() => import('../components/settings/InvoiceTab.jsx'));
+const LeadCaptureTab = lazyPage(() => import('../components/settings/LeadCaptureTab.jsx'));
+const LeadSheetsTab = lazyPage(() => import('../components/settings/LeadSheetsTab.jsx'));
+const MetaLeadsCard = lazyPage(() => import('../components/settings/MetaLeadsCard.jsx'));
+
+const TabSkeleton = () => <div className="skeleton h-72 rounded-2xl" />;
 
 export default function SettingsPage() {
   const { user } = useAuth();
   const toast = useToast();
   const [activeTab, setActiveTab] = useState('general');
-  const [settings, setSettings] = useState(null);
+  const [settings, setSettings] = useState(() => settingsService.getCachedSettings());
   const [errors, setErrors] = useState({});
   const [saving, setSaving] = useState(false);
   const [uploadingLogo, setUploadingLogo] = useState(false);
@@ -31,11 +36,7 @@ export default function SettingsPage() {
   }, []);
 
   useEffect(() => {
-    settingsService.getSettings()
-      .then(setSettings)
-      .catch(() => toast.error('Could not load settings.'));
-
-    // Check if returning from Meta OAuth redirect in popup or page
+    // Check if returning from Meta / Google OAuth redirect in popup or page
     const urlParams = new URLSearchParams(window.location.search);
     const hashParams = new URLSearchParams(window.location.hash.replace('#', '?'));
     const code = urlParams.get('code') || hashParams.get('code');
@@ -43,9 +44,11 @@ export default function SettingsPage() {
 
     const gmailParam = urlParams.get('gmail');
     if (gmailParam === 'connected') {
+      invalidateGmailStatusCache();
       toast.success('Gmail connected successfully!');
       window.history.replaceState({}, document.title, window.location.pathname);
     } else if (gmailParam === 'error') {
+      invalidateGmailStatusCache();
       toast.error('Could not finish connecting Gmail. Please try again.');
       window.history.replaceState({}, document.title, window.location.pathname);
     }
@@ -56,12 +59,21 @@ export default function SettingsPage() {
       setActiveTab('leadSheets');
     }
     if (sheetsParam === 'connected') {
+      invalidateGoogleSheetsStatusCache();
       toast.success('Google account connected for private Google Sheets.');
       window.history.replaceState({}, document.title, window.location.pathname);
     } else if (sheetsParam === 'error') {
+      invalidateGoogleSheetsStatusCache();
       toast.error(urlParams.get('reason') || 'Could not connect Google Sheets. Please try again.');
       window.history.replaceState({}, document.title, window.location.pathname);
     }
+
+    const hadCached = Boolean(settingsService.getCachedSettings());
+    settingsService.getSettings({ forceRefresh: true })
+      .then(setSettings)
+      .catch(() => {
+        if (!hadCached) toast.error('Could not load settings.');
+      });
 
     if (code || accessToken) {
       if (window.opener) {
@@ -271,33 +283,43 @@ export default function SettingsPage() {
       )}
 
       {user?.role === 'ADMIN' && activeTab === 'whatsapp' && (
-        <WhatsAppTab settings={settings} setSettings={setSettings} />
+        <Suspense fallback={<TabSkeleton />}>
+          <WhatsAppTab settings={settings} setSettings={setSettings} />
+        </Suspense>
       )}
 
       {user?.role === 'ADMIN' && features?.instagram && activeTab === 'instagram' && (
-        <InstagramTab settings={settings} setSettings={setSettings} />
+        <Suspense fallback={<TabSkeleton />}>
+          <InstagramTab settings={settings} setSettings={setSettings} />
+        </Suspense>
       )}
 
       {activeTab === 'invoice' && (
-        <InvoiceTab
-          settings={settings}
-          setSettings={setSettings}
-          saving={saving}
-          handleSave={handleSave}
-          uploadingQr={uploadingQr}
-          setSelectedQrFile={setSelectedQrFile}
-        />
+        <Suspense fallback={<TabSkeleton />}>
+          <InvoiceTab
+            settings={settings}
+            setSettings={setSettings}
+            saving={saving}
+            handleSave={handleSave}
+            uploadingQr={uploadingQr}
+            setSelectedQrFile={setSelectedQrFile}
+          />
+        </Suspense>
       )}
 
       {user?.role === 'ADMIN' && activeTab === 'leadCapture' && (
-        <LeadCaptureTab />
+        <Suspense fallback={<TabSkeleton />}>
+          <LeadCaptureTab />
+        </Suspense>
       )}
 
       {user?.role === 'ADMIN' && activeTab === 'leadSheets' && (
-        <div className="space-y-6">
-          <MetaLeadsCard />
-          <LeadSheetsTab />
-        </div>
+        <Suspense fallback={<TabSkeleton />}>
+          <div className="space-y-6">
+            <MetaLeadsCard />
+            <LeadSheetsTab />
+          </div>
+        </Suspense>
       )}
     </div>
   );

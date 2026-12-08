@@ -13,6 +13,7 @@ export default function NotificationBell() {
   const ref = useRef(null);
 
   const load = () => {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
     followUpService.getDueFollowUps({ overdue: true, dueToday: true }).then(setItems).catch(() => {});
   };
 
