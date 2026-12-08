@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { copyText } from '../utils/clipboard.js';
-import { Plus, Search, Link2, Check, Trash2, Edit, CopyPlus, CheckCircle, FileText, Download, Lock } from 'lucide-react';
+import { Plus, Search, Link2, Check, Trash2, Edit, CopyPlus, FileText, Download, Lock } from 'lucide-react';
 import * as quotationService from '../services/quotationService';
 import { formatCurrency, formatDate } from '../utils/formatters';
 import { useToast } from '../hooks/useToast.jsx';
@@ -10,7 +10,6 @@ import { usePlanStatus } from '../hooks/usePlanStatus.js';
 import { triggerDirectDownload } from '../utils/fileDownload.js';
 import QuotationFormModal from '../components/quotation/QuotationFormModal.jsx';
 import ConfirmDialog from '../components/common/ConfirmDialog.jsx';
-import { QuotationStatusBadge } from '../components/common/StatusBadge.jsx';
 import EmptyState from '../components/common/EmptyState.jsx';
 import Pagination from '../components/common/Pagination.jsx';
 import Input from '../components/ui/Input.jsx';
@@ -38,7 +37,7 @@ export default function Quotations() {
   const [copiedId, setCopiedId] = useState(null);
 
   const [filters, setFilters] = useState({
-    search: '', status: '', page: 1, limit: 20,
+    search: '', page: 1, limit: 20,
   });
 
   const [pagination, setPagination] = useState({
@@ -108,7 +107,6 @@ export default function Quotations() {
     setFormOpen(true);
   };
 
-  const [convertingId, setConvertingId] = useState(null);
   const [downloadingId, setDownloadingId] = useState(null);
   const { user } = useAuth();
   const { isExpired, isTrial, plan, limits, usage: planUsage, refresh: refreshPlan } = usePlanStatus();
@@ -146,24 +144,6 @@ export default function Quotations() {
       toast.error(err?.response?.data?.message || err?.message || 'Could not download itinerary PDF.');
     } finally {
       setDownloadingId(null);
-    }
-  };
-
-  // The customer confirming by phone/in person has no other way to become a
-  // booking - previously only the emailed public preview link could accept a
-  // quotation, so an agent had to re-key the whole itinerary into a brand
-  // new Booking by hand. Safe to click more than once: the backend re-syncs
-  // the same booking rather than creating a second one.
-  const handleConvertToBooking = async (q) => {
-    setConvertingId(q.quotationId);
-    try {
-      await quotationService.acceptQuotation(q.quotationId);
-      toast.success(`Booking created/updated from "${q.tripName}".`);
-      load();
-    } catch (err) {
-      toast.error(err.response?.data?.message || 'Could not convert this quotation to a booking.');
-    } finally {
-      setConvertingId(null);
     }
   };
 
@@ -283,11 +263,6 @@ export default function Quotations() {
                         CRM PDF
                       </span>
                     )}
-                    {q.status && (
-                      <span className="absolute top-2.5 right-2.5">
-                        <QuotationStatusBadge status={q.status} />
-                      </span>
-                    )}
                   </div>
 
                   {/* Name and price get the room: the price used to share a
@@ -359,18 +334,6 @@ export default function Quotations() {
                         aria-label={`Edit ${q.tripName}`}
                       >
                         <Edit size={15} />
-                      </button>
-                    )}
-                    {canEdit && q.status !== 'Accepted' && (
-                      <button
-                        type="button"
-                        onClick={() => handleConvertToBooking(q)}
-                        disabled={convertingId === q.quotationId}
-                        className={iconBtn}
-                        title="Convert to Booking - use when the customer confirmed by phone/in person"
-                        aria-label={`Convert ${q.tripName} to a booking`}
-                      >
-                        <CheckCircle size={15} />
                       </button>
                     )}
                     {canDelete && (

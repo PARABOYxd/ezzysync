@@ -4,7 +4,6 @@ import * as quotationService from '../services/quotationService';
 import { API_BASE_URL } from '../services/api';
 import { formatCurrency } from '../utils/formatters';
 import { Plane, ChevronDown, CheckCircle2, XCircle, MapPin, ShieldCheck, Calendar, CalendarDays, Sparkles, Navigation, Users, FileText, Home, Utensils, Camera, X } from 'lucide-react';
-import { useToast } from '../hooks/useToast.jsx';
 
 const resolveMediaUrl = (url) => {
   if (!url) return '';
@@ -22,9 +21,6 @@ export default function QuotationPreview() {
   const [expandedDay, setExpandedDay] = useState(1);
   const [lightboxUrl, setLightboxUrl] = useState(null);
   const [errorMsg, setErrorMsg] = useState('');
-  const [accepting, setAccepting] = useState(false);
-  const [accepted, setAccepted] = useState(false);
-  const toast = useToast();
 
   useEffect(() => {
     quotationService
@@ -32,7 +28,6 @@ export default function QuotationPreview() {
       .then((res) => {
         // res contains { quotation, settings }
         setData(res);
-        if (res.quotation?.status === 'Accepted') setAccepted(true);
       })
       .catch((err) => {
         setErrorMsg(err.response?.data?.message || 'Could not load itinerary details.');
@@ -63,19 +58,6 @@ export default function QuotationPreview() {
   const { quotation, settings } = data;
   const brandColor = settings.invoiceAccentColor || '#0f766e';
   const days = quotation.itineraryDays?.length || 0;
-
-  const handleAccept = async () => {
-    setAccepting(true);
-    try {
-      await quotationService.acceptQuotationPublic(quotation.quotationId, quotation.tenantId);
-      setAccepted(true);
-      toast.success('Thank you! Your trip is confirmed.');
-    } catch (err) {
-      toast.error(err.response?.data?.message || 'Could not confirm this itinerary. Please contact us directly.');
-    } finally {
-      setAccepting(false);
-    }
-  };
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-slate-50 to-white pb-20 font-sans">

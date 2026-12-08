@@ -82,23 +82,6 @@ async function deleteQuote(req, res, next) {
   }
 }
 
-async function accept(req, res, next) {
-  try {
-    // If authenticated user calls it:
-    const tenantId = req.user ? req.user.tenantId : req.body.tenantId;
-    const acceptedBy = req.user ? req.user.email : 'Client Portal';
-
-    if (!tenantId) {
-      return res.status(400).json({ message: 'Tenant identifier is required to confirm booking.' });
-    }
-
-    const { booking, quotation, possibleDuplicates } = await quotationService.acceptQuotation(tenantId, req.params.id, acceptedBy);
-    res.json({ message: 'Booking confirmed successfully!', booking, quotation, possibleDuplicates });
-  } catch (err) {
-    next(err);
-  }
-}
-
 async function getDashboardStats(req, res, next) {
   try {
     const stats = await quotationService.getDashboardStats(req.user.tenantId);
@@ -177,7 +160,6 @@ module.exports = {
   create,
   update,
   deleteQuote,
-  accept,
   getDashboardStats,
   duplicate,
   syncPdfToAi,
