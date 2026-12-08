@@ -1,4 +1,5 @@
 import api from './api';
+import { invalidateSettingsCache } from './settingsService';
 
 export const connectInstagram = () => {
   const token = localStorage.getItem('hf_token');
@@ -13,4 +14,8 @@ export const connectInstagram = () => {
   window.open(authUrl, 'Instagram OAuth', `width=${width},height=${height},top=${top},left=${left}`);
 };
 
-export const disconnect = () => api.post('/instagram/disconnect').then((r) => r.data);
+export const disconnect = () =>
+  api.post('/instagram/disconnect').then((r) => {
+    invalidateSettingsCache();
+    return r.data;
+  });

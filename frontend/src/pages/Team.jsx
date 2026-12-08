@@ -4,7 +4,7 @@ import { useAuth } from '../hooks/useAuth.jsx';
 import { useToast } from '../hooks/useToast.jsx';
 import { useConfirm } from '../hooks/useConfirm.jsx';
 import * as userService from '../services/userService';
-import { getMyPlanStatus } from '../services/planService';
+import { getMyPlanStatus, invalidatePlanStatusCache } from '../services/planService';
 import Input from '../components/ui/Input.jsx';
 import Drawer from '../components/common/Drawer.jsx';
 import { User, Shield, Key, FileText, CheckCircle2, ShieldAlert, Edit2, Trash2, Plus, Users, Search, Lock, Sparkles } from 'lucide-react';
@@ -199,6 +199,7 @@ export default function Team() {
         permissions: cloneDefaultPermissions()
       });
       setFormErrors({});
+      invalidatePlanStatusCache();
       fetchMembers();
     } catch (err) {
       toast.error(err.response?.data?.message || 'Failed to create team member.');
@@ -222,6 +223,7 @@ export default function Team() {
       toast.success('Team member updated successfully.');
       setShowEditModal(false);
       setFormErrors({});
+      invalidatePlanStatusCache();
       fetchMembers();
     } catch (err) {
       toast.error(err.response?.data?.message || 'Failed to update team member.');
@@ -238,6 +240,7 @@ export default function Team() {
     try {
       await userService.deleteUser(id);
       toast.success('Team member deleted.');
+      invalidatePlanStatusCache();
       fetchMembers();
     } catch (err) {
       const details = err.response?.data?.details;
@@ -261,6 +264,7 @@ export default function Team() {
       await userService.deleteUser(reassignPrompt.id, reassignTarget);
       toast.success('Records reassigned and team member deleted.');
       setReassignPrompt(null);
+      invalidatePlanStatusCache();
       fetchMembers();
     } catch (err) {
       toast.error(err.response?.data?.message || 'Failed to reassign and delete.');

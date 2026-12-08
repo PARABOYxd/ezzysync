@@ -96,12 +96,12 @@ const PUBLIC_LEAD_CAPTURE_PATH = '/api/public/leads';
 app.use(
   cors((req, callback) => {
     if (req.path.startsWith(PUBLIC_LEAD_CAPTURE_PATH)) {
-      return callback(null, { origin: '*', credentials: false });
+      return callback(null, { origin: '*', credentials: false, maxAge: 86400 });
     }
 
     const origin = req.headers.origin;
     // Same-origin requests, curl and server-to-server calls send no Origin.
-    if (!origin) return callback(null, { origin: true, credentials: true });
+    if (!origin) return callback(null, { origin: true, credentials: true, maxAge: 86400 });
 
     const isAllowed = allowedOrigins.some((o) => {
       if (!o) return false;
@@ -113,7 +113,7 @@ app.use(
       return callback(new Error(`CORS policy does not allow access from origin ${origin}`));
     }
 
-    callback(null, { origin: true, credentials: true });
+    callback(null, { origin: true, credentials: true, maxAge: 86400 });
   })
 );
 app.use(

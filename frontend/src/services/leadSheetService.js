@@ -14,5 +14,5 @@ export const previewLeadSheet = ({ sheetUrl, gid, tabName }) =>
 export const createLeadSheet = (payload) => api.post('/lead-sheets', payload).then((r) => r.data);
 export const updateLeadSheet = (id, payload) => api.put(`/lead-sheets/${id}`, payload).then((r) => r.data.sheet);
 export const setLeadSheetPaused = (id, paused) => api.patch(`/lead-sheets/${id}/paused`, { paused }).then((r) => r.data.sheet);
-export const syncLeadSheet = (id) => api.post(`/lead-sheets/${id}/sync`).then((r) => r.data);
+export const syncLeadSheet = (id) => api.post(`/lead-sheets/${id}/sync`, {}, { timeout: 90000 }).then((r) => r.data);
 export const deleteLeadSheet = (id) => api.delete(`/lead-sheets/${id}`).then((r) => r.data);

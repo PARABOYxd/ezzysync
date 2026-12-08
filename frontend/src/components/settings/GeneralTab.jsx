@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useToast } from '../../hooks/useToast.jsx';
-import { connectGoogle, getGmailStatus, disconnectGmail } from '../../services/googleService';
+import { connectGoogle, getCachedGmailStatus, getGmailStatus, disconnectGmail } from '../../services/googleService';
 import Input from '../ui/Input.jsx';
 import Textarea from '../ui/Textarea.jsx';
 import Button from '../ui/Button.jsx';
@@ -22,15 +22,17 @@ export default function GeneralTab({
 }) {
   const toast = useToast();
 
-  // Gmail linkage is read once on mount and after any change, so the panel
-  // reflects the server rather than whatever the page assumed at load.
-  const [gmailStatus, setGmailStatus] = useState(null);
+  // Gmail linkage is seeded from tenant cache and revalidated against the
+  // server on mount and after any change.
+  const [gmailStatus, setGmailStatus] = useState(() => getCachedGmailStatus());
   const [gmailBusy, setGmailBusy] = useState(false);
 
   const refreshGmailStatus = () => {
-    getGmailStatus()
+    getGmailStatus({ forceRefresh: true })
       .then(setGmailStatus)
-      .catch(() => setGmailStatus(null));
+      .catch(() => {
+        if (!getCachedGmailStatus()) setGmailStatus(null);
+      });
   };
 
   useEffect(() => {

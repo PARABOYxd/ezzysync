@@ -10,7 +10,7 @@ export const exportBookingsCSV = () =>
 
 export const parseTicket = (payload, isFile = false) => {
   const headers = isFile ? { 'Content-Type': 'multipart/form-data' } : { 'Content-Type': 'application/json' };
-  return api.post('/ai/parse', payload, { headers }).then((r) => r.data.result);
+  return api.post('/ai/parse', payload, { headers, timeout: 90000 }).then((r) => r.data.result);
 };
 
 export const getFollowUps = (bookingId) => api.get(`/bookings/${bookingId}/follow-ups`).then((r) => r.data.followUps);

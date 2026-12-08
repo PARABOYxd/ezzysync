@@ -1,14 +1,27 @@
 import React, { createContext, useContext, useState, useCallback, useEffect, useMemo } from 'react';
 import * as authService from '../services/authService';
+import { clearAllTenantCaches } from '../utils/tenantCache';
 
 const AuthContext = createContext(null);
 
-export function AuthProvider({ children }) {
-  const [user, setUser] = useState(() => {
+function readStoredUser() {
+  try {
     const stored = localStorage.getItem('hf_user');
     return stored ? JSON.parse(stored) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function AuthProvider({ children }) {
+  const [user, setUser] = useState(() => readStoredUser());
+  // If both a JWT and cached user profile exist in localStorage, let the shell
+  // render immediately while /auth/me revalidates permissions in the background.
+  const [loading, setLoading] = useState(() => {
+    const hasToken = Boolean(localStorage.getItem('hf_token'));
+    const hasCachedUser = Boolean(readStoredUser()?.tenantId);
+    return hasToken && !hasCachedUser;
   });
-  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     const token = localStorage.getItem('hf_token');
@@ -16,10 +29,14 @@ export function AuthProvider({ children }) {
       setLoading(false);
       return;
     }
+    const previousTenantId = readStoredUser()?.tenantId;
     authService
       .fetchMe()
       .then((data) => {
         if (data?.user) {
+          if (previousTenantId && data.user.tenantId && previousTenantId !== data.user.tenantId) {
+            clearAllTenantCaches();
+          }
           localStorage.setItem('hf_user', JSON.stringify(data.user));
           setUser(data.user);
         }
@@ -30,6 +47,7 @@ export function AuthProvider({ children }) {
           localStorage.removeItem('hf_token');
           localStorage.removeItem('hf_user');
           localStorage.removeItem('hf_refresh_token');
+          clearAllTenantCaches();
           setUser(null);
         }
       })
@@ -38,6 +56,7 @@ export function AuthProvider({ children }) {
 
   const login = useCallback(async (email, password) => {
     const { token, refreshToken, user: u } = await authService.login(email, password);
+    clearAllTenantCaches();
     localStorage.removeItem('hf_impersonator');
     localStorage.setItem('hf_token', token);
     localStorage.setItem('hf_refresh_token', refreshToken);
@@ -48,6 +67,7 @@ export function AuthProvider({ children }) {
 
   const register = useCallback(async (payload) => {
     const { token, refreshToken, user: u } = await authService.register(payload);
+    clearAllTenantCaches();
     localStorage.setItem('hf_token', token);
     localStorage.setItem('hf_refresh_token', refreshToken);
     localStorage.setItem('hf_user', JSON.stringify(u));
@@ -65,10 +85,12 @@ export function AuthProvider({ children }) {
     localStorage.removeItem('hf_token');
     localStorage.removeItem('hf_user');
     localStorage.removeItem('hf_refresh_token');
+    clearAllTenantCaches();
     setUser(null);
   }, []);
 
   const loginWithToken = useCallback(async (token, refreshToken) => {
+    clearAllTenantCaches();
     localStorage.setItem('hf_token', token);
     if (refreshToken) localStorage.setItem('hf_refresh_token', refreshToken);
     try {
@@ -80,6 +102,7 @@ export function AuthProvider({ children }) {
       localStorage.removeItem('hf_token');
       localStorage.removeItem('hf_user');
       localStorage.removeItem('hf_refresh_token');
+      clearAllTenantCaches();
       setUser(null);
       throw err;
     }

@@ -7,8 +7,11 @@ const { rowToSettings, COLUMN_MAP, SECRET_KEYS, SECRET_PLACEHOLDER } = require('
  * Use this for anything that reaches a browser.
  */
 async function getSettings(tenantId) {
-  await settingsRepository.ensureRow(tenantId);
-  const row = await settingsRepository.getSettings(tenantId);
+  let row = await settingsRepository.getSettings(tenantId);
+  if (!row) {
+    await settingsRepository.ensureRow(tenantId);
+    row = await settingsRepository.getSettings(tenantId);
+  }
   return rowToSettings(row);
 }
 
@@ -18,8 +21,11 @@ async function getSettings(tenantId) {
  * from an HTTP handler.
  */
 async function getSettingsWithSecrets(tenantId) {
-  await settingsRepository.ensureRow(tenantId);
-  const row = await settingsRepository.getSettings(tenantId);
+  let row = await settingsRepository.getSettings(tenantId);
+  if (!row) {
+    await settingsRepository.ensureRow(tenantId);
+    row = await settingsRepository.getSettings(tenantId);
+  }
   return rowToSettings(row, { includeSecrets: true });
 }
 
