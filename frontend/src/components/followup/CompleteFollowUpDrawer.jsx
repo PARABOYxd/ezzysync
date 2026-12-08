@@ -114,7 +114,7 @@ export default function CompleteFollowUpDrawer({ open, onClose, followUp, onComp
       };
 
       const createdRes = await addFollowUpToSource(followUp, payload);
-      const createdFollowUp = createdRes?.followUp || null;
+      const createdFollowUp = createdRes?.followUp || (createdRes?.id ? createdRes : null);
 
       toast.success('Follow-up updated successfully.');
       // NotificationBell holds its own independent copy of due follow-ups
