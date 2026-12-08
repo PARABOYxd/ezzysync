@@ -48,3 +48,13 @@ export const formatRelativeDate = (dateStr) => {
   if (diffDays === 1) return 'Yesterday';
   return formatDate(dateStr);
 };
+
+/** Local calendar date offset in YYYY-MM-DD (avoids UTC midnight shift in IST). */
+export const localDateOffsetYmd = (days = 0) => {
+  const d = new Date();
+  d.setDate(d.getDate() + Number(days || 0));
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+};

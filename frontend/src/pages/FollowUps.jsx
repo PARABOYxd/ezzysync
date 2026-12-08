@@ -1,11 +1,12 @@
-import React, { useEffect, useState, useCallback, useRef } from 'react';
-import { Check, Phone, MessageSquare, Mail, Calendar, FileText, ExternalLink, Search, Filter, ChevronDown, ChevronUp, RotateCcw, MapPin } from 'lucide-react';
+import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
+import { Check, Phone, PhoneOff, MessageSquare, Mail, Calendar, FileText, ExternalLink, Pencil, Search, Filter, ChevronDown, ChevronUp, RotateCcw, MapPin, Loader2 } from 'lucide-react';
 import { Table, Thead, Tbody, Tr, Th, Td } from '../components/common/Table.jsx';
 import Input from '../components/ui/Input.jsx';
 import Select from '../components/ui/Select.jsx';
 import * as followUpService from '../services/followUpService';
 import * as leadService from '../services/leadService';
 import * as bookingService from '../services/bookingService';
+import { whatsappWebService } from '../services/whatsappWebService';
 import { SkeletonTableRows } from '../components/common/Skeleton.jsx';
 import EmptyState from '../components/common/EmptyState.jsx';
 import Pagination from '../components/common/Pagination.jsx';
@@ -18,8 +19,10 @@ import BookingFormDrawer from '../components/booking/BookingFormDrawer.jsx';
 import { LeadStageBadge, FollowUpStatusBadge } from '../components/common/StatusBadge.jsx';
 import { useAuth } from '../hooks/useAuth.jsx';
 import { useNavigate, useLocation, useSearchParams } from 'react-router-dom';
-import { daysUntil, dueLabel, formatDate } from '../utils/formatters';
+import { daysUntil, dueLabel, formatDate, localDateOffsetYmd } from '../utils/formatters';
 import { buildWhatsAppChatNav } from '../utils/whatsappMessageFormatters';
+
+const sanitizeTel = (phone) => String(phone || '').replace(/[^+\d]/g, '');
 
 const VALID_SEGMENTS = new Set(['pending', 'all', 'priority', 'new', 'no-action']);
 
@@ -43,9 +46,12 @@ export default function FollowUps() {
   const isTeamMember = user?.role === 'TEAM_MEMBER';
   const [items, setItems] = useState([]);
   const [doneItems, setDoneItems] = useState([]);
+  const [doneLoaded, setDoneLoaded] = useState(false);
   const [leads, setLeads] = useState([]);
   const [confirmingBookings, setConfirmingBookings] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [retryingId, setRetryingId] = useState(null);
+  const completedLoadedKeyRef = useRef('');
   const [assignedTo, setAssignedTo] = useState(() => searchParams.get('assignedTo') || '');
   const [localSearch, setLocalSearch] = useState(() => searchParams.get('search') || '');
   const [search, setSearch] = useState(() => searchParams.get('search') || '');
@@ -116,19 +122,20 @@ export default function FollowUps() {
     setSearchParams(next, { replace: true });
   }, [currentSegment, assignedTo, search, tripFilter, departureFrom, departureTo, statusFilter, page, setSearchParams]);
 
+  const queryKey = `${assignedTo}|${search}|${tripFilter}|${departureFrom}|${departureTo}`;
+
   const load = useCallback(async () => {
     setLoading(true);
+    completedLoadedKeyRef.current = '';
     try {
-      // Push trip and departure range down to the backend queries so filtered
-      // leads/bookings beyond the newest 30 rows are never missed.
-      const [dueItems, completedItems, leadData, bookingData] = await Promise.all([
+      // Only fetch active queues on initial load; completed items load lazily
+      // when the user opens the "All" tab.
+      const [dueItems, leadData, bookingData] = await Promise.all([
         followUpService.getDueFollowUps({ assignedTo, search, trip: tripFilter, departureFrom, departureTo }),
-        followUpService.getCompletedFollowUps({ assignedTo, search, trip: tripFilter, departureFrom, departureTo }),
         leadService.getLeads({ search, assignedTo, tripName: tripFilter, departureFrom, departureTo, limit: 100 }),
         bookingService.getBookings({ search, teamMember: assignedTo, trip: tripFilter, departureFrom, departureTo, limit: 100 }),
       ]);
       setItems(dueItems);
-      setDoneItems(completedItems);
 
       const activeLeads = (leadData.leads || []).filter(l => 
         l.stage !== 'Won' && 
@@ -190,6 +197,27 @@ export default function FollowUps() {
     load();
   }, [load]);
 
+  // Lazy-load completed history only when the "All" tab is active.
+  useEffect(() => {
+    if (currentSegment !== 'all') return;
+    if (completedLoadedKeyRef.current === queryKey) return;
+    let active = true;
+    followUpService
+      .getCompletedFollowUps({ assignedTo, search, trip: tripFilter, departureFrom, departureTo })
+      .then((completedItems) => {
+        if (!active) return;
+        setDoneItems(completedItems || []);
+        setDoneLoaded(true);
+        completedLoadedKeyRef.current = queryKey;
+      })
+      .catch(() => {
+        if (active) toast.error('Could not load completed follow-ups.');
+      });
+    return () => {
+      active = false;
+    };
+  }, [currentSegment, queryKey, assignedTo, search, tripFilter, departureFrom, departureTo, toast]);
+
   const isOverdue = (dateStr) => new Date(dateStr) < new Date(new Date().toDateString());
 
   const getIdleDays = (lead) => {
@@ -203,7 +231,7 @@ export default function FollowUps() {
     return lead.stage === 'New' || !lead.nextFollowUpDate;
   };
 
-  const getConsolidatedRows = () => {
+  const { rows, tabCounts, summaryCounts } = useMemo(() => {
     const committedRows = items.map(item => {
       const days = daysUntil(item.next_follow_up_date);
       const isToday = days === 0;
@@ -216,6 +244,7 @@ export default function FollowUps() {
         customerName: item.customer_name,
         sourceType: item.source_type,
         sourceId: item.source_id,
+        chatId: item.chat_id || null,
         note: item.note,
         activityType: item.activity_type,
         assignedTo: item.assigned_to,
@@ -241,6 +270,7 @@ export default function FollowUps() {
       customerName: lead.customerName,
       sourceType: 'lead',
       sourceId: lead.leadId,
+      chatId: null,
       note: 'Nurturing check-in',
       activityType: 'call',
       assignedTo: lead.assignedTo,
@@ -265,6 +295,7 @@ export default function FollowUps() {
       customerName: b.customerName,
       sourceType: 'booking',
       sourceId: b.bookingId,
+      chatId: null,
       note: 'Confirming check-in',
       activityType: 'call',
       assignedTo: b.teamMember,
@@ -289,6 +320,7 @@ export default function FollowUps() {
       customerName: item.customer_name,
       sourceType: item.source_type,
       sourceId: item.source_id,
+      chatId: item.chat_id || null,
       note: item.note,
       activityType: item.activity_type,
       assignedTo: item.assigned_to,
@@ -307,81 +339,142 @@ export default function FollowUps() {
       completedAt: item.created_at,
     }));
 
-    let filtered;
-    if (currentSegment === 'priority') {
-      filtered = committedRows.filter(r => r.overdue || r.isToday);
-    } else if (currentSegment === 'new') {
-      filtered = nurturingRows.filter(r => r.stage === 'New');
-    } else if (currentSegment === 'no-action') {
-      const noActionCommitted = committedRows.filter(r => r.noAction);
-      const noActionNurture = nurturingRows.filter(r => r.noAction);
-      filtered = [...noActionCommitted, ...noActionNurture, ...confirmingRows];
-    } else if (currentSegment === 'all') {
-      filtered = [...committedRows, ...nurturingRows, ...confirmingRows, ...doneRows];
-    } else {
-      // 'pending' - everyone who still needs a follow-up
-      filtered = [...committedRows, ...nurturingRows, ...confirmingRows];
-    }
+    const matchesFilters = (list) => {
+      let result = list;
+      if (departureFrom || departureTo) {
+        result = result.filter((r) => {
+          const dep = r.departureDate ? String(r.departureDate).slice(0, 10) : '';
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(dep)) return false;
+          if (departureFrom && dep < departureFrom) return false;
+          if (departureTo && dep > departureTo) return false;
+          return true;
+        });
+      }
+      if (tripFilter && tripFilter.trim()) {
+        const t = tripFilter.trim().toLowerCase();
+        result = result.filter(r => (r.interest || '').toLowerCase().includes(t));
+      }
+      if (statusFilter && statusFilter.trim()) {
+        const s = statusFilter.trim().toLowerCase();
+        result = result.filter(r => (r.status || '').toLowerCase() === s);
+      }
+      if (assignedTo && assignedTo.trim()) {
+        const a = assignedTo.trim().toLowerCase();
+        result = result.filter(r => (r.assignedTo || '').toLowerCase().includes(a));
+      }
+      const q = search.trim().toLowerCase();
+      if (q) {
+        const tokens = q.split(/\s+/).filter(Boolean);
+        result = result.filter(r => {
+          const customer = (r.customerName || '').toLowerCase();
+          const phone = (r.phone || '').replace(/\D/g, '');
+          const rawPhone = (r.phone || '').toLowerCase();
+          const assigned = (r.assignedTo || '').toLowerCase();
+          const note = (r.note || '').toLowerCase();
+          const interest = (r.interest || '').toLowerCase();
+          const haystack = `${customer} ${rawPhone} ${phone} ${assigned} ${note} ${interest}`;
+          if (haystack.includes(q)) return true;
+          if (tokens.every(t => haystack.includes(t))) return true;
+          return tokens.some(t => t.length >= 3 && (customer.includes(t) || assigned.includes(t) || phone.includes(t) || interest.includes(t)));
+        });
+      }
+      return result;
+    };
 
-    // Apply departure range / single date filter
-    if (departureFrom || departureTo) {
-      filtered = filtered.filter((r) => {
-        const dep = r.departureDate ? String(r.departureDate).slice(0, 10) : '';
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(dep)) return false;
-        if (departureFrom && dep < departureFrom) return false;
-        if (departureTo && dep > departureTo) return false;
-        return true;
-      });
-    }
+    const filteredCommitted = matchesFilters(committedRows);
+    const filteredNurture = matchesFilters(nurturingRows);
+    const filteredConfirming = matchesFilters(confirmingRows);
+    const filteredDone = matchesFilters(doneRows);
 
-    // Apply trip / interest filter
-    if (tripFilter && tripFilter.trim()) {
-      const t = tripFilter.trim().toLowerCase();
-      filtered = filtered.filter(r => (r.interest || '').toLowerCase().includes(t));
-    }
+    const priorityRows = filteredCommitted.filter(r => r.overdue || r.isToday);
+    const newLeadRows = filteredNurture.filter(r => r.stage === 'New');
+    const noActionRows = [
+      ...filteredCommitted.filter(r => r.noAction),
+      ...filteredNurture.filter(r => r.noAction),
+      ...filteredConfirming,
+    ];
+    const pendingRows = [...filteredCommitted, ...filteredNurture, ...filteredConfirming];
+    const allRows = [...pendingRows, ...filteredDone];
 
-    // Apply status filter
-    if (statusFilter && statusFilter.trim()) {
-      filtered = filtered.filter(r => (r.status || '').toLowerCase() === statusFilter.trim().toLowerCase());
-    }
+    let segmentRows = pendingRows;
+    if (currentSegment === 'priority') segmentRows = priorityRows;
+    else if (currentSegment === 'new') segmentRows = newLeadRows;
+    else if (currentSegment === 'no-action') segmentRows = noActionRows;
+    else if (currentSegment === 'all') segmentRows = allRows;
 
-    // Apply staff filter if specified
-    if (assignedTo && assignedTo.trim()) {
-      const a = assignedTo.trim().toLowerCase();
-      filtered = filtered.filter(r => (r.assignedTo || '').toLowerCase().includes(a));
-    }
+    const overdueCount = filteredCommitted.filter(r => r.overdue).length;
+    const dueTodayCount = filteredCommitted.filter(r => r.isToday).length;
+    const upcomingCount = filteredCommitted.filter(r => !r.overdue && !r.isToday).length;
 
-    // Apply universal search (Customer Name, Phone, Notes, Staff)
-    const q = search.trim().toLowerCase();
-    if (q) {
-      const tokens = q.split(/\s+/).filter(Boolean);
-      filtered = filtered.filter(r => {
-        const customer = (r.customerName || '').toLowerCase();
-        const phone = (r.phone || '').replace(/\D/g, '');
-        const rawPhone = (r.phone || '').toLowerCase();
-        const assigned = (r.assignedTo || '').toLowerCase();
-        const note = (r.note || '').toLowerCase();
-        const interest = (r.interest || '').toLowerCase();
-        const haystack = `${customer} ${rawPhone} ${phone} ${assigned} ${note} ${interest}`;
-
-        // 1. Direct whole-query match
-        if (haystack.includes(q)) return true;
-
-        // 2. All tokens match
-        if (tokens.every(t => haystack.includes(t))) return true;
-
-        // 3. Typo-tolerant word match
-        return tokens.some(t => t.length >= 3 && (customer.includes(t) || assigned.includes(t) || phone.includes(t) || interest.includes(t)));
-      });
-    }
-
-    return filtered;
-  };
-
-  const rows = getConsolidatedRows();
+    return {
+      rows: segmentRows,
+      tabCounts: {
+        pending: pendingRows.length,
+        priority: priorityRows.length,
+        new: newLeadRows.length,
+        'no-action': noActionRows.length,
+        all: doneLoaded ? allRows.length : null,
+      },
+      summaryCounts: {
+        overdue: overdueCount,
+        dueToday: dueTodayCount,
+        noAction: noActionRows.length,
+        upcoming: upcomingCount,
+      },
+    };
+  }, [
+    items, leads, confirmingBookings, doneItems, doneLoaded,
+    currentSegment, departureFrom, departureTo, tripFilter, statusFilter, assignedTo, search,
+  ]);
   const totalCount = rows.length;
   const totalPages = Math.ceil(totalCount / pageSize) || 1;
   const pagedRows = rows.slice((page - 1) * pageSize, page * pageSize);
+
+  const applyFollowUpUpdate = useCallback(({ completedId, followUpMeta, createdFollowUp, payload }) => {
+    const completedItem = completedId ? items.find((i) => i.id === completedId) : null;
+
+    setItems((prev) => {
+      const next = completedId ? prev.filter((i) => i.id !== completedId) : [...prev];
+      const nextDate = createdFollowUp?.next_follow_up_date || payload?.nextFollowUpDate;
+      if (nextDate && followUpMeta) {
+        next.push({
+          id: createdFollowUp?.id || `local-${Date.now()}`,
+          note: createdFollowUp?.note || payload?.note || '',
+          activity_type: createdFollowUp?.activity_type || payload?.activityType || 'call',
+          next_follow_up_date: nextDate,
+          created_by: createdFollowUp?.created_by || user?.name || '',
+          created_at: createdFollowUp?.created_at || new Date().toISOString(),
+          status: 'pending',
+          source_type: followUpMeta.source_type,
+          source_id: followUpMeta.source_id,
+          chat_id: followUpMeta.chat_id || null,
+          customer_name: followUpMeta.customer_name,
+          customer_phone: followUpMeta.customer_phone || '',
+          customer_email: followUpMeta.customer_email || '',
+          assigned_to: payload?.assignedTo || followUpMeta.assigned_to || '',
+          interest: followUpMeta.interest || '',
+          departure_date: followUpMeta.departure_date || '',
+          travelers: followUpMeta.travelers || null,
+        });
+      }
+      next.sort((a, b) => String(a.next_follow_up_date || '').localeCompare(String(b.next_follow_up_date || '')));
+      return next;
+    });
+
+    if (followUpMeta?.source_type === 'lead') {
+      setLeads((prev) => prev.filter((l) => String(l.leadId) !== String(followUpMeta.source_id)));
+    } else if (followUpMeta?.source_type === 'booking') {
+      setConfirmingBookings((prev) => prev.filter((b) => String(b.bookingId) !== String(followUpMeta.source_id)));
+    }
+
+    if (completedItem && doneLoaded) {
+      setDoneItems((prev) => [{
+        ...completedItem,
+        status: 'done',
+        created_at: new Date().toISOString(),
+      }, ...prev]);
+    }
+  }, [items, doneLoaded, user?.name]);
 
   const handleDoneClick = (row) => {
     if (row.type === 'committed') {
@@ -395,9 +488,67 @@ export default function FollowUps() {
         assigned_to: row.assignedTo,
         source_type: row.sourceType,
         source_id: row.sourceId,
+        chat_id: row.chatId || null,
         customer_phone: row.phone,
-        customer_email: row.email
+        customer_email: row.email,
+        interest: row.interest || '',
+        departure_date: row.departureDate || '',
+        travelers: row.travelers || null,
       });
+    }
+  };
+
+  const handleRetryTomorrow = async (row) => {
+    if (retryingId) return;
+    setRetryingId(row.id);
+    try {
+      const tomorrowStr = localDateOffsetYmd(1);
+      if (row.type === 'committed' && row.originalId) {
+        await followUpService.markFollowUpDone(row.originalId, {
+          outcomeNote: 'Call not answered — retry scheduled for tomorrow',
+        });
+      }
+
+      const payload = {
+        note: 'Call not answered — retry tomorrow',
+        activityType: 'call',
+        nextFollowUpDate: tomorrowStr,
+        assignedTo: row.assignedTo || '',
+      };
+
+      let createdRes;
+      if (row.sourceType === 'booking' || row.type === 'nurture-booking') {
+        createdRes = await bookingService.addFollowUp(row.sourceId, payload);
+      } else if (row.sourceType === 'chat') {
+        createdRes = await whatsappWebService.addChatFollowUp(row.chatId || row.sourceId, payload);
+      } else {
+        createdRes = await leadService.addLeadFollowUp(row.sourceId, payload);
+      }
+
+      applyFollowUpUpdate({
+        completedId: row.type === 'committed' ? row.originalId : null,
+        followUpMeta: {
+          source_type: row.sourceType,
+          source_id: row.sourceId,
+          chat_id: row.chatId || null,
+          customer_name: row.customerName,
+          customer_phone: row.phone,
+          customer_email: row.email,
+          assigned_to: row.assignedTo,
+          interest: row.interest,
+          departure_date: row.departureDate,
+          travelers: row.travelers,
+        },
+        createdFollowUp: createdRes?.followUp || null,
+        payload,
+      });
+
+      window.dispatchEvent(new Event('followups:updated'));
+      toast.success(`Call not answered — ${row.customerName} scheduled for tomorrow.`);
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Could not reschedule follow-up.');
+    } finally {
+      setRetryingId(null);
     }
   };
 
@@ -406,6 +557,13 @@ export default function FollowUps() {
   // consolidated table is partial (esp. for committed rows), so fetch the
   // full record by id first.
   const handleEditClick = async (row) => {
+    if (row.sourceType === 'chat') {
+      if (row.phone) {
+        const { to, state } = buildWhatsAppChatNav(row.phone, location, { returnLabel: 'Follow-ups' });
+        navigate(to, { state });
+      }
+      return;
+    }
     setEditLoadingId(row.id);
     try {
       if (row.sourceType === 'booking' || row.type === 'nurture-booking') {
@@ -469,49 +627,142 @@ export default function FollowUps() {
   };
 
   const iconBtn = 'p-2 rounded-lg transition shrink-0 cursor-pointer';
-  const renderActions = (row) => (
-    <div className="flex justify-end items-center gap-1.5">
-      {row.phone && (
-        <a href={`tel:${row.phone}`} title={`Call ${row.customerName}`} aria-label={`Call ${row.customerName}`}
-          className={`${iconBtn} bg-blue-50 text-blue-600 hover:bg-blue-100`}>
-          <Phone size={14} />
-        </a>
-      )}
-      {row.phone && (
-        <button type="button" title="Open in WhatsApp Live Chat" aria-label="Open in WhatsApp Live Chat"
-          onClick={() => {
-            const { to, state } = buildWhatsAppChatNav(row.phone, location, { returnLabel: 'Follow-ups' });
-            navigate(to, { state });
-          }}
-          className={`${iconBtn} bg-emerald-50 text-emerald-600 hover:bg-emerald-100`}>
-          <MessageSquare size={14} />
-        </button>
-      )}
-      {row.sourceType === 'lead' && (
-        <button type="button" title="Open Lead" aria-label="Open Lead"
-          onClick={() => setViewingLead({ leadId: row.sourceId, customerName: row.customerName })}
-          className={`${iconBtn} bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-zinc-800 dark:text-zinc-300`}>
-          <ExternalLink size={14} />
-        </button>
-      )}
-      {row.type === 'nurture-booking' && (
-        <button type="button" title="Open Booking" aria-label="Open Booking"
-          onClick={() => handleEditClick(row)}
-          className={`${iconBtn} bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-zinc-800 dark:text-zinc-300`}>
-          <ExternalLink size={14} />
-        </button>
-      )}
-      {row.type !== 'done' && (
-        <button type="button" onClick={() => handleDoneClick(row)}
-          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold bg-[#F97316] text-white hover:bg-[#ea580c] shrink-0 shadow-sm">
-          <Check size={13} /> Done
-        </button>
-      )}
-    </div>
-  );
+  const renderActions = (row) => {
+    const telNumber = sanitizeTel(row.phone);
+    const isBusy = retryingId === row.id || editLoadingId === row.id;
+    return (
+      <div className="flex flex-wrap justify-end items-center gap-1.5">
+        {telNumber && (
+          <a
+            href={`tel:${telNumber}`}
+            title={`Call ${row.customerName}`}
+            aria-label={`Call ${row.customerName}`}
+            className={`${iconBtn} bg-blue-50 text-blue-600 hover:bg-blue-100 dark:bg-blue-950/40 dark:text-blue-400`}
+          >
+            <Phone size={14} />
+          </a>
+        )}
+        {row.phone && (
+          <button
+            type="button"
+            title="Open in WhatsApp Live Chat"
+            aria-label="Open in WhatsApp Live Chat"
+            onClick={() => {
+              const { to, state } = buildWhatsAppChatNav(row.phone, location, { returnLabel: 'Follow-ups' });
+              navigate(to, { state });
+            }}
+            className={`${iconBtn} bg-emerald-50 text-emerald-600 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-400`}
+          >
+            <MessageSquare size={14} />
+          </button>
+        )}
+        {row.sourceType !== 'chat' && (
+          <button
+            type="button"
+            title={row.sourceType === 'booking' ? 'Edit Booking' : 'Edit Lead'}
+            aria-label={row.sourceType === 'booking' ? 'Edit Booking' : 'Edit Lead'}
+            disabled={editLoadingId === row.id}
+            onClick={() => handleEditClick(row)}
+            className={`${iconBtn} bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-zinc-800 dark:text-zinc-300 disabled:opacity-50`}
+          >
+            {editLoadingId === row.id ? <Loader2 size={14} className="animate-spin" /> : <Pencil size={14} />}
+          </button>
+        )}
+        {row.sourceType === 'lead' && (
+          <button
+            type="button"
+            title="View Lead Timeline"
+            aria-label="View Lead Timeline"
+            onClick={() => setViewingLead({ leadId: row.sourceId, customerName: row.customerName })}
+            className={`${iconBtn} bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-zinc-800 dark:text-zinc-300`}
+          >
+            <ExternalLink size={14} />
+          </button>
+        )}
+        {row.type !== 'done' && (
+          <button
+            type="button"
+            disabled={isBusy}
+            onClick={() => handleRetryTomorrow(row)}
+            title="Call not answered — reschedule for tomorrow"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200/80 hover:bg-amber-100 dark:bg-amber-950/30 dark:text-amber-300 dark:border-amber-900/50 shrink-0 disabled:opacity-50 cursor-pointer"
+          >
+            {retryingId === row.id ? <Loader2 size={12} className="animate-spin" /> : <PhoneOff size={12} />}
+            <span>Kal Call</span>
+          </button>
+        )}
+        {row.type !== 'done' && (
+          <button
+            type="button"
+            disabled={isBusy}
+            onClick={() => handleDoneClick(row)}
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold bg-[#F97316] text-white hover:bg-[#ea580c] shrink-0 shadow-sm disabled:opacity-50 cursor-pointer"
+          >
+            <Check size={13} /> Done
+          </button>
+        )}
+      </div>
+    );
+  };
+
+  const handleDrawerRefresh = useCallback(() => {
+    load();
+    window.dispatchEvent(new Event('followups:updated'));
+  }, [load]);
 
   return (
-    <div className="space-y-6 select-none">
+    <div className="space-y-5 select-none">
+      {/* Top Priority Summary Strip */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        {[
+          {
+            key: 'overdue',
+            label: 'Overdue',
+            count: summaryCounts.overdue,
+            segment: 'priority',
+            cardClass: 'bg-rose-50/70 dark:bg-rose-950/20 border-rose-200/80 dark:border-rose-900/50 hover:border-rose-300',
+            textClass: 'text-rose-600 dark:text-rose-400',
+          },
+          {
+            key: 'dueToday',
+            label: 'Due Today',
+            count: summaryCounts.dueToday,
+            segment: 'priority',
+            cardClass: 'bg-amber-50/70 dark:bg-amber-950/20 border-amber-200/80 dark:border-amber-900/50 hover:border-amber-300',
+            textClass: 'text-amber-600 dark:text-amber-400',
+          },
+          {
+            key: 'noAction',
+            label: 'New / No Action',
+            count: summaryCounts.noAction,
+            segment: 'no-action',
+            cardClass: 'bg-orange-50/60 dark:bg-orange-950/20 border-orange-200/80 dark:border-orange-900/50 hover:border-orange-300',
+            textClass: 'text-[#F97316] dark:text-orange-400',
+          },
+          {
+            key: 'upcoming',
+            label: 'Upcoming',
+            count: summaryCounts.upcoming,
+            segment: 'pending',
+            cardClass: 'bg-sky-50/70 dark:bg-sky-950/20 border-sky-200/80 dark:border-sky-900/50 hover:border-sky-300',
+            textClass: 'text-sky-600 dark:text-sky-400',
+          },
+        ].map((card) => (
+          <button
+            key={card.key}
+            type="button"
+            onClick={() => setCurrentSegment(card.segment)}
+            className={`text-left px-4 py-3 rounded-2xl border transition shadow-2xs cursor-pointer ${card.cardClass}`}
+          >
+            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
+              {card.label}
+            </p>
+            <p className={`text-2xl font-extrabold tabular-nums mt-0.5 ${card.textClass}`}>
+              {loading ? '—' : card.count}
+            </p>
+          </button>
+        ))}
+      </div>
       {/* Top Controls: Universal Search, Staff Filter & Segments */}
       <div className="flex flex-col lg:flex-row gap-4 justify-between items-start lg:items-center">
         <div className="flex flex-wrap items-center gap-3 w-full lg:w-auto">
@@ -580,23 +831,38 @@ export default function FollowUps() {
         <div className="flex gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-zinc-800/60 border border-slate-200/50 dark:border-zinc-800/40 overflow-x-auto no-scrollbar w-full lg:w-auto max-w-full">
           {[
             { id: 'pending', label: 'Pending Leads' },
-            { id: 'all', label: 'All' },
             { id: 'priority', label: 'Priority Today' },
             { id: 'new', label: 'New Leads' },
-            { id: 'no-action', label: 'No Action Taken' }
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              onClick={() => setCurrentSegment(tab.id)}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition whitespace-nowrap shrink-0 cursor-pointer ${
-                currentSegment === tab.id
-                  ? 'bg-white dark:bg-zinc-900 text-[#F97316] shadow-xs'
-                  : 'text-slate-500 hover:text-slate-700 dark:hover:text-zinc-300'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
+            { id: 'no-action', label: 'No Action Taken' },
+            { id: 'all', label: 'All' },
+          ].map((tab) => {
+            const count = tabCounts[tab.id];
+            const isActive = currentSegment === tab.id;
+            return (
+              <button
+                key={tab.id}
+                onClick={() => setCurrentSegment(tab.id)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition whitespace-nowrap shrink-0 cursor-pointer ${
+                  isActive
+                    ? 'bg-white dark:bg-zinc-900 text-[#F97316] shadow-xs'
+                    : 'text-slate-500 hover:text-slate-700 dark:hover:text-zinc-300'
+                }`}
+              >
+                <span>{tab.label}</span>
+                {!loading && count !== null && count !== undefined && (
+                  <span
+                    className={`px-1.5 py-0.2 rounded-full text-[10px] tabular-nums ${
+                      isActive
+                        ? 'bg-[#FFF7ED] text-[#F97316] dark:bg-orange-950/40 dark:text-orange-300'
+                        : 'bg-slate-200/70 text-slate-600 dark:bg-zinc-700 dark:text-zinc-300'
+                    }`}
+                  >
+                    {count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -724,7 +990,7 @@ export default function FollowUps() {
                 <span className="mt-0.5 shrink-0">{getActivityIcon(row.activityType)}</span>
                 <span>{row.note}</span>
               </p>
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-col gap-2.5 pt-1">
                 <div className="flex items-center gap-2 min-w-0 text-xs text-slate-400">
                   <FollowUpStatusBadge status={row.status} />
                   {!isTeamMember && row.assignedTo && <span className="truncate">{row.assignedTo}</span>}
@@ -756,14 +1022,14 @@ export default function FollowUps() {
         open={!!activeFollowUp}
         onClose={() => setActiveFollowUp(null)}
         followUp={activeFollowUp}
-        onCompleted={load}
+        onCompleted={applyFollowUpUpdate}
       />
 
       <LeadViewDrawer
         open={!!viewingLead}
         lead={viewingLead}
         onClose={() => setViewingLead(null)}
-        onRefresh={load}
+        onRefresh={handleDrawerRefresh}
         onEdit={(l) => {
           setViewingLead(null);
           setEditingLead(l);
@@ -774,14 +1040,14 @@ export default function FollowUps() {
         open={!!editingLead}
         lead={editingLead}
         onClose={() => setEditingLead(null)}
-        onSaved={load}
+        onSaved={handleDrawerRefresh}
       />
 
       <BookingFormDrawer
         open={!!editingBooking}
         booking={editingBooking}
         onClose={() => setEditingBooking(null)}
-        onSaved={load}
+        onSaved={handleDrawerRefresh}
       />
     </div>
   );
