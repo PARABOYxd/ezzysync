@@ -437,7 +437,7 @@ async function listChats(tenantId, search, user = null, { limit = 100, offset = 
         FROM follow_up_logs f
        WHERE f.tenant_id = c.tenant_id AND f.status = 'pending' AND f.next_follow_up_date IS NOT NULL
          AND (f.lead_id = c.lead_id OR f.booking_id = COALESCE(c.booking_id, b.id) OR f.chat_id = c.id)
-       ORDER BY f.created_at DESC, f.next_follow_up_date ASC
+       ORDER BY f.next_follow_up_date ASC, f.created_at DESC
        LIMIT 1
     ) nf ON TRUE
     WHERE c.tenant_id = $1
@@ -604,7 +604,7 @@ async function getChatWithContext(tenantId, chatId) {
          FROM follow_up_logs f
         WHERE f.tenant_id = c.tenant_id AND f.status = 'pending' AND f.next_follow_up_date IS NOT NULL
           AND (f.lead_id = c.lead_id OR f.booking_id = COALESCE(c.booking_id, b.id) OR f.chat_id = c.id)
-        ORDER BY f.created_at DESC, f.next_follow_up_date ASC
+        ORDER BY f.next_follow_up_date ASC, f.created_at DESC
         LIMIT 1
      ) nf ON TRUE
      WHERE c.id = $1 AND c.tenant_id = $2`,
@@ -926,7 +926,7 @@ async function getDraftChatContext(tenantId, phone, { transport = 'web', aiEnabl
        FROM follow_up_logs
        WHERE tenant_id = $1 AND status = 'pending' AND next_follow_up_date IS NOT NULL
          AND (lead_id = $2 OR booking_id = $3)
-       ORDER BY created_at DESC, next_follow_up_date ASC
+       ORDER BY next_follow_up_date ASC, created_at DESC
        LIMIT 1`,
       [tenantId, profile.lead?.id || null, profile.booking?.id || null]
     );
