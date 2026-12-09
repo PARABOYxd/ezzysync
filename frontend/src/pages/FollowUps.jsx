@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
-import { Check, Phone, PhoneOff, MessageSquare, Mail, Calendar, FileText, ExternalLink, Pencil, Search, Filter, ChevronDown, ChevronUp, RotateCcw, MapPin, Loader2 } from 'lucide-react';
+import { Check, Phone, PhoneOff, MessageSquare, Mail, Calendar, CalendarClock, FileText, Pencil, Search, Filter, ChevronDown, ChevronUp, RotateCcw, MapPin, Loader2 } from 'lucide-react';
 import { Table, Thead, Tbody, Tr, Th, Td } from '../components/common/Table.jsx';
 import Input from '../components/ui/Input.jsx';
 import Select from '../components/ui/Select.jsx';
@@ -16,15 +16,24 @@ import CompleteFollowUpDrawer from '../components/followup/CompleteFollowUpDrawe
 import LeadViewDrawer from '../components/lead/LeadViewDrawer.jsx';
 import LeadFormDrawer from '../components/lead/LeadFormDrawer.jsx';
 import BookingFormDrawer from '../components/booking/BookingFormDrawer.jsx';
-import { LeadStageBadge, FollowUpStatusBadge } from '../components/common/StatusBadge.jsx';
+import { FollowUpStatusBadge } from '../components/common/StatusBadge.jsx';
 import { useAuth } from '../hooks/useAuth.jsx';
 import { useNavigate, useLocation, useSearchParams } from 'react-router-dom';
-import { daysUntil, dueLabel, formatDate, localDateOffsetYmd } from '../utils/formatters';
+import {
+  daysUntil,
+  dueLabel,
+  formatDate,
+  formatFollowUpTime,
+  isSameLocalDay,
+  localDateOffsetYmd,
+  localDateTimeToIso,
+  localStartOfDayIso,
+} from '../utils/formatters';
 import { buildWhatsAppChatNav } from '../utils/whatsappMessageFormatters';
 
 const sanitizeTel = (phone) => String(phone || '').replace(/[^+\d]/g, '');
 
-const VALID_SEGMENTS = new Set(['pending', 'all', 'priority', 'new', 'no-action']);
+const VALID_SEGMENTS = new Set(['pending', 'priority', 'new', 'no-action', 'upcoming', 'all']);
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
@@ -145,11 +154,8 @@ export default function FollowUps() {
       const committedLeadIds = new Set(dueItems.filter(i => i.source_type === 'lead').map(i => String(i.source_id)));
       
       const hasFutureFollowUp = (lead) => {
-        if (!lead.nextFollowUpDate) return false;
-        const date = new Date(lead.nextFollowUpDate);
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
-        return date >= today;
+        const d = daysUntil(lead.nextFollowUpDate);
+        return d !== null && d > 0;
       };
 
       const nurturing = activeLeads.filter(l => 
@@ -169,11 +175,8 @@ export default function FollowUps() {
       const committedBookingIds = new Set(dueItems.filter(i => i.source_type === 'booking').map(i => String(i.source_id)));
       
       const hasFutureFollowUpBooking = (b) => {
-        if (!b.nextFollowUpDate) return false;
-        const date = new Date(b.nextFollowUpDate);
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
-        return date >= today;
+        const d = daysUntil(b.nextFollowUpDate);
+        return d !== null && d > 0;
       };
       
       const nurturingBookings = activeBookings.filter(b => 
@@ -197,13 +200,20 @@ export default function FollowUps() {
     load();
   }, [load]);
 
-  // Lazy-load completed history only when the "All" tab is active.
+  // Lazy-load today's completed items only when the "All" tab is active.
   useEffect(() => {
     if (currentSegment !== 'all') return;
     if (completedLoadedKeyRef.current === queryKey) return;
     let active = true;
     followUpService
-      .getCompletedFollowUps({ assignedTo, search, trip: tripFilter, departureFrom, departureTo })
+      .getCompletedFollowUps({
+        assignedTo,
+        search,
+        trip: tripFilter,
+        departureFrom,
+        departureTo,
+        completedSince: localStartOfDayIso(0),
+      })
       .then((completedItems) => {
         if (!active) return;
         setDoneItems(completedItems || []);
@@ -218,8 +228,6 @@ export default function FollowUps() {
     };
   }, [currentSegment, queryKey, assignedTo, search, tripFilter, departureFrom, departureTo, toast]);
 
-  const isOverdue = (dateStr) => new Date(dateStr) < new Date(new Date().toDateString());
-
   const getIdleDays = (lead) => {
     const lastActive = new Date(lead.updatedAt || lead.createdAt);
     const diffTime = Math.abs(new Date() - lastActive);
@@ -227,15 +235,23 @@ export default function FollowUps() {
     return diffDays;
   };
 
-  const isNoActionLead = (lead) => {
-    return lead.stage === 'New' || !lead.nextFollowUpDate;
-  };
+  const { rows, tabCounts } = useMemo(() => {
+    // Map future scheduled follow-ups by entity so "Follow-up Done" rows in
+    // "All" can display when the next follow-up is scheduled.
+    const nextScheduledBySource = new Map();
+    for (const item of items) {
+      const k = `${item.source_type}:${item.source_id}`;
+      const existingDate = nextScheduledBySource.get(k);
+      if (!existingDate || String(item.next_follow_up_date) < String(existingDate)) {
+        nextScheduledBySource.set(k, item.next_follow_up_date);
+      }
+    }
 
-  const { rows, tabCounts, summaryCounts } = useMemo(() => {
     const committedRows = items.map(item => {
       const days = daysUntil(item.next_follow_up_date);
       const isToday = days === 0;
       const isPendingOverdue = days !== null && days < 0;
+      const isUpcoming = days !== null && days > 0;
 
       return {
         id: `committed-${item.id}`,
@@ -250,43 +266,49 @@ export default function FollowUps() {
         assignedTo: item.assigned_to,
         dueDate: item.next_follow_up_date,
         overdue: isPendingOverdue,
-        isToday: isToday,
+        isToday,
+        isUpcoming,
         idleDays: null,
-        noAction: item.note === 'Nurturing check-in',
+        noAction: false,
         phone: item.customer_phone,
         email: item.customer_email,
         interest: item.interest || '',
         departureDate: item.departure_date || '',
         travelers: item.travelers || null,
-        stage: null,
+        stage: item.source_status || null,
         status: 'Scheduled',
       };
     });
 
-    const nurturingRows = leads.map(lead => ({
-      id: `nurture-${lead.leadId}`,
-      originalId: lead.leadId,
-      type: 'nurture',
-      customerName: lead.customerName,
-      sourceType: 'lead',
-      sourceId: lead.leadId,
-      chatId: null,
-      note: 'Nurturing check-in',
-      activityType: 'call',
-      assignedTo: lead.assignedTo,
-      dueDate: null,
-      overdue: false,
-      isToday: false,
-      idleDays: getIdleDays(lead),
-      noAction: isNoActionLead(lead),
-      phone: lead.phone,
-      email: lead.email,
-      interest: lead.interest || '',
-      departureDate: lead.departureDate || '',
-      travelers: lead.travelers || null,
-      stage: lead.stage,
-      status: (lead.followUpCount || 0) > 1 ? 'Followup' : 'New',
-    }));
+    const nurturingRows = leads.map(lead => {
+      const createdToday = isSameLocalDay(lead.createdAt, 0);
+      return {
+        id: `nurture-${lead.leadId}`,
+        originalId: lead.leadId,
+        type: 'nurture',
+        customerName: lead.customerName,
+        sourceType: 'lead',
+        sourceId: lead.leadId,
+        chatId: null,
+        note: createdToday && lead.stage === 'New' ? 'New inquiry — initial follow-up' : 'No follow-up set yet',
+        activityType: 'call',
+        assignedTo: lead.assignedTo,
+        dueDate: null,
+        overdue: false,
+        isToday: false,
+        isUpcoming: false,
+        createdToday,
+        idleDays: getIdleDays(lead),
+        noAction: !createdToday,
+        phone: lead.phone,
+        email: lead.email,
+        interest: lead.interest || '',
+        departureDate: lead.departureDate || '',
+        travelers: lead.travelers || null,
+        stage: lead.stage,
+        status: (lead.followUpCount || 0) > 1 ? 'Followup' : (lead.stage === 'New' ? 'New' : 'Followup'),
+      };
+    });
 
     const confirmingRows = confirmingBookings.map(b => ({
       id: `confirming-${b.bookingId}`,
@@ -302,8 +324,10 @@ export default function FollowUps() {
       dueDate: null,
       overdue: false,
       isToday: false,
+      isUpcoming: false,
+      createdToday: isSameLocalDay(b.createdAt, 0),
       idleDays: getIdleDays(b),
-      noAction: true,
+      noAction: !isSameLocalDay(b.createdAt, 0),
       phone: b.phone,
       email: b.email,
       interest: b.trip || '',
@@ -313,31 +337,38 @@ export default function FollowUps() {
       status: 'Confirming',
     }));
 
-    const doneRows = doneItems.map(item => ({
-      id: `done-${item.id}`,
-      originalId: item.id,
-      type: 'done',
-      customerName: item.customer_name,
-      sourceType: item.source_type,
-      sourceId: item.source_id,
-      chatId: item.chat_id || null,
-      note: item.note,
-      activityType: item.activity_type,
-      assignedTo: item.assigned_to,
-      dueDate: null,
-      overdue: false,
-      isToday: false,
-      idleDays: null,
-      noAction: false,
-      phone: item.customer_phone,
-      email: item.customer_email,
-      interest: item.interest || '',
-      departureDate: item.departure_date || '',
-      travelers: item.travelers || null,
-      stage: null,
-      status: 'Done',
-      completedAt: item.created_at,
-    }));
+    const doneRows = doneItems
+      .filter((item) => isSameLocalDay(item.completed_at || item.created_at, 0))
+      .map(item => {
+        const nextScheduled = nextScheduledBySource.get(`${item.source_type}:${item.source_id}`) || null;
+        return {
+          id: `done-${item.id}`,
+          originalId: item.id,
+          type: 'done',
+          customerName: item.customer_name,
+          sourceType: item.source_type,
+          sourceId: item.source_id,
+          chatId: item.chat_id || null,
+          note: item.note,
+          activityType: item.activity_type,
+          assignedTo: item.assigned_to,
+          dueDate: null,
+          nextScheduledDate: nextScheduled,
+          overdue: false,
+          isToday: false,
+          isUpcoming: false,
+          idleDays: null,
+          noAction: false,
+          phone: item.customer_phone,
+          email: item.customer_email,
+          interest: item.interest || '',
+          departureDate: item.departure_date || '',
+          travelers: item.travelers || null,
+          stage: item.source_status || null,
+          status: 'Follow-up Done',
+          completedAt: item.completed_at || item.created_at,
+        };
+      });
 
     const matchesFilters = (list) => {
       let result = list;
@@ -386,25 +417,28 @@ export default function FollowUps() {
     const filteredConfirming = matchesFilters(confirmingRows);
     const filteredDone = matchesFilters(doneRows);
 
+    // Priority = Overdue + Scheduled Today (strictly NOT tomorrow/future)
     const priorityRows = filteredCommitted.filter(r => r.overdue || r.isToday);
-    const newLeadRows = filteredNurture.filter(r => r.stage === 'New');
+    // Upcoming = Scheduled for tomorrow or later
+    const upcomingRows = filteredCommitted.filter(r => r.isUpcoming);
+    // New Leads = Leads created TODAY still in New stage
+    const newLeadRows = filteredNurture.filter(r => r.createdToday && r.stage === 'New');
+    // No Action Taken = Older idle leads (> 1 day / prior days) + older confirming bookings
     const noActionRows = [
-      ...filteredCommitted.filter(r => r.noAction),
-      ...filteredNurture.filter(r => r.noAction),
-      ...filteredConfirming,
+      ...filteredNurture.filter(r => !r.createdToday),
+      ...filteredConfirming.filter(r => !r.createdToday),
     ];
-    const pendingRows = [...filteredCommitted, ...filteredNurture, ...filteredConfirming];
-    const allRows = [...pendingRows, ...filteredDone];
+    // Pending = Today's remaining work ONLY (Overdue + Today scheduled + Today New + Idle/Unscheduled)
+    const pendingRows = [...priorityRows, ...filteredNurture, ...filteredConfirming];
+    // All = Today's complete view (Pending remaining today + Today's Follow-up Done)
+    const allTodayRows = [...pendingRows, ...filteredDone];
 
     let segmentRows = pendingRows;
     if (currentSegment === 'priority') segmentRows = priorityRows;
     else if (currentSegment === 'new') segmentRows = newLeadRows;
     else if (currentSegment === 'no-action') segmentRows = noActionRows;
-    else if (currentSegment === 'all') segmentRows = allRows;
-
-    const overdueCount = filteredCommitted.filter(r => r.overdue).length;
-    const dueTodayCount = filteredCommitted.filter(r => r.isToday).length;
-    const upcomingCount = filteredCommitted.filter(r => !r.overdue && !r.isToday).length;
+    else if (currentSegment === 'upcoming') segmentRows = upcomingRows;
+    else if (currentSegment === 'all') segmentRows = allTodayRows;
 
     return {
       rows: segmentRows,
@@ -413,13 +447,8 @@ export default function FollowUps() {
         priority: priorityRows.length,
         new: newLeadRows.length,
         'no-action': noActionRows.length,
-        all: doneLoaded ? allRows.length : null,
-      },
-      summaryCounts: {
-        overdue: overdueCount,
-        dueToday: dueTodayCount,
-        noAction: noActionRows.length,
-        upcoming: upcomingCount,
+        upcoming: upcomingRows.length,
+        all: doneLoaded ? allTodayRows.length : null,
       },
     };
   }, [
@@ -430,9 +459,9 @@ export default function FollowUps() {
   const totalPages = Math.ceil(totalCount / pageSize) || 1;
   const pagedRows = rows.slice((page - 1) * pageSize, page * pageSize);
 
-  const applyFollowUpUpdate = useCallback(({ completedId, followUpMeta, createdFollowUp, payload }) => {
+  const applyFollowUpUpdate = useCallback(({ completedId, followUpMeta, createdFollowUp, payload, closed = false, outcomeNote = '' }) => {
     const completedItem = completedId ? items.find((i) => i.id === completedId) : null;
-    const nextDate = createdFollowUp?.next_follow_up_date || payload?.nextFollowUpDate;
+    const nextDate = !closed ? (createdFollowUp?.next_follow_up_date || payload?.nextFollowUpDate) : null;
 
     // If the server response didn't include a real UUID id for a newly
     // scheduled follow-up, refresh cleanly from the server instead of
@@ -442,9 +471,14 @@ export default function FollowUps() {
       return;
     }
 
+    const isClosedStage = followUpMeta?.stage === 'Won' || followUpMeta?.stage === 'Lost';
+
     setItems((prev) => {
-      const next = completedId ? prev.filter((i) => i.id !== completedId) : [...prev];
-      if (nextDate && followUpMeta && createdFollowUp?.id) {
+      let next = completedId ? prev.filter((i) => i.id !== completedId) : [...prev];
+      if (isClosedStage && followUpMeta?.source_id) {
+        next = next.filter((i) => !(i.source_type === followUpMeta.source_type && String(i.source_id) === String(followUpMeta.source_id)));
+      }
+      if (!closed && !isClosedStage && nextDate && followUpMeta && createdFollowUp?.id) {
         next.push({
           id: createdFollowUp.id,
           note: createdFollowUp.note || payload?.note || '',
@@ -463,6 +497,7 @@ export default function FollowUps() {
           interest: followUpMeta.interest || '',
           departure_date: followUpMeta.departure_date || '',
           travelers: followUpMeta.travelers || null,
+          source_status: followUpMeta.stage || followUpMeta.source_status || '',
         });
       }
       next.sort((a, b) => String(a.next_follow_up_date || '').localeCompare(String(b.next_follow_up_date || '')));
@@ -475,24 +510,52 @@ export default function FollowUps() {
       setConfirmingBookings((prev) => prev.filter((b) => String(b.bookingId) !== String(followUpMeta.source_id)));
     }
 
-    if (completedItem && doneLoaded) {
-      setDoneItems((prev) => [{
-        ...completedItem,
-        status: 'done',
-        created_at: new Date().toISOString(),
-      }, ...prev]);
+    if (doneLoaded && followUpMeta) {
+      const doneEntry = completedItem
+        ? {
+            ...completedItem,
+            note: outcomeNote ? `${completedItem.note}\n\nOutcome Summary:\n${outcomeNote}` : completedItem.note,
+            interest: followUpMeta.interest ?? completedItem.interest,
+            departure_date: followUpMeta.departure_date ?? completedItem.departure_date,
+            travelers: followUpMeta.travelers ?? completedItem.travelers,
+            status: 'done',
+            completed_at: new Date().toISOString(),
+          }
+        : {
+            id: `done-local-${Date.now()}`,
+            note: outcomeNote || followUpMeta.note || 'Follow-up completed',
+            activity_type: payload?.activityType || 'call',
+            next_follow_up_date: nextDate || null,
+            created_by: user?.name || '',
+            created_at: new Date().toISOString(),
+            completed_at: new Date().toISOString(),
+            status: 'done',
+            source_type: followUpMeta.source_type,
+            source_id: followUpMeta.source_id,
+            chat_id: followUpMeta.chat_id || null,
+            customer_name: followUpMeta.customer_name,
+            customer_phone: followUpMeta.customer_phone || '',
+            customer_email: followUpMeta.customer_email || '',
+            assigned_to: followUpMeta.assigned_to || '',
+            interest: followUpMeta.interest || '',
+            departure_date: followUpMeta.departure_date || '',
+            travelers: followUpMeta.travelers || null,
+            source_status: followUpMeta.stage || '',
+          };
+      setDoneItems((prev) => [doneEntry, ...prev]);
     }
   }, [items, doneLoaded, user?.name, load]);
 
-  const handleDoneClick = (row) => {
-    if (row.type === 'committed') {
+  const handleDoneClick = (row, { isReschedule = false } = {}) => {
+    if (!isReschedule && row.type === 'committed') {
       const originalItem = items.find(i => i.id === row.originalId);
       setActiveFollowUp(originalItem);
     } else {
       setActiveFollowUp({
         id: null,
+        isReschedule,
         customer_name: row.customerName,
-        note: row.type === 'nurture-booking' ? 'Confirming check-in' : 'Nurturing check-in',
+        note: row.type === 'nurture-booking' ? 'Confirming check-in' : (row.note || 'Follow-up check-in'),
         assigned_to: row.assignedTo,
         source_type: row.sourceType,
         source_id: row.sourceId,
@@ -502,6 +565,7 @@ export default function FollowUps() {
         interest: row.interest || '',
         departure_date: row.departureDate || '',
         travelers: row.travelers || null,
+        source_status: row.stage || '',
       });
     }
   };
@@ -516,7 +580,7 @@ export default function FollowUps() {
 
     setRetryingId(row.id);
     try {
-      const tomorrowStr = localDateOffsetYmd(1);
+      const tomorrowIso = localDateTimeToIso(localDateOffsetYmd(1), '');
       if (row.type === 'committed' && isRealUuid.test(String(row.originalId || ''))) {
         await followUpService.markFollowUpDone(row.originalId, {
           outcomeNote: 'No answer — retry scheduled for tomorrow',
@@ -526,7 +590,7 @@ export default function FollowUps() {
       const payload = {
         note: 'No answer — retry tomorrow',
         activityType: 'call',
-        nextFollowUpDate: tomorrowStr,
+        nextFollowUpDate: tomorrowIso,
         assignedTo: row.assignedTo || '',
       };
 
@@ -554,9 +618,11 @@ export default function FollowUps() {
           interest: row.interest,
           departure_date: row.departureDate,
           travelers: row.travelers,
+          stage: row.stage,
         },
         createdFollowUp,
         payload,
+        outcomeNote: 'No answer — retry scheduled for tomorrow',
       });
 
       window.dispatchEvent(new Event('followups:updated'));
@@ -612,18 +678,9 @@ export default function FollowUps() {
           {row.customerName}
         </p>
       )}
-      <button
-        type="button"
-        onClick={() => handleEditClick(row)}
-        disabled={editLoadingId === row.id}
-        className="block max-w-full truncate text-xs text-brand-600 dark:text-brand-400 hover:underline disabled:opacity-50 disabled:cursor-wait cursor-pointer"
-        title={`Edit ${row.customerName}'s details`}
-      >
-        {editLoadingId === row.id ? 'Loading…' : (row.phone || '-')}
-      </button>
-      {row.noAction && (
-        <p className="text-[10px] text-rose-500 font-semibold mt-0.5 truncate">Nothing happened yet</p>
-      )}
+      <p className="truncate text-xs text-slate-500 dark:text-zinc-400">
+        {row.phone || '-'}
+      </p>
     </div>
   );
 
@@ -638,20 +695,32 @@ export default function FollowUps() {
 
   const renderDue = (row) => {
     if (row.type === 'done') {
-      return <span className={`${badge} ${TONE.emerald}`}>Done · {formatDate(row.completedAt)}</span>;
+      if (row.nextScheduledDate) {
+        const timeText = formatFollowUpTime(row.nextScheduledDate);
+        return (
+          <span className={`${badge} ${TONE.emerald}`} title={formatDate(row.nextScheduledDate)}>
+            Next: {dueLabel(row.nextScheduledDate)}{timeText ? ` · ${timeText}` : ` · ${formatDate(row.nextScheduledDate)}`}
+          </span>
+        );
+      }
+      const doneTime = row.completedAt
+        ? new Date(row.completedAt).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true })
+        : '';
+      return <span className={`${badge} ${TONE.emerald}`}>Done{doneTime ? ` · ${doneTime}` : ''}</span>;
     }
     if (row.dueDate) {
       const tone = row.overdue ? TONE.rose : row.isToday ? TONE.amber : TONE.blue;
+      const timeText = formatFollowUpTime(row.dueDate);
       return (
         <span className={`${badge} ${tone}`} title={formatDate(row.dueDate)}>
-          {dueLabel(row.dueDate)} · {formatDate(row.dueDate)}
+          {dueLabel(row.dueDate)}{timeText ? ` · ${timeText}` : ` · ${formatDate(row.dueDate)}`}
         </span>
       );
     }
     const tone = row.idleDays >= 5 ? TONE.rose : row.idleDays >= 2 ? TONE.amber : TONE.slate;
     return (
       <span className={`${badge} ${tone}`}>
-        {row.idleDays === 0 ? 'Updated today' : `Idle ${plural(row.idleDays, 'day')}`}
+        {row.idleDays === 0 ? 'Added today' : `Idle ${plural(row.idleDays, 'day')}`}
       </span>
     );
   };
@@ -698,17 +767,6 @@ export default function FollowUps() {
             {editLoadingId === row.id ? <Loader2 size={14} className="animate-spin" /> : <Pencil size={14} />}
           </button>
         )}
-        {!compact && row.sourceType === 'lead' && (
-          <button
-            type="button"
-            title="View Lead Timeline"
-            aria-label="View Lead Timeline"
-            onClick={() => setViewingLead({ leadId: row.sourceId, customerName: row.customerName })}
-            className={`${iconBtn} bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-zinc-800 dark:text-zinc-300`}
-          >
-            <ExternalLink size={14} />
-          </button>
-        )}
         {row.type !== 'done' && (
           <button
             type="button"
@@ -721,7 +779,7 @@ export default function FollowUps() {
             <span>No Answer</span>
           </button>
         )}
-        {row.type !== 'done' && (
+        {row.type !== 'done' ? (
           <button
             type="button"
             disabled={isBusy}
@@ -729,6 +787,15 @@ export default function FollowUps() {
             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-[#F97316] text-white hover:bg-[#ea580c] shrink-0 shadow-sm disabled:opacity-50 cursor-pointer"
           >
             <Check size={13} /> Done
+          </button>
+        ) : (
+          <button
+            type="button"
+            disabled={isBusy}
+            onClick={() => handleDoneClick(row, { isReschedule: true })}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-zinc-800 dark:text-zinc-200 shrink-0 disabled:opacity-50 cursor-pointer"
+          >
+            <CalendarClock size={12} /> Reschedule
           </button>
         )}
       </div>
@@ -742,58 +809,7 @@ export default function FollowUps() {
 
   return (
     <div className="space-y-5 select-none">
-      {/* Top Priority Summary Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        {[
-          {
-            key: 'overdue',
-            label: 'Overdue',
-            count: summaryCounts.overdue,
-            segment: 'priority',
-            cardClass: 'bg-rose-50/70 dark:bg-rose-950/20 border-rose-200/80 dark:border-rose-900/50 hover:border-rose-300',
-            textClass: 'text-rose-600 dark:text-rose-400',
-          },
-          {
-            key: 'dueToday',
-            label: 'Due Today',
-            count: summaryCounts.dueToday,
-            segment: 'priority',
-            cardClass: 'bg-amber-50/70 dark:bg-amber-950/20 border-amber-200/80 dark:border-amber-900/50 hover:border-amber-300',
-            textClass: 'text-amber-600 dark:text-amber-400',
-          },
-          {
-            key: 'noAction',
-            label: 'New / No Action',
-            count: summaryCounts.noAction,
-            segment: 'no-action',
-            cardClass: 'bg-orange-50/60 dark:bg-orange-950/20 border-orange-200/80 dark:border-orange-900/50 hover:border-orange-300',
-            textClass: 'text-[#F97316] dark:text-orange-400',
-          },
-          {
-            key: 'upcoming',
-            label: 'Upcoming',
-            count: summaryCounts.upcoming,
-            segment: 'pending',
-            cardClass: 'bg-sky-50/70 dark:bg-sky-950/20 border-sky-200/80 dark:border-sky-900/50 hover:border-sky-300',
-            textClass: 'text-sky-600 dark:text-sky-400',
-          },
-        ].map((card) => (
-          <button
-            key={card.key}
-            type="button"
-            onClick={() => setCurrentSegment(card.segment)}
-            className={`text-left px-4 py-3 rounded-2xl border transition shadow-2xs cursor-pointer ${card.cardClass}`}
-          >
-            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400">
-              {card.label}
-            </p>
-            <p className={`text-2xl font-extrabold tabular-nums mt-0.5 ${card.textClass}`}>
-              {loading ? '—' : card.count}
-            </p>
-          </button>
-        ))}
-      </div>
-      {/* Top Controls: Universal Search, Staff Filter & Segments */}
+      {/* Top Controls: Universal Search, Staff Filter & Single Tab Bar */}
       <div className="flex flex-col xl:flex-row gap-3 justify-between items-start xl:items-center">
         <div className="flex flex-wrap items-center gap-2.5 w-full xl:w-auto">
           {/* Universal Search Bar */}
@@ -858,12 +874,13 @@ export default function FollowUps() {
           </div>
         </div>
 
-        <div className="flex gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-zinc-800/60 border border-slate-200/50 dark:border-zinc-800/40 overflow-x-auto no-scrollbar w-full lg:w-auto max-w-full">
+        <div className="flex gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-zinc-800/60 border border-slate-200/50 dark:border-zinc-800/40 overflow-x-auto no-scrollbar w-full xl:w-auto max-w-full">
           {[
-            { id: 'pending', label: 'Pending Leads' },
-            { id: 'priority', label: 'Priority Today' },
+            { id: 'pending', label: 'Pending' },
+            { id: 'priority', label: 'Priority' },
             { id: 'new', label: 'New Leads' },
             { id: 'no-action', label: 'No Action Taken' },
+            { id: 'upcoming', label: 'Upcoming' },
             { id: 'all', label: 'All' },
           ].map((tab) => {
             const count = tabCounts[tab.id];
@@ -933,7 +950,7 @@ export default function FollowUps() {
                 { value: 'New', label: 'New' },
                 { value: 'Followup', label: 'Followup' },
                 { value: 'Confirming', label: 'Confirming' },
-                { value: 'Done', label: 'Done' }
+                { value: 'Follow-up Done', label: 'Follow-up Done' }
               ]} 
             />
           </div>

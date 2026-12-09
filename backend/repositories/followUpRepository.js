@@ -117,10 +117,18 @@ async function listDueFollowUps(
 /** Completed follow-up activity (status = 'done'), for the Follow-ups page's "All" tab. */
 async function listCompletedFollowUps(
   tenantId,
-  { assignedTo, limit = 200, search, trip = '', departureDate = '', departureFrom = '', departureTo = '' } = {}
+  { assignedTo, limit = 200, search, trip = '', departureDate = '', departureFrom = '', departureTo = '', completedSince = '' } = {}
 ) {
   const values = [tenantId];
   const whereClauses = ['f.tenant_id = $1', "f.status = 'done'"];
+
+  if (completedSince) {
+    const parsed = new Date(completedSince);
+    if (Number.isFinite(parsed.getTime())) {
+      values.push(parsed.toISOString());
+      whereClauses.push(`COALESCE(f.completed_at, f.created_at) >= $${values.length}`);
+    }
+  }
 
   appendSharedFollowUpFilters({
     whereClauses,
@@ -138,7 +146,7 @@ async function listCompletedFollowUps(
 
   const { rows } = await query(
     `SELECT
-       f.id, f.note, f.activity_type, f.next_follow_up_date, f.created_by, f.created_at, f.status,
+       f.id, f.note, f.activity_type, f.next_follow_up_date, f.created_by, f.created_at, COALESCE(f.completed_at, f.created_at) AS completed_at, f.status,
        f.lead_id as lead_uuid, f.booking_id as booking_uuid, f.chat_id,
        CASE
          WHEN f.booking_id IS NOT NULL THEN 'booking'
@@ -159,7 +167,7 @@ async function listCompletedFollowUps(
      LEFT JOIN leads l ON f.lead_id = l.id
      LEFT JOIN whatsapp_chats c ON f.chat_id = c.id
      WHERE ${whereClauses.join(' AND ')}
-     ORDER BY f.created_at DESC
+     ORDER BY COALESCE(f.completed_at, f.created_at) DESC
      LIMIT $${limitIndex}`,
     values
   );
@@ -167,10 +175,10 @@ async function listCompletedFollowUps(
 }
 
 async function markDone(tenantId, id, outcomeNote) {
-  let queryText = `UPDATE follow_up_logs SET status = 'done' WHERE tenant_id = $1 AND id = $2 RETURNING *`;
+  let queryText = `UPDATE follow_up_logs SET status = 'done', completed_at = now() WHERE tenant_id = $1 AND id = $2 RETURNING *`;
   const params = [tenantId, id];
   if (outcomeNote) {
-    queryText = `UPDATE follow_up_logs SET status = 'done', note = CONCAT(note, E'\n\nOutcome Summary:\n', $3::text) WHERE tenant_id = $1 AND id = $2 RETURNING *`;
+    queryText = `UPDATE follow_up_logs SET status = 'done', completed_at = now(), note = CONCAT(note, E'\n\nOutcome Summary:\n', $3::text) WHERE tenant_id = $1 AND id = $2 RETURNING *`;
     params.push(outcomeNote);
   }
   const { rows } = await query(queryText, params);

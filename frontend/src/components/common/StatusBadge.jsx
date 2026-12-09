@@ -76,7 +76,9 @@ const FOLLOW_UP_STATUS_STYLES = {
   New: 'badge-new',
   Followup: 'badge-followup',
   Scheduled: 'badge-contacted',
+  Confirming: 'badge-quoted',
   Done: 'badge-confirmed',
+  'Follow-up Done': 'badge-confirmed',
 };
 
 export function FollowUpStatusBadge({ status }) {

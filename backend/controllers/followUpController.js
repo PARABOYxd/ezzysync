@@ -24,7 +24,7 @@ async function list(req, res, next) {
 
 async function listCompleted(req, res, next) {
   try {
-    const { search, departureDate, departureFrom, departureTo, trip } = req.query;
+    const { search, departureDate, departureFrom, departureTo, trip, completedSince } = req.query;
     const assignedTo = shouldScopeToSelf(req.user, 'followUps') ? req.user.name : req.query.assignedTo;
     const followUps = await followUpRepository.listCompletedFollowUps(req.user.tenantId, {
       assignedTo,
@@ -33,6 +33,7 @@ async function listCompleted(req, res, next) {
       departureFrom,
       departureTo,
       trip,
+      completedSince,
     });
     res.json({ followUps });
   } catch (err) {
