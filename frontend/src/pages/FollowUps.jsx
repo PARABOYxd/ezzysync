@@ -61,6 +61,8 @@ export default function FollowUps() {
   const [loading, setLoading] = useState(true);
   const [retryingId, setRetryingId] = useState(null);
   const completedLoadedKeyRef = useRef('');
+  const allOrderRef = useRef(new Map());
+  const selfUpdatedAtRef = useRef(0);
   const [assignedTo, setAssignedTo] = useState(() => searchParams.get('assignedTo') || '');
   const [localSearch, setLocalSearch] = useState(() => searchParams.get('search') || '');
   const [search, setSearch] = useState(() => searchParams.get('search') || '');
@@ -200,6 +202,22 @@ export default function FollowUps() {
     load();
   }, [load]);
 
+  // Keep in sync when follow-ups are added/completed/rescheduled from WhatsApp Live Chat,
+  // Leads, Bookings, or another window tab (skipping our own immediate optimistic events).
+  useEffect(() => {
+    const handleExternalUpdate = () => {
+      if (Date.now() - selfUpdatedAtRef.current < 1500) return;
+      completedLoadedKeyRef.current = '';
+      load();
+    };
+    window.addEventListener('followups:updated', handleExternalUpdate);
+    window.addEventListener('focus', handleExternalUpdate);
+    return () => {
+      window.removeEventListener('followups:updated', handleExternalUpdate);
+      window.removeEventListener('focus', handleExternalUpdate);
+    };
+  }, [load]);
+
   // Lazy-load today's completed items only when the "All" tab is active.
   useEffect(() => {
     if (currentSegment !== 'all') return;
@@ -235,19 +253,24 @@ export default function FollowUps() {
     return diffDays;
   };
 
-  const { rows, tabCounts } = useMemo(() => {
+  const { rows, tabCounts, allTodayRows } = useMemo(() => {
     // Map future scheduled follow-ups by entity so "Follow-up Done" rows in
-    // "All" can display when the next follow-up is scheduled.
+    // "All" can display when the next follow-up is scheduled (at most 1 per entity).
     const nextScheduledBySource = new Map();
+    const committedBySource = new Map();
     for (const item of items) {
       const k = `${item.source_type}:${item.source_id}`;
+      const existing = committedBySource.get(k);
+      if (!existing || String(item.created_at || '') > String(existing.created_at || '')) {
+        committedBySource.set(k, item);
+      }
       const existingDate = nextScheduledBySource.get(k);
       if (!existingDate || String(item.next_follow_up_date) < String(existingDate)) {
         nextScheduledBySource.set(k, item.next_follow_up_date);
       }
     }
 
-    const committedRows = items.map(item => {
+    const committedRows = Array.from(committedBySource.values()).map(item => {
       const days = daysUntil(item.next_follow_up_date);
       const isToday = days === 0;
       const isPendingOverdue = days !== null && days < 0;
@@ -337,8 +360,20 @@ export default function FollowUps() {
       status: 'Confirming',
     }));
 
-    const doneRows = doneItems
-      .filter((item) => isSameLocalDay(item.completed_at || item.created_at, 0))
+    // Keep at most 1 completed-today row per entity (the latest one today).
+    const doneBySource = new Map();
+    for (const item of doneItems) {
+      if (!isSameLocalDay(item.completed_at || item.created_at, 0)) continue;
+      const k = `${item.source_type}:${item.source_id}`;
+      const prevDone = doneBySource.get(k);
+      const itemTs = new Date(item.completed_at || item.created_at || 0).getTime();
+      const prevTs = prevDone ? new Date(prevDone.completed_at || prevDone.created_at || 0).getTime() : -1;
+      if (!prevDone || itemTs >= prevTs) {
+        doneBySource.set(k, item);
+      }
+    }
+
+    const doneRows = Array.from(doneBySource.values())
       .map(item => {
         const nextScheduled = nextScheduledBySource.get(`${item.source_type}:${item.source_id}`) || null;
         return {
@@ -428,10 +463,29 @@ export default function FollowUps() {
       ...filteredNurture.filter(r => !r.createdToday),
       ...filteredConfirming.filter(r => !r.createdToday),
     ];
-    // Pending = Today's remaining work ONLY (Overdue + Today scheduled + Today New + Idle/Unscheduled)
-    const pendingRows = [...priorityRows, ...filteredNurture, ...filteredConfirming];
-    // All = Today's complete view (Pending remaining today + Today's Follow-up Done)
-    const allTodayRows = [...pendingRows, ...filteredDone];
+    // Pending = Today's remaining work ONLY (Overdue + Today scheduled + Today New + Idle/Unscheduled), 1 row per entity
+    const pendingByEntity = new Map();
+    for (const r of [...priorityRows, ...filteredNurture, ...filteredConfirming]) {
+      const k = `${r.sourceType}:${r.sourceId}`;
+      if (!pendingByEntity.has(k)) pendingByEntity.set(k, r);
+    }
+    const pendingRows = Array.from(pendingByEntity.values());
+
+    // All = Today's complete view (1 row per entity: pending takes precedence, otherwise completed today)
+    // Preserves initial entity order so updating/marking Done/No Answer never moves rows to the bottom.
+    const allTodayByEntity = new Map(pendingByEntity);
+    for (const r of filteredDone) {
+      const k = `${r.sourceType}:${r.sourceId}`;
+      if (!allTodayByEntity.has(k)) allTodayByEntity.set(k, r);
+    }
+    const orderMap = allOrderRef.current;
+    const allTodayRows = Array.from(allTodayByEntity.entries())
+      .map(([key, row], naturalIdx) => ({
+        row,
+        rank: orderMap.has(key) ? orderMap.get(key) : 1_000_000 + naturalIdx,
+      }))
+      .sort((a, b) => a.rank - b.rank)
+      .map((entry) => entry.row);
 
     let segmentRows = pendingRows;
     if (currentSegment === 'priority') segmentRows = priorityRows;
@@ -442,6 +496,7 @@ export default function FollowUps() {
 
     return {
       rows: segmentRows,
+      allTodayRows,
       tabCounts: {
         pending: pendingRows.length,
         priority: priorityRows.length,
@@ -455,11 +510,27 @@ export default function FollowUps() {
     items, leads, confirmingBookings, doneItems, doneLoaded,
     currentSegment, departureFrom, departureTo, tripFilter, statusFilter, assignedTo, search,
   ]);
+
+  useEffect(() => {
+    allOrderRef.current.clear();
+  }, [queryKey, statusFilter]);
+
+  useEffect(() => {
+    const orderMap = allOrderRef.current;
+    for (const r of allTodayRows) {
+      const key = `${r.sourceType}:${r.sourceId}`;
+      if (!orderMap.has(key)) {
+        orderMap.set(key, orderMap.size);
+      }
+    }
+  }, [allTodayRows]);
+
   const totalCount = rows.length;
   const totalPages = Math.ceil(totalCount / pageSize) || 1;
   const pagedRows = rows.slice((page - 1) * pageSize, page * pageSize);
 
-  const applyFollowUpUpdate = useCallback(({ completedId, followUpMeta, createdFollowUp, payload, closed = false, outcomeNote = '' }) => {
+  const applyFollowUpUpdate = useCallback(({ isReschedule = false, completedId, followUpMeta, createdFollowUp, payload, closed = false, outcomeNote = '' }) => {
+    selfUpdatedAtRef.current = Date.now();
     const completedItem = completedId ? items.find((i) => i.id === completedId) : null;
     const nextDate = !closed ? (createdFollowUp?.next_follow_up_date || payload?.nextFollowUpDate) : null;
 
@@ -475,7 +546,7 @@ export default function FollowUps() {
 
     setItems((prev) => {
       let next = completedId ? prev.filter((i) => i.id !== completedId) : [...prev];
-      if (isClosedStage && followUpMeta?.source_id) {
+      if (followUpMeta?.source_id && (isClosedStage || closed || (nextDate && createdFollowUp?.id))) {
         next = next.filter((i) => !(i.source_type === followUpMeta.source_type && String(i.source_id) === String(followUpMeta.source_id)));
       }
       if (!closed && !isClosedStage && nextDate && followUpMeta && createdFollowUp?.id) {
@@ -510,7 +581,7 @@ export default function FollowUps() {
       setConfirmingBookings((prev) => prev.filter((b) => String(b.bookingId) !== String(followUpMeta.source_id)));
     }
 
-    if (doneLoaded && followUpMeta) {
+    if (doneLoaded && followUpMeta && !isReschedule) {
       const doneEntry = completedItem
         ? {
             ...completedItem,
@@ -542,7 +613,10 @@ export default function FollowUps() {
             travelers: followUpMeta.travelers || null,
             source_status: followUpMeta.stage || '',
           };
-      setDoneItems((prev) => [doneEntry, ...prev]);
+      setDoneItems((prev) => [
+        doneEntry,
+        ...prev.filter((d) => !(d.source_type === followUpMeta.source_type && String(d.source_id) === String(followUpMeta.source_id))),
+      ]);
     }
   }, [items, doneLoaded, user?.name, load]);
 
@@ -551,9 +625,13 @@ export default function FollowUps() {
       const originalItem = items.find(i => i.id === row.originalId);
       setActiveFollowUp(originalItem);
     } else {
+      const activePendingFollowUp = items.find(
+        (i) => i.source_type === row.sourceType && String(i.source_id) === String(row.sourceId)
+      ) || null;
       setActiveFollowUp({
         id: null,
         isReschedule,
+        activePendingFollowUp,
         customer_name: row.customerName,
         note: row.type === 'nurture-booking' ? 'Confirming check-in' : (row.note || 'Follow-up check-in'),
         assigned_to: row.assignedTo,
@@ -625,6 +703,7 @@ export default function FollowUps() {
         outcomeNote: 'No answer — retry scheduled for tomorrow',
       });
 
+      selfUpdatedAtRef.current = Date.now();
       window.dispatchEvent(new Event('followups:updated'));
       toast.success(`No answer logged — ${row.customerName} rescheduled for tomorrow.`);
     } catch (err) {
@@ -803,6 +882,8 @@ export default function FollowUps() {
   };
 
   const handleDrawerRefresh = useCallback(() => {
+    selfUpdatedAtRef.current = Date.now();
+    completedLoadedKeyRef.current = '';
     load();
     window.dispatchEvent(new Event('followups:updated'));
   }, [load]);

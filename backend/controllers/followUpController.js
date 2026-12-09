@@ -53,4 +53,24 @@ async function markDone(req, res, next) {
   }
 }
 
-module.exports = { list, listCompleted, markDone };
+async function reschedule(req, res, next) {
+  try {
+    const { nextFollowUpDate, note, activityType } = req.body || {};
+    const parsed = nextFollowUpDate ? new Date(nextFollowUpDate) : null;
+    if (!parsed || Number.isNaN(parsed.getTime())) {
+      return res.status(400).json({ message: 'Valid nextFollowUpDate is required.' });
+    }
+    const followUp = await followUpRepository.rescheduleFollowUp(req.user.tenantId, req.params.id, {
+      nextFollowUpDate: parsed.toISOString(),
+      note,
+      activityType,
+    });
+    if (!followUp) return res.status(404).json({ message: 'Follow-up not found.' });
+    await auditService.logAction(req, 'RESCHEDULE_FOLLOW_UP', { followUpId: req.params.id });
+    res.json({ followUp });
+  } catch (err) {
+    next(err);
+  }
+}
+
+module.exports = { list, listCompleted, markDone, reschedule };

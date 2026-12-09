@@ -399,7 +399,10 @@ async function listChats(tenantId, search, user = null, { limit = 100, offset = 
            l.stage AS lead_stage, l.interest AS lead_interest,
            l.converted_booking_id AS lead_converted_booking_id,
            COALESCE(l.assigned_to, c.assigned_to) AS lead_assigned_to, l.priority AS lead_priority,
+           nf.id AS next_follow_up_id,
            nf.next_follow_up_date AS lead_next_follow_up_date,
+           nf.note AS next_follow_up_note, nf.activity_type AS next_follow_up_type,
+           nf.source_type AS next_follow_up_source_type,
            b.id AS booking_uuid, b.booking_id AS formatted_booking_id, b.customer_name AS booking_name,
            b.trip AS booking_trip, b.travel_status AS booking_travel_status, b.payment_status AS booking_payment_status,
            b.pickup AS booking_pickup
@@ -425,11 +428,16 @@ async function listChats(tenantId, search, user = null, { limit = 100, offset = 
     -- not cleared when a task is marked done, so it would keep saying
     -- "overdue" after the agent had already called.
     LEFT JOIN LATERAL (
-      SELECT f.next_follow_up_date, f.note, f.activity_type
+      SELECT f.id, f.next_follow_up_date, f.note, f.activity_type,
+             CASE
+               WHEN f.booking_id IS NOT NULL THEN 'booking'
+               WHEN f.lead_id IS NOT NULL THEN 'lead'
+               ELSE 'chat'
+             END AS source_type
         FROM follow_up_logs f
        WHERE f.tenant_id = c.tenant_id AND f.status = 'pending' AND f.next_follow_up_date IS NOT NULL
-         AND (f.lead_id = c.lead_id OR f.booking_id = c.booking_id OR f.chat_id = c.id)
-       ORDER BY f.next_follow_up_date ASC
+         AND (f.lead_id = c.lead_id OR f.booking_id = COALESCE(c.booking_id, b.id) OR f.chat_id = c.id)
+       ORDER BY f.next_follow_up_date ASC, f.created_at DESC
        LIMIT 1
     ) nf ON TRUE
     WHERE c.tenant_id = $1
@@ -514,6 +522,10 @@ async function deleteChat(tenantId, chatId) {
 }
 
 async function insertChatFollowUp(tenantId, chatId, { note, activityType = 'call', nextFollowUpDate = null, createdBy = '' }) {
+  if (nextFollowUpDate) {
+    const followUpRepository = require('./followUpRepository');
+    await followUpRepository.supersedePendingScheduledFollowUps(tenantId, { chatId });
+  }
   const { rows } = await query(
     `INSERT INTO follow_up_logs (tenant_id, chat_id, note, activity_type, next_follow_up_date, created_by)
      VALUES ($1, $2, $3, $4, $5, $6)
@@ -548,8 +560,10 @@ async function getChatWithContext(tenantId, chatId) {
             -- anything created from the chat must use this to land on the same
             -- customer as the lead and its bookings.
             l.phone AS lead_phone,
+            nf.id AS next_follow_up_id,
             nf.next_follow_up_date AS lead_next_follow_up_date,
             nf.note AS next_follow_up_note, nf.activity_type AS next_follow_up_type,
+            nf.source_type AS next_follow_up_source_type,
             b.id AS booking_uuid, b.booking_id AS formatted_booking_id, b.customer_name AS booking_name,
             b.trip AS booking_trip,
             b.total_amount, b.paid, b.remaining, b.travel_status, b.payment_status,
@@ -581,11 +595,16 @@ async function getChatWithContext(tenantId, chatId) {
      -- not cleared when a task is marked done, so it would keep saying
      -- "overdue" after the agent had already called.
      LEFT JOIN LATERAL (
-       SELECT f.next_follow_up_date, f.note, f.activity_type
+       SELECT f.id, f.next_follow_up_date, f.note, f.activity_type,
+              CASE
+                WHEN f.booking_id IS NOT NULL THEN 'booking'
+                WHEN f.lead_id IS NOT NULL THEN 'lead'
+                ELSE 'chat'
+              END AS source_type
          FROM follow_up_logs f
         WHERE f.tenant_id = c.tenant_id AND f.status = 'pending' AND f.next_follow_up_date IS NOT NULL
-          AND (f.lead_id = c.lead_id OR f.booking_id = c.booking_id)
-        ORDER BY f.next_follow_up_date ASC
+          AND (f.lead_id = c.lead_id OR f.booking_id = COALESCE(c.booking_id, b.id) OR f.chat_id = c.id)
+        ORDER BY f.next_follow_up_date ASC, f.created_at DESC
         LIMIT 1
      ) nf ON TRUE
      WHERE c.id = $1 AND c.tenant_id = $2`,
@@ -902,11 +921,12 @@ async function getDraftChatContext(tenantId, phone, { transport = 'web', aiEnabl
   let nextFollowUp = null;
   if (profile.lead?.id || profile.booking?.id) {
     const { rows: fuRows } = await query(
-      `SELECT next_follow_up_date, note, activity_type
+      `SELECT id, next_follow_up_date, note, activity_type,
+              CASE WHEN booking_id IS NOT NULL THEN 'booking' WHEN lead_id IS NOT NULL THEN 'lead' ELSE 'chat' END AS source_type
        FROM follow_up_logs
        WHERE tenant_id = $1 AND status = 'pending' AND next_follow_up_date IS NOT NULL
          AND (lead_id = $2 OR booking_id = $3)
-       ORDER BY next_follow_up_date ASC
+       ORDER BY next_follow_up_date ASC, created_at DESC
        LIMIT 1`,
       [tenantId, profile.lead?.id || null, profile.booking?.id || null]
     );
@@ -937,9 +957,11 @@ async function getDraftChatContext(tenantId, phone, { transport = 'web', aiEnabl
     lead_travelers: profile.lead?.travelers || null,
     lead_departure_date: profile.lead?.departure_date || null,
     lead_phone: profile.lead?.phone || null,
+    next_follow_up_id: nextFollowUp?.id || null,
     lead_next_follow_up_date: nextFollowUp?.next_follow_up_date || null,
     next_follow_up_note: nextFollowUp?.note || null,
     next_follow_up_type: nextFollowUp?.activity_type || null,
+    next_follow_up_source_type: nextFollowUp?.source_type || null,
     booking_id: profile.booking?.id || null,
     booking_uuid: profile.booking?.id || null,
     formatted_booking_id: profile.booking?.booking_id || null,
