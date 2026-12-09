@@ -85,33 +85,136 @@ async function listDueFollowUps(
   const limitIndex = values.length;
 
   const { rows } = await query(
-    `SELECT
-       f.id, f.note, f.activity_type, f.next_follow_up_date, f.created_by, f.created_at, f.status,
-       f.lead_id as lead_uuid, f.booking_id as booking_uuid, f.chat_id,
-       CASE
-         WHEN f.booking_id IS NOT NULL THEN 'booking'
-         WHEN f.lead_id IS NOT NULL THEN 'lead'
-         ELSE 'chat'
-       END as source_type,
-       COALESCE(b.booking_id, l.lead_id, CONCAT('CHAT-', SUBSTRING(c.id::text, 1, 8))) as source_id,
-       COALESCE(b.customer_name, l.customer_name, c.customer_name, 'WhatsApp Contact') as customer_name,
-       COALESCE(b.phone, l.phone, c.phone) as customer_phone,
-       COALESCE(b.email, l.email) as customer_email,
-       COALESCE(b.team_member, l.assigned_to, c.assigned_to) as assigned_to,
-       COALESCE(l.interest, b.trip) as interest,
-       ${FOLLOW_UP_DEPARTURE_EXPR} as departure_date,
-       COALESCE(l.travelers, b.members) as travelers,
-       COALESCE(l.stage, b.travel_status, 'WhatsApp Chat') as source_status
-     FROM follow_up_logs f
-     LEFT JOIN bookings b ON f.booking_id = b.id
-     LEFT JOIN leads l ON f.lead_id = l.id
-     LEFT JOIN whatsapp_chats c ON f.chat_id = c.id
-     WHERE ${whereClauses.join(' AND ')}
-     ORDER BY f.next_follow_up_date ASC
+    `SELECT * FROM (
+       SELECT DISTINCT ON (
+         CASE
+           WHEN f.booking_id IS NOT NULL THEN CONCAT('booking:', f.booking_id)
+           WHEN f.lead_id IS NOT NULL THEN CONCAT('lead:', f.lead_id)
+           ELSE CONCAT('chat:', f.chat_id)
+         END
+       )
+         f.id, f.note, f.activity_type, f.next_follow_up_date, f.created_by, f.created_at, f.status,
+         f.lead_id as lead_uuid, f.booking_id as booking_uuid, f.chat_id,
+         CASE
+           WHEN f.booking_id IS NOT NULL THEN 'booking'
+           WHEN f.lead_id IS NOT NULL THEN 'lead'
+           ELSE 'chat'
+         END as source_type,
+         COALESCE(b.booking_id, l.lead_id, CONCAT('CHAT-', SUBSTRING(c.id::text, 1, 8))) as source_id,
+         COALESCE(b.customer_name, l.customer_name, c.customer_name, 'WhatsApp Contact') as customer_name,
+         COALESCE(b.phone, l.phone, c.phone) as customer_phone,
+         COALESCE(b.email, l.email) as customer_email,
+         COALESCE(b.team_member, l.assigned_to, c.assigned_to) as assigned_to,
+         COALESCE(l.interest, b.trip) as interest,
+         ${FOLLOW_UP_DEPARTURE_EXPR} as departure_date,
+         COALESCE(l.travelers, b.members) as travelers,
+         COALESCE(l.stage, b.travel_status, 'WhatsApp Chat') as source_status
+       FROM follow_up_logs f
+       LEFT JOIN bookings b ON f.booking_id = b.id
+       LEFT JOIN leads l ON f.lead_id = l.id
+       LEFT JOIN whatsapp_chats c ON f.chat_id = c.id
+       WHERE ${whereClauses.join(' AND ')}
+       ORDER BY
+         CASE
+           WHEN f.booking_id IS NOT NULL THEN CONCAT('booking:', f.booking_id)
+           WHEN f.lead_id IS NOT NULL THEN CONCAT('lead:', f.lead_id)
+           ELSE CONCAT('chat:', f.chat_id)
+         END,
+         f.created_at DESC,
+         f.id DESC
+     ) latest_per_entity
+     ORDER BY latest_per_entity.next_follow_up_date ASC
      LIMIT $${limitIndex}`,
     values
   );
   return rows;
+}
+
+/**
+ * Ensures at most one active scheduled follow-up (status = 'pending' with next_follow_up_date)
+ * exists per booking / lead / chat before creating or rescheduling one.
+ */
+async function supersedePendingScheduledFollowUps(
+  tenantId,
+  { leadUuid = null, bookingUuid = null, chatId = null, excludeId = null } = {}
+) {
+  const entityFilters = [];
+  const params = [tenantId];
+
+  if (bookingUuid) {
+    params.push(bookingUuid);
+    entityFilters.push(`booking_id = $${params.length}`);
+  }
+  if (leadUuid) {
+    params.push(leadUuid);
+    entityFilters.push(`(lead_id = $${params.length} AND booking_id IS NULL)`);
+  }
+  if (chatId) {
+    params.push(chatId);
+    entityFilters.push(`(chat_id = $${params.length} AND lead_id IS NULL AND booking_id IS NULL)`);
+  }
+  if (entityFilters.length === 0) return 0;
+
+  let excludeClause = '';
+  if (excludeId) {
+    params.push(excludeId);
+    excludeClause = ` AND id <> $${params.length}`;
+  }
+
+  const { rowCount } = await query(
+    `UPDATE follow_up_logs
+     SET status = 'rescheduled'
+     WHERE tenant_id = $1
+       AND status = 'pending'
+       AND next_follow_up_date IS NOT NULL
+       AND (${entityFilters.join(' OR ')})${excludeClause}`,
+    params
+  );
+  return rowCount || 0;
+}
+
+/**
+ * Reschedules an existing scheduled follow-up in-place instead of creating a duplicate pending row,
+ * and keeps the parent lead/booking's next_follow_up_date synced.
+ */
+async function rescheduleFollowUp(tenantId, id, { nextFollowUpDate, note = '', activityType = '' } = {}) {
+  const { rows: existingRows } = await query(
+    `SELECT * FROM follow_up_logs WHERE tenant_id = $1 AND id = $2`,
+    [tenantId, id]
+  );
+  const existing = existingRows[0];
+  if (!existing) return null;
+
+  await supersedePendingScheduledFollowUps(tenantId, {
+    leadUuid: existing.lead_id,
+    bookingUuid: existing.booking_id,
+    chatId: existing.chat_id,
+    excludeId: id,
+  });
+
+  const cleanNote = typeof note === 'string' ? note.trim() : '';
+  const cleanType = typeof activityType === 'string' ? activityType.trim() : '';
+
+  const { rows } = await query(
+    `UPDATE follow_up_logs
+     SET status = 'pending',
+         next_follow_up_date = $3,
+         completed_at = NULL,
+         note = CASE WHEN $4 <> '' THEN $4 ELSE note END,
+         activity_type = CASE WHEN $5 <> '' THEN $5 ELSE activity_type END
+     WHERE tenant_id = $1 AND id = $2
+     RETURNING *`,
+    [tenantId, id, nextFollowUpDate, cleanNote, cleanType]
+  );
+
+  const updated = rows[0];
+  if (updated?.lead_id) {
+    await query(`UPDATE leads SET next_follow_up_date = $1 WHERE id = $2`, [nextFollowUpDate, updated.lead_id]);
+  }
+  if (updated?.booking_id) {
+    await query(`UPDATE bookings SET next_follow_up_date = $1 WHERE id = $2`, [nextFollowUpDate, updated.booking_id]);
+  }
+  return updated;
 }
 
 /** Completed follow-up activity (status = 'done'), for the Follow-ups page's "All" tab. */
@@ -197,4 +300,11 @@ async function listTenantsWithDueFollowUps() {
   return rows.map((r) => r.tenant_id);
 }
 
-module.exports = { listDueFollowUps, listCompletedFollowUps, markDone, listTenantsWithDueFollowUps };
+module.exports = {
+  listDueFollowUps,
+  listCompletedFollowUps,
+  markDone,
+  rescheduleFollowUp,
+  supersedePendingScheduledFollowUps,
+  listTenantsWithDueFollowUps,
+};

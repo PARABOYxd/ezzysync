@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Check, Loader2, Plus, StickyNote, CalendarClock, ListChecks, AlertCircle } from 'lucide-react';
+import { Check, Loader2, StickyNote, CalendarClock, AlertCircle, Calendar } from 'lucide-react';
 import * as leadService from '../../../services/leadService';
 import * as bookingService from '../../../services/bookingService';
 import { whatsappWebService } from '../../../services/whatsappWebService';
-import { markFollowUpDone } from '../../../services/followUpService';
+import { markFollowUpDone, rescheduleFollowUp } from '../../../services/followUpService';
+import { formatFollowUpTime, localHoursFromNow } from '../../../utils/formatters';
 import { useToast } from '../../../hooks/useToast.jsx';
 import { ACTIVITY_TYPES, dueState, dueLabel, DUE_STYLES, inputCls, sectionTitleCls, relativeDay } from './helpers';
 
@@ -45,6 +46,7 @@ export default function TasksTab({ chat, onChanged }) {
   const [errors, setErrors] = useState({});
   const [saving, setSaving] = useState(false);
   const [completingId, setCompletingId] = useState(null);
+  const [rescheduleTargetId, setRescheduleTargetId] = useState(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -62,17 +64,27 @@ export default function TasksTab({ chat, onChanged }) {
     }
   }, [leadId, bookingId, chat?.id]);
 
-  useEffect(() => { setMode(null); load(); }, [load]);
+  useEffect(() => {
+    setMode(null);
+    setRescheduleTargetId(null);
+    load();
+  }, [load]);
 
   const open = items
     .filter(isOpenTask)
-    .sort((a, b) => new Date(a.next_follow_up_date) - new Date(b.next_follow_up_date));
+    .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
+    .slice(0, 1);
   const history = items
-    .filter((f) => !isOpenTask(f))
+    .filter((f) => !isOpenTask(f) && f.status !== 'rescheduled')
     .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
 
   const startAdd = (m) => {
     setErrors({});
+    if (m === 'task' && open[0]) {
+      startReschedule(open[0]);
+      return;
+    }
+    setRescheduleTargetId(null);
     setForm({
       activityType: 'call',
       dueDate: getOffsetDateStr(1),
@@ -80,6 +92,29 @@ export default function TasksTab({ chat, onChanged }) {
       note: '',
     });
     setMode(m);
+  };
+
+  const startReschedule = (task) => {
+    setErrors({});
+    const d = task.next_follow_up_date ? new Date(task.next_follow_up_date) : null;
+    const todayStr = getTodayDateStr();
+    const pad = (n) => String(n).padStart(2, '0');
+    let dueDate = getOffsetDateStr(1);
+    let dueTime = '11:00';
+    if (d && !Number.isNaN(d.getTime())) {
+      const ymd = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+      dueDate = ymd >= todayStr ? ymd : todayStr;
+      const hm = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+      dueTime = hm !== '00:00' ? hm : '11:00';
+    }
+    setRescheduleTargetId(task.id);
+    setForm({
+      activityType: task.activity_type || 'call',
+      dueDate,
+      dueTime,
+      note: task.note || '',
+    });
+    setMode('task');
   };
 
   const submit = async (e) => {
@@ -97,6 +132,11 @@ export default function TasksTab({ chat, onChanged }) {
       }
       if (!form.dueTime) {
         newErrors.dueTime = 'Please select a follow-up time.';
+      } else if (form.dueDate) {
+        const dt = new Date(`${form.dueDate}T${form.dueTime}:00`);
+        if (!Number.isNaN(dt.getTime()) && dt.getTime() < Date.now() - 60000) {
+          newErrors.dueTime = 'Please pick a future time.';
+        }
       }
     }
 
@@ -125,17 +165,27 @@ export default function TasksTab({ chat, onChanged }) {
 
     setSaving(true);
     try {
-      if (leadId) await leadService.addLeadFollowUp(leadId, payload);
+      if (mode === 'task' && rescheduleTargetId) {
+        await rescheduleFollowUp(rescheduleTargetId, payload);
+      } else if (leadId) await leadService.addLeadFollowUp(leadId, payload);
       else if (bookingId) await bookingService.addFollowUp(bookingId, payload);
       else if (chat?.id) await whatsappWebService.addChatFollowUp(chat.id, payload);
       else {
         toast.error('Cannot save: Chat ID is missing.');
         return;
       }
-      toast.success(mode === 'note' ? 'Note saved.' : 'Follow-up scheduled.');
+      toast.success(
+        mode === 'note'
+          ? 'Note saved.'
+          : rescheduleTargetId
+            ? 'Follow-up rescheduled.'
+            : 'Follow-up scheduled.'
+      );
       setMode(null);
+      setRescheduleTargetId(null);
       setErrors({});
       await load();
+      window.dispatchEvent(new Event('followups:updated'));
       onChanged?.();
     } catch (err) {
       toast.error(err.response?.data?.message || 'Could not save follow-up.');
@@ -148,8 +198,13 @@ export default function TasksTab({ chat, onChanged }) {
     setCompletingId(f.id);
     try {
       await markFollowUpDone(f.id, {});
-      toast.success('Marked done.');
+      if (rescheduleTargetId === f.id) {
+        setRescheduleTargetId(null);
+        setMode(null);
+      }
+      toast.success('Follow-up marked done.');
       await load();
+      window.dispatchEvent(new Event('followups:updated'));
       onChanged?.();
     } catch (err) {
       toast.error(err.response?.data?.message || 'Could not mark it done.');
@@ -160,11 +215,11 @@ export default function TasksTab({ chat, onChanged }) {
 
   return (
     <div className="space-y-4 sm:space-y-5">
-      {/* Add */}
+      {/* Add / Reschedule */}
       {mode === null ? (
         <div className="grid grid-cols-2 gap-2">
           <button type="button" onClick={() => startAdd('task')} className="flex items-center justify-center gap-1 py-2.5 sm:py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer transition">
-            <CalendarClock className="w-3.5 h-3.5" /> Follow-up
+            <CalendarClock className="w-3.5 h-3.5" /> {open.length > 0 ? 'Reschedule' : 'Follow-up'}
           </button>
           <button type="button" onClick={() => startAdd('note')} className="flex items-center justify-center gap-1 py-2.5 sm:py-2 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold hover:bg-slate-50 dark:hover:bg-slate-750 cursor-pointer transition">
             <StickyNote className="w-3.5 h-3.5" /> Internal note
@@ -228,6 +283,17 @@ export default function TasksTab({ chat, onChanged }) {
 
                 {/* Quick Presets */}
                 <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const { dateYmd, timeHm } = localHoursFromNow(2);
+                      setForm((f) => ({ ...f, dueDate: dateYmd, dueTime: timeHm }));
+                      setErrors((err) => ({ ...err, dueDate: null, dueTime: null }));
+                    }}
+                    className="px-2.5 py-1 sm:px-2 sm:py-0.5 rounded-md sm:rounded text-[11px] sm:text-[10px] font-semibold whitespace-nowrap shrink-0 transition cursor-pointer border bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700"
+                  >
+                    In 2 hrs
+                  </button>
                   {[
                     { label: 'Today', days: 0 },
                     { label: 'Tomorrow', days: 1 },
@@ -345,7 +411,7 @@ export default function TasksTab({ chat, onChanged }) {
 
       {/* Open */}
       <div className="space-y-2">
-        <h4 className={sectionTitleCls}>Open follow-ups{open.length ? ` · ${open.length}` : ''}</h4>
+        <h4 className={sectionTitleCls}>Scheduled follow-up</h4>
         {loading && !items.length ? (
           <div className="space-y-2 animate-pulse">{[0, 1].map((i) => <div key={i} className="h-12 rounded-lg bg-slate-100 dark:bg-slate-800" />)}</div>
         ) : open.length === 0 ? (
@@ -354,19 +420,33 @@ export default function TasksTab({ chat, onChanged }) {
           <ul className="space-y-1.5">
             {open.map((f) => {
               const state = dueState(f.next_follow_up_date);
+              const timeText = formatFollowUpTime(f.next_follow_up_date);
               return (
                 <li key={f.id} className={`p-2.5 rounded-lg border bg-white dark:bg-slate-800/40 ${state === 'overdue' ? 'border-rose-200 dark:border-rose-900' : 'border-slate-200 dark:border-slate-700'}`}>
                   <div className="flex items-start gap-2">
                     <span className="text-sm leading-none mt-0.5" aria-hidden="true">{ACTIVITY_ICON[f.activity_type] || '📌'}</span>
                     <div className="min-w-0 flex-1">
                       <p className="text-xs text-slate-800 dark:text-slate-100 whitespace-pre-wrap break-words">{f.note}</p>
-                      <p className={`text-[11px] sm:text-[10px] font-semibold mt-1 ${DUE_STYLES[state] || ''}`}>{dueLabel(f.next_follow_up_date)}</p>
+                      <p className={`text-[11px] sm:text-[10px] font-semibold mt-1 ${DUE_STYLES[state] || ''}`}>
+                        {dueLabel(f.next_follow_up_date)}{timeText ? ` · ${timeText}` : ''}
+                      </p>
                     </div>
+                  </div>
+                  <div className="flex items-center justify-end gap-1.5 mt-2 pt-2 border-t border-slate-100 dark:border-slate-700/60">
+                    <button
+                      type="button"
+                      disabled={completingId !== null}
+                      onClick={() => startReschedule(f)}
+                      className="flex items-center gap-1 px-2.5 py-1 rounded-md bg-slate-100 dark:bg-slate-700/60 text-slate-700 dark:text-slate-200 text-[11px] sm:text-[10px] font-semibold hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-50 cursor-pointer"
+                      title="Reschedule follow-up"
+                    >
+                      <Calendar className="w-3 h-3" /> Reschedule
+                    </button>
                     <button
                       type="button"
                       disabled={completingId !== null}
                       onClick={() => complete(f)}
-                      className="shrink-0 flex items-center gap-1 px-2.5 py-1 sm:px-2 rounded-md bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 text-[11px] sm:text-[10px] font-bold hover:bg-emerald-100 disabled:opacity-50 cursor-pointer"
+                      className="flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 text-[11px] sm:text-[10px] font-bold hover:bg-emerald-100 disabled:opacity-50 cursor-pointer"
                       title="Mark as done"
                     >
                       {completingId === f.id ? <Loader2 className="w-3 h-3 animate-spin" /> : <Check className="w-3 h-3" />} Done

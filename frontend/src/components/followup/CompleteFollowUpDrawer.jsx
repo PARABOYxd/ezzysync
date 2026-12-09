@@ -53,6 +53,23 @@ function addFollowUpToSource(followUp, payload) {
   return leadService.addLeadFollowUp(followUp.source_id, payload);
 }
 
+function formatLocalYmd(dateValue) {
+  const d = new Date(dateValue);
+  if (Number.isNaN(d.getTime())) return '';
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+function formatLocalHm(dateValue) {
+  const d = new Date(dateValue);
+  if (Number.isNaN(d.getTime())) return '';
+  const hh = String(d.getHours()).padStart(2, '0');
+  const min = String(d.getMinutes()).padStart(2, '0');
+  return `${hh}:${min}`;
+}
+
 export default function CompleteFollowUpDrawer({ open, onClose, followUp, onCompleted }) {
   const [outcomeNote, setOutcomeNote] = useState('');
   // 'auto' = tomorrow if left untouched, 'custom' = user picked chip/date/time, 'close' = no next reminder
@@ -80,15 +97,26 @@ export default function CompleteFollowUpDrawer({ open, onClose, followUp, onComp
   useEffect(() => {
     if (!open || !followUp) return;
 
+    const existingPending = followUp.activePendingFollowUp || null;
+    const todayStr = localDateOffsetYmd(0);
+    let initialDate = '';
+    let initialTime = '';
+    if (followUp.isReschedule && existingPending?.next_follow_up_date) {
+      const ymd = formatLocalYmd(existingPending.next_follow_up_date);
+      initialDate = ymd && ymd >= todayStr ? ymd : todayStr;
+      const hm = formatLocalHm(existingPending.next_follow_up_date);
+      initialTime = hm && hm !== '00:00' ? hm : '';
+    }
+
     setOutcomeNote('');
-    setNextMode('auto');
+    setNextMode(followUp.isReschedule ? 'custom' : 'auto');
     setSelectedChipKey('');
     setNextTask({
-      activityType: 'call',
-      nextFollowUpDate: '',
-      nextFollowUpTime: '',
-      note: '',
-      assignedTo: followUp.assigned_to || '',
+      activityType: existingPending?.activity_type || 'call',
+      nextFollowUpDate: initialDate,
+      nextFollowUpTime: initialTime,
+      note: followUp.isReschedule ? (existingPending?.note || followUp.note || '') : '',
+      assignedTo: existingPending?.assigned_to || followUp.assigned_to || '',
     });
     setShowLeadEdit(false);
     setOriginalLead(null);
@@ -227,7 +255,12 @@ export default function CompleteFollowUpDrawer({ open, onClose, followUp, onComp
         }
       }
 
-      if (followUp.id && UUID_RE.test(String(followUp.id))) {
+      const existingPendingId = followUp.activePendingFollowUp?.id;
+      const canInPlaceReschedule = Boolean(
+        followUp.isReschedule && existingPendingId && UUID_RE.test(String(existingPendingId))
+      );
+
+      if (!followUp.isReschedule && followUp.id && UUID_RE.test(String(followUp.id))) {
         await followUpService.markFollowUpDone(followUp.id, { outcomeNote: outcomeNote.trim() });
       }
 
@@ -235,7 +268,11 @@ export default function CompleteFollowUpDrawer({ open, onClose, followUp, onComp
       let payload = null;
       const shouldClose = nextMode === 'close';
 
-      if (!shouldClose) {
+      if (shouldClose && canInPlaceReschedule) {
+        await followUpService.markFollowUpDone(existingPendingId, {
+          outcomeNote: outcomeNote.trim() || 'Follow-up closed',
+        });
+      } else if (!shouldClose) {
         const tomorrowStr = localDateOffsetYmd(1);
         const fallbackPrefix = followUp.id ? 'Follow-up check-in' : 'Nurturing check-in';
         const isCustom = nextMode === 'custom';
@@ -252,14 +289,24 @@ export default function CompleteFollowUpDrawer({ open, onClose, followUp, onComp
           assignedTo: isCustom ? nextTask.assignedTo : (followUp.assigned_to || ''),
         };
 
-        const createdRes = await addFollowUpToSource(followUp, payload);
-        createdFollowUp = createdRes?.followUp || (createdRes?.id ? createdRes : null);
+        if (canInPlaceReschedule) {
+          createdFollowUp = await followUpService.rescheduleFollowUp(existingPendingId, payload);
+        } else {
+          const createdRes = await addFollowUpToSource(followUp, payload);
+          createdFollowUp = createdRes?.followUp || (createdRes?.id ? createdRes : null);
+        }
       }
 
-      toast.success(shouldClose ? 'Follow-up closed.' : 'Follow-up updated successfully.');
-      window.dispatchEvent(new Event('followups:updated'));
+      toast.success(
+        shouldClose
+          ? 'Follow-up closed.'
+          : followUp.isReschedule
+            ? 'Follow-up rescheduled.'
+            : 'Follow-up updated successfully.'
+      );
       onCompleted?.({
-        completedId: followUp.id,
+        isReschedule: Boolean(followUp.isReschedule),
+        completedId: followUp.isReschedule ? null : followUp.id,
         followUpMeta: {
           ...followUp,
           interest: updatedLead?.interest ?? leadForm.interest ?? followUp.interest,
@@ -272,6 +319,7 @@ export default function CompleteFollowUpDrawer({ open, onClose, followUp, onComp
         closed: shouldClose,
         outcomeNote: outcomeNote.trim(),
       });
+      window.dispatchEvent(new Event('followups:updated'));
       onClose();
     } catch (err) {
       toast.error(err.response?.data?.message || 'Could not update follow-up.');
@@ -281,7 +329,7 @@ export default function CompleteFollowUpDrawer({ open, onClose, followUp, onComp
   };
 
   return (
-    <Drawer open={open} onClose={onClose} title={followUp.isReschedule ? 'Schedule Follow-up' : 'Complete Follow-up Task'}>
+    <Drawer open={open} onClose={onClose} title={followUp.isReschedule ? 'Reschedule Follow-up' : 'Complete Follow-up Task'}>
       <form onSubmit={handleSubmit} noValidate className="space-y-5 text-[var(--text-main)]">
         {/* Task Summary */}
         <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-zinc-800/40 border border-slate-100 dark:border-zinc-800/80 text-xs space-y-1">
@@ -530,10 +578,12 @@ export default function CompleteFollowUpDrawer({ open, onClose, followUp, onComp
             {saving
               ? 'Saving...'
               : nextMode === 'close'
-                ? 'Mark Completed & Close'
-                : nextMode === 'custom'
-                  ? 'Save & Schedule'
-                  : 'Complete (Remind Tomorrow)'}
+                ? (followUp.isReschedule ? 'Close Reminder' : 'Mark Completed & Close')
+                : followUp.isReschedule
+                  ? 'Save New Schedule'
+                  : nextMode === 'custom'
+                    ? 'Save & Schedule'
+                    : 'Complete (Remind Tomorrow)'}
           </Button>
         </div>
       </form>

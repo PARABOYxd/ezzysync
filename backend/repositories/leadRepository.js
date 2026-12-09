@@ -187,6 +187,11 @@ async function insertFollowUp(tenantId, leadIdText, note, activityType, nextFoll
   }
   const leadUuid = lRows[0].id;
 
+  if (nextFollowUpDate) {
+    const followUpRepository = require('./followUpRepository');
+    await followUpRepository.supersedePendingScheduledFollowUps(tenantId, { leadUuid });
+  }
+
   const { rows: fRows } = await query(
     `INSERT INTO follow_up_logs (tenant_id, lead_id, note, activity_type, next_follow_up_date, created_by)
      VALUES ($1, $2, $3, $4, $5, $6)
