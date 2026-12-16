@@ -299,6 +299,240 @@ export const pageDepth = {
   },
 
   /* ------------------------------------------------------------- features */
+  "/features/lead-management": {
+    story: {
+      problemTitle: "Inquiries arrive everywhere; bookings come from one list",
+      problem: [
+        "A travel agency's inquiries don't arrive in one place. A WhatsApp message after an ad, an Instagram DM, a website form at midnight, a walk-in, a referral who calls the owner directly. Each lands with whoever happened to see it, and the only shared record is an Excel sheet someone updates when they remember.",
+        "That's where bookings leak. Two agents answer the same client, a DM sits unread over the weekend, and nobody can say which channel actually brings paying travellers.",
+      ],
+      workflowTitle: "From first message to a won lead",
+      workflow: [
+        "WhatsApp messages (including from click-to-WhatsApp ads), Instagram DMs and your website form become leads on their own. Walk-ins, calls, referrals and other ads are added in seconds and tagged with their source, and your old sheet comes in by CSV. Each lead has a destination, a budget and one owner, and agents reply from the [shared WhatsApp inbox](/features/whatsapp-automation).",
+        "Leads move across a drag-and-drop pipeline with the total value per stage, so stuck inquiries stand out. Every open lead gets a next date on the [follow-up list](/features/follow-up-automation), and a won lead turns into an itinerary and quote in the [itinerary builder](/features/itinerary-builder). Every plan includes unlimited leads; see [pricing](/pricing).",
+      ],
+    },
+    example: {
+      title: "A Ladakh inquiry from an Instagram DM",
+      brief: "A couple replies to your Ladakh reel in Instagram DMs on a Saturday night, asking about 6 nights / 7 days in July with a budget around ₹60,000.",
+      baseLabel: "Ladakh 6N/7D, 2 pax",
+      base: 58000,
+      pax: 2,
+      advance: 20000,
+      steps: [
+        "Saturday: the DM becomes a lead tagged Instagram, Ladakh, ₹60,000, and is assigned to the agent who sells the Himalayas.",
+        "Monday: the agent gathers dates and room preferences and moves it to Requirements gathered.",
+        "Tuesday: the quote goes out and the lead's value shows in that stage's total.",
+        "Thursday: the couple pays the advance; the lead is marked Won and the source report counts one more Instagram booking.",
+      ],
+    },
+    faqs: [
+      {
+        q: "Can leads from Facebook lead ads or Google Ads come in automatically?",
+        a: "No. WhatsApp, Instagram DMs and your website form are captured automatically. Leads from other ads are added in seconds or by CSV import and tagged with their source.",
+      },
+      {
+        q: "Can I change the pipeline stages?",
+        a: "Leads move through stages such as New, Contacted, Requirements gathered, Won and Lost by drag and drop, with the total value shown for each stage.",
+      },
+    ],
+    related: ["/features/whatsapp-automation", "/features/follow-up-automation", "/features/itinerary-builder", "/pricing"],
+  },
+
+  "/features/whatsapp-automation": {
+    story: {
+      problemTitle: "WhatsApp is where travellers book, and where chats get lost",
+      problem: [
+        "Indian travellers ask about trips on WhatsApp first. For most agencies that means the conversation happens on an agent's personal phone: the photos, the budget, the change of dates, the screenshot of the payment. The agency only knows what the agent remembers to tell it.",
+        "The cost shows up later. When the agent is on leave the client waits; when they leave the company the chat history goes with them; and when two people message the same client, the client hears two different prices. None of that is visible until a booking is lost.",
+      ],
+      workflowTitle: "One business number, every chat on its lead",
+      workflow: [
+        "Connect your own number through the official Meta WhatsApp Cloud API, and on Agency Growth your team replies from a shared inbox. Each chat is linked to its lead in [lead management](/features/lead-management), so whoever opens it sees the source, budget, owner and history.",
+        "From the same screen agents share a day-wise plan or quote PDF from the [itinerary builder](/features/itinerary-builder), and after the client accepts, the invoice from [booking management](/features/booking-management) goes to the same chat. EzzySync adds no per-message markup; Meta's own conversation charges apply. Plans are on the [pricing page](/pricing).",
+      ],
+    },
+    example: {
+      title: "A Darjeeling trip handled by two agents on one number",
+      brief: "Three friends message your business number about Darjeeling and Gangtok, 5 nights / 6 days in October. The first agent goes on leave halfway through.",
+      baseLabel: "Darjeeling & Gangtok 5N/6D, 3 pax",
+      base: 45000,
+      pax: 3,
+      advance: 15000,
+      steps: [
+        "The chat opens in the shared inbox and is linked to a new lead with its owner.",
+        "The agent sends the day-wise plan as a mobile link from the same screen.",
+        "The agent goes on leave; the lead is reassigned and the second agent reads the full chat before replying.",
+        "The group accepts; the ₹15,000 advance is logged and the invoice is sent to the same WhatsApp chat.",
+      ],
+    },
+    faqs: [
+      {
+        q: "What happens to the chats if an agent leaves?",
+        a: "Chats belong to the agency's number and stay linked to their leads. Reassign the agent's leads and the next person sees the full history.",
+      },
+      {
+        q: "Can I send itineraries and invoices on WhatsApp?",
+        a: "Yes. Share itinerary links, quote PDFs and invoices to the client's WhatsApp from the lead or booking.",
+      },
+    ],
+    related: ["/features/lead-management", "/features/itinerary-builder", "/features/booking-management", "/pricing"],
+  },
+
+  "/features/itinerary-builder": {
+    story: {
+      problemTitle: "The quote is the sale, and it takes too long to build",
+      problem: [
+        "A traveller usually asks two or three agencies for the same trip. The one that replies first with a clear day-wise plan and a believable price is often the one that gets the booking. Yet in most agencies the itinerary is rebuilt in Word or Canva for every client, and every small change means editing it again.",
+        "The price is the other half. Hotel rates sit in a separate sheet, GST is worked out on a calculator, and the per-person figure is done by hand. A slip in any of them either loses money or loses the client's trust.",
+      ],
+      workflowTitle: "Plan, price and send from one screen",
+      workflow: [
+        "Start from the lead in [lead management](/features/lead-management), or duplicate a saved plan for the same destination. Lay out each day with sightseeing, hotel stays, transfers and flights, plus inclusions and exclusions. Hotel cost and selling rates come from your hotel inventory, so the margin is visible before you send.",
+        "Add the package price and EzzySync works out GST (SAC 998555), totals and the per-person price. Share a link that opens cleanly on a phone, or a PDF with your agency details, and track whether the client has accepted. An accepted plan becomes a booking in [booking management](/features/booking-management) without retyping. Compare plans on the [pricing page](/pricing), or try the [free itinerary builder](/free-itinerary-builder) without an account.",
+      ],
+    },
+    example: {
+      title: "A Meghalaya family trip, quoted and revised",
+      brief: "A family of four asks for Shillong, Cherrapunji and Dawki, 5 nights / 6 days in March. After the first quote they ask to swap one hotel.",
+      baseLabel: "Meghalaya 5N/6D, 4 pax",
+      base: 64000,
+      pax: 4,
+      advance: 20000,
+      steps: [
+        "You duplicate your saved Meghalaya plan and change the dates and pax.",
+        "Each day lists sightseeing, the hotel and the transfer; inclusions and exclusions are already there.",
+        "The quote shows GST and the per-person price; you share it as a mobile link.",
+        "The family asks for a different Shillong hotel; you swap it, the price recalculates, and they accept the new version.",
+      ],
+    },
+    faqs: [
+      {
+        q: "Can I show inclusions and exclusions on the quote?",
+        a: "Yes. Every itinerary has inclusions and exclusions, and they appear on the PDF and the mobile link.",
+      },
+    ],
+    related: ["/features/booking-management", "/features/lead-management", "/features/follow-up-automation", "/pricing"],
+  },
+
+  "/features/follow-up-automation": {
+    story: {
+      problemTitle: "Most lost bookings were never followed up",
+      problem: [
+        "Travellers rarely decide on the first quote. They compare, check dates with family and go quiet for a few days. The agency that checks back at the right moment, with something useful to say, usually wins. The one that waits for the client to come back usually doesn't.",
+        "In practice, follow-ups live in a notebook, a column in Excel or an agent's head. Busy weeks push them aside, and nobody can see which agent has twenty overdue calls until the leads have already gone cold.",
+      ],
+      workflowTitle: "Every agent's list, every morning",
+      workflow: [
+        "After each conversation the agent sets the next follow-up date on the lead in [lead management](/features/lead-management). On that day it appears on their list, grouped into priority today, new leads, pending leads and leads with no action taken, with one tap to call, open WhatsApp or email.",
+        "EzzySync reminds and opens the chat; the agent writes the message, so the follow-up sounds like a person, not a broadcast. Managers filter the list by agent and reassign leads that are slipping. Quotes to follow up on come from the [itinerary builder](/features/itinerary-builder), and chats sit in the [shared WhatsApp inbox](/features/whatsapp-automation). Follow-ups are on every plan; see [pricing](/pricing).",
+      ],
+    },
+    example: {
+      title: "A Thailand quote that needed three follow-ups",
+      brief: "A couple asks for Phuket and Krabi, 5 nights / 6 days with flights, about six weeks before travel. They compare three agencies before deciding.",
+      baseLabel: "Thailand 5N/6D incl. flights, 2 pax",
+      base: 118000,
+      pax: 2,
+      advance: 40000,
+      steps: [
+        "Day 1: the quote goes out and the agent sets a follow-up for Day 3.",
+        "Day 3: the lead is on the priority list; one tap opens WhatsApp and the agent answers a question about the Krabi hotel.",
+        "Day 7: the next follow-up comes up; the couple asks for a later flight and gets a revised quote the same hour.",
+        "Day 9: a final check-in; they accept and pay the ₹40,000 advance.",
+      ],
+      note: "GST shown at 5% for tour-operator packages (SAC 998555). Tax collected at source (TCS) on overseas packages is not part of this example.",
+    },
+    faqs: [
+      {
+        q: "What are the follow-up buckets?",
+        a: "Priority today, new leads with no contact yet, pending leads and leads where no action has been taken, so the agent knows where to start.",
+      },
+      {
+        q: "Do I need to save a client's number to message them?",
+        a: "No. The WhatsApp shortcut opens the chat directly, without saving the number to your phone.",
+      },
+      {
+        q: "Is there a history of past follow-ups?",
+        a: "Yes. Each lead keeps its full activity history, so anyone picking it up can see what was said and when.",
+      },
+    ],
+    related: ["/features/lead-management", "/features/whatsapp-automation", "/features/itinerary-builder", "/pricing"],
+  },
+
+  "/features/booking-management": {
+    story: {
+      problemTitle: "The work after the yes",
+      problem: [
+        "A client accepting the quote is the start of the paperwork, not the end. Hotels have to be confirmed one by one, vouchers issued, transfers arranged, the advance recorded and the balance chased before travel. Then a GST invoice has to go out with the right number and the right tax.",
+        "When that lives in a mix of emails, a payments column in Excel and a Word invoice template, details slip: a hotel left on pending, an instalment recorded twice, an invoice number out of sequence. Each one is small; together they cost money and trust.",
+      ],
+      workflowTitle: "One booking holds the whole trip",
+      workflow: [
+        "Pick the accepted plan from the [itinerary builder](/features/itinerary-builder) and the booking is pre-filled with the customer, trip and price. Each stay gets its hotel and room category, a pending or confirmed status and a voucher number, and driver duty slips cover the transfers. The upcoming trips view lists departures by date.",
+        "Advances and instalments are logged as receipts and the balance due is always visible; on Agency Growth, Razorpay payments are matched to the booking. GST invoices use your prefix and footer terms and go out as PDF, by email or on WhatsApp. Every booking sits on the traveller's profile in [customer management](/features/customer-management). See [pricing](/pricing) for plans.",
+      ],
+    },
+    example: {
+      title: "A Varanasi family trip from yes to invoice",
+      brief: "A family of five confirms Varanasi and Sarnath, 3 nights / 4 days, with two hotels and airport transfers.",
+      baseLabel: "Varanasi 3N/4D, 5 pax",
+      base: 40000,
+      pax: 5,
+      advance: 12000,
+      steps: [
+        "The booking is created from the accepted itinerary; both hotels are added with room categories.",
+        "The first hotel confirms and its voucher number is saved; the second stays pending until the next day.",
+        "The ₹12,000 advance is logged; a driver duty slip is generated for the airport pickup.",
+        "The GST invoice goes out on WhatsApp with your prefix, and the balance stays on the booking until it's paid.",
+      ],
+    },
+    faqs: [
+      {
+        q: "Can I see all trips departing this week?",
+        a: "Yes. The upcoming trips view lists bookings by departure date.",
+      },
+    ],
+    related: ["/features/itinerary-builder", "/features/customer-management", "/features/lead-management", "/pricing"],
+  },
+
+  "/features/automation": {
+    story: {
+      problemTitle: "Most agency busywork is retyping and remembering",
+      problem: [
+        "Look at a week in a typical agency and much of the time goes to work that isn't selling: copying a chat into a sheet, retyping the same trip into an itinerary, then a booking, then an invoice; working out GST on a calculator; and trying to remember who needed a call back.",
+        "Automating all of it isn't the answer either. Travellers notice a canned message. The useful question is which steps a system should do every time, and which should stay with a person.",
+      ],
+      workflowTitle: "What runs on its own, and what doesn't",
+      workflow: [
+        "Inquiries from WhatsApp, Instagram DMs and your website form become leads in [lead management](/features/lead-management) without copying. GST and totals are calculated on every quote, an accepted plan fills the booking, the booking fills the invoice, and on Agency Growth Razorpay payments are matched to bookings in [booking management](/features/booking-management).",
+        "Remembering is automated too: due leads appear on the [follow-up list](/features/follow-up-automation) every morning. Writing to the client is not. The agent sends the follow-up, edits AI itinerary drafts before they go out, and sets the price. Compare what each plan includes on the [pricing page](/pricing).",
+      ],
+    },
+    example: {
+      title: "A Dubai package with nothing retyped",
+      brief: "A couple asks for Dubai, 4 nights / 5 days with flights, desert safari and a Burj Khalifa visit.",
+      baseLabel: "Dubai 4N/5D incl. flights, 2 pax",
+      base: 130000,
+      pax: 2,
+      advance: 50000,
+      steps: [
+        "Automatic: the WhatsApp message becomes a lead with its source.",
+        "Person: the agent builds the plan and sets the price; automatic: GST and the per-person total.",
+        "Automatic: the accepted quote fills the booking and then the invoice. Person: the agent writes the follow-up that closed it.",
+        "Automatic on Agency Growth: the Razorpay payment is matched to the booking and the balance updates.",
+      ],
+      note: "GST shown at 5% for tour-operator packages (SAC 998555). Tax collected at source (TCS) on overseas packages is not part of this example.",
+    },
+    faqs: [
+      {
+        q: "Can EzzySync send payment reminders automatically?",
+        a: "No. The booking shows the balance due and the agent sends the reminder. Payments made through Razorpay are matched to the booking on Agency Growth.",
+      },
+    ],
+    related: ["/features/lead-management", "/features/follow-up-automation", "/features/booking-management", "/pricing"],
+  },
+
   "/features/customer-management": {
     story: {
       problemTitle: "Past customers are the easiest booking you're not making",

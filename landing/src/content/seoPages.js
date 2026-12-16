@@ -65,7 +65,7 @@ export const featurePages = [
   {
     slug: "whatsapp-automation",
     label: "WhatsApp CRM",
-    metaTitle: "WhatsApp CRM for Travel Agents — Shared Team Inbox | EzzySync",
+    metaTitle: "WhatsApp CRM for Travel Agents: Shared Inbox | EzzySync",
     metaDescription:
       "Run your agency's WhatsApp from one shared inbox. Connect the official Cloud API, assign chats to agents and send itineraries and quotes in one click.",
     h1: "A WhatsApp CRM built for travel agents",
@@ -156,7 +156,7 @@ export const featurePages = [
         a: "Duplicate any saved itinerary and adjust dates, hotels and pricing for the new client.",
       },
     ],
-    related: ["/free-itinerary-builder", "/features/booking-management", "/blog/ai-itinerary-builder-efficiency"],
+    related: ["/free-itinerary-builder", "/features/booking-management", "/blog/chatgpt-itinerary-travel-agents"],
   },
   {
     slug: "follow-up-automation",
@@ -255,7 +255,7 @@ export const featurePages = [
     label: "Customer management",
     metaTitle: "Customer Management for Travel Agencies | EzzySync",
     metaDescription:
-      "Keep every traveler's contact details, past trips, quotes, bookings and payments on one profile. Find repeat customers fast and give them a better second trip.",
+      "Keep each traveller's contact details, past trips, quotes, bookings and payments on one profile, so repeat customers get a better second trip.",
     h1: "Customer management for travel agencies",
     intro:
       "A family that went to Kerala with you last winter is your cheapest next booking. EzzySync keeps each traveler's history on one profile, so whoever picks up the phone knows who they're talking to.",
@@ -544,7 +544,7 @@ export const solutionPages = [
         a: "Yes. Save destination templates and reuse them for the next couple, changing only the dates, hotels and price.",
       },
     ],
-    related: ["/features/itinerary-builder", "/free-itinerary-builder", "/blog/ai-itinerary-builder-efficiency"],
+    related: ["/features/itinerary-builder", "/free-itinerary-builder", "/blog/chatgpt-itinerary-travel-agents"],
   },
   {
     slug: "corporate-travel",

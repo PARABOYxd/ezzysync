@@ -370,81 +370,6 @@ export const articlesData = {
       </>
     )
   },
-  "whatsapp-marketing-for-travel-agents": {
-    title: "Why Travel Agents Lose Untracked Bookings in Scattered WhatsApp Chats",
-    metaTitle: "WhatsApp for Travel Agents: Stop Losing Bookings",
-    metaDescription: "Most travel agencies lose bookings in personal WhatsApp chats nobody tracks. How to capture every enquiry, follow up on time, and stop leads going cold.",
-    date: "July 28, 2026",
-    readTime: "5 min read",
-    category: "Operations",
-    image: "/blog_whatsapp.jpg",
-    content: (
-      <>
-        <p className="text-[15px] sm:text-[16px] text-slate-600 leading-[1.7] mb-6">In the modern travel industry, speed and relationship-building are everything. But for many agencies, the primary channel of communication—personal WhatsApp chats—is also the single biggest source of lost revenue.</p>
-        
-        <h2 className="text-slate-900 font-bold mt-10 mb-4 text-[20px] tracking-tight">The Danger of Scattered Chat Histories</h2>
-        <p className="text-[15px] sm:text-[16px] text-slate-600 leading-[1.7] mb-6">When customer inquiries, destination preferences, and payment receipts are scattered across individual agents' personal phones, several critical problems occur:</p>
-        <ul className="space-y-3 pl-5 border-l-2 border-brand-500/80 mb-6">
-          <li className="text-[15px] sm:text-[16px] text-slate-600 leading-[1.7]"><strong>Zero Oversight:</strong> Agency owners cannot track response times, chat history quality, or pending client follow-ups.</li>
-          <li className="text-[15px] sm:text-[16px] text-slate-600 leading-[1.7]"><strong>Leads Lost on Staff Exit:</strong> If an agent leaves the company, they take your customer database and communication logs with them.</li>
-          <li className="text-[15px] sm:text-[16px] text-slate-600 leading-[1.7]"><strong>Manual Copy-Paste Errors:</strong> Copying customer data from WhatsApp into Word documents for itineraries and invoices leads to billing inaccuracies and booking delays.</li>
-        </ul>
-
-        <h2 className="text-slate-900 font-bold mt-10 mb-4 text-[20px] tracking-tight">The Solution: Centralized CRM Database</h2>
-        <p className="text-[15px] sm:text-[16px] text-slate-600 leading-[1.7]">By connecting your operations to a travel CRM like EzzySync that integrates directly with the <a href="https://developers.facebook.com/docs/whatsapp/cloud-api" target="_blank" rel="noopener noreferrer" className="text-brand-600 hover:underline">Meta WhatsApp Cloud API</a>, you establish a centralized lead pipeline. Inquiries are automatically logged, follow-ups are scheduled systematically, and client communication remains secure within your business portal.</p>
-      </>
-    )
-  },
-  "streamline-travel-agency-billing": {
-    title: "The Travel Agency Guide to Secure Billing and Isolated Invoicing",
-    metaTitle: "Travel Agency Billing & GST Invoicing: 2026 Guide",
-    metaDescription: "GST-ready invoicing for travel agencies: how to issue tax invoices, keep each agency's billing isolated, and stop chasing payments across spreadsheets.",
-    date: "July 25, 2026",
-    readTime: "4 min read",
-    category: "Security",
-    image: "/blog_billing.jpg",
-    content: (
-      <>
-        <p className="text-[15px] sm:text-[16px] text-slate-600 leading-[1.7] mb-6">Billing is the engine of your agency, yet invoicing is frequently managed using unsecure, manual methods like Word templates or spreadsheet formulas.</p>
-        
-        <h2 className="text-slate-900 font-bold mt-10 mb-4 text-[20px] tracking-tight">Risks of Manual Invoicing Methods</h2>
-        <p className="text-[15px] sm:text-[16px] text-slate-600 leading-[1.7] mb-6">Manual invoicing exposes your travel business to significant operational and legal risks:</p>
-        <ul className="space-y-3 pl-5 border-l-2 border-brand-500/80 mb-6">
-          <li className="text-[15px] sm:text-[16px] text-slate-600 leading-[1.7]"><strong>Data Leakage:</strong> Shared folders or generic CRMs without tenant-isolation parameters risk cross-agency data exposure.</li>
-          <li className="text-[15px] sm:text-[16px] text-slate-600 leading-[1.7]"><strong>Auditing Delays:</strong> Without dynamic, single-click billing systems, reconciling deposits, GDS flight ticket numbers, and tour payments takes hours.</li>
-          <li className="text-[15px] sm:text-[16px] text-slate-600 leading-[1.7]"><strong>Lack of Professionalism:</strong> Inconsistent PDF layouts and missing secure isolated database receipt numbers degrade customer trust.</li>
-        </ul>
-
-        <h2 className="text-slate-900 font-bold mt-10 mb-4 text-[20px] tracking-tight">How Isolated Multi-Tenancy Solves Security</h2>
-        <p className="text-[15px] sm:text-[16px] text-slate-600 leading-[1.7]">A true multi-tenant travel CRM guarantees that each agency's billing records are encrypted and isolated at the database level. EzzySync implements absolute tenant isolation, ensuring your agency's invoices, booking volumes, and client details are completely invisible to other agencies on the platform.</p>
-      </>
-    )
-  },
-  "ai-itinerary-builder-efficiency": {
-    title: "How to Build Custom Day-Wise Itineraries in Seconds Using AI",
-    metaTitle: "AI Itinerary Builder for Travel Agents: Plans in Seconds",
-    metaDescription: "How Indian travel agents use AI to draft day-wise itineraries fast, edit them before sending, and reply while the lead is still warm.",
-    date: "July 20, 2026",
-    readTime: "6 min read",
-    category: "Technology",
-    image: "/blog_itinerary.jpg",
-    content: (
-      <>
-        <p className="text-[15px] sm:text-[16px] text-slate-600 leading-[1.7] mb-6">Building travel itineraries is historically one of the most time-consuming tasks for travel agents. Copying hotel details, flight schedules, and sightseeing summaries from search engines to document templates takes hours.</p>
-        
-        <h2 className="text-slate-900 font-bold mt-10 mb-4 text-[20px] tracking-tight">How AI Automates Itinerary Building</h2>
-        <p className="text-[15px] sm:text-[16px] text-slate-600 leading-[1.7] mb-6">Modern AI itinerary builders completely redesign this workflow:</p>
-        <ul className="space-y-3 pl-5 border-l-2 border-brand-500/80 mb-6">
-          <li className="text-[15px] sm:text-[16px] text-slate-600 leading-[1.7]"><strong>Instant Day-Wise Mapping:</strong> Enter the destination and trip duration, and the AI drafts a complete, logical day-wise travel plan in seconds.</li>
-          <li className="text-[15px] sm:text-[16px] text-slate-600 leading-[1.7]"><strong>Integrated Visual Cards:</strong> Sightseeing destinations, hotel ratings, and transportation routes are dynamically rendered as beautiful visual cards.</li>
-          <li className="text-[15px] sm:text-[16px] text-slate-600 leading-[1.7]"><strong>WhatsApp Delivery:</strong> The completed itinerary is instantly shared as a responsive web link or PDF directly to the client's WhatsApp, reducing friction.</li>
-        </ul>
-
-        <h2 className="text-slate-900 font-bold mt-10 mb-4 text-[20px] tracking-tight">Keeping the Human Touch</h2>
-        <p className="text-[15px] sm:text-[16px] text-slate-600 leading-[1.7]">AI does not replace the travel agent; it empowers them. With EzzySync, the generated itineraries are fully editable, allowing you to fine-tune hotel selections, adjust flight times, and add custom agency margins before client delivery.</p>
-      </>
-    )
-  },
   "convert-instagram-leads-travel-agents": {
     title: "How to Convert Instagram Leads into Confirmed Bookings: A 2026 Guide for Indian Travel Agents",
     metaTitle: "Convert Instagram Leads into Bookings: 2026 Agent Guide",
@@ -593,7 +518,7 @@ export const articlesData = {
             <strong>Respond in 15 Minutes:</strong> Acknowledge and direct them to WhatsApp where detailed documents can be shared.
           </li>
           <li>
-            <strong>Share Interactive Itinerary & Quote:</strong> Send a visually appealing, responsive itinerary link rather than generic PDF files. (See details in <Link href="/blog/ai-itinerary-builder-efficiency" className="text-brand-600 hover:underline">Day-Wise AI Itinerary Builders</Link>).
+            <strong>Share Interactive Itinerary & Quote:</strong> Send a visually appealing, responsive itinerary link rather than generic PDF files. (See details in <Link href="/blog/chatgpt-itinerary-travel-agents" className="text-brand-600 hover:underline">AI itineraries for travel agents</Link>).
           </li>
           <li>
             <strong>Schedule Reminders:</strong> Set auto-reminders so agents follow up at 24 hours, 3 days, and 5 days.
@@ -639,104 +564,6 @@ export const articlesData = {
           <p className="text-slate-600 dark:text-zinc-400 text-xs sm:text-sm mb-4">Centralize your lead capture, generate custom quotes, and coordinate follow-up alerts in one single screen.</p>
           <a href={`${globalCrmUrl}/register`} className="btn-primary inline-block text-xs font-bold px-6 py-2.5">Try EzzySync for Free</a>
         </div>
-      </>
-    )
-  },
-  "festive-season-bookings-travel-agents": {
-    title: "How Travel Agents Can Maximize Bookings During the Festive Season",
-    metaTitle: "Maximize Festive Season Bookings for Travel Agents in 2026",
-    metaDescription: "Discover actionable strategies for travel agents to handle the festive rush, convert more leads, and manage operations efficiently with a CRM.",
-    date: "August 6, 2026",
-    readTime: "7 min read",
-    category: "Operations",
-    image: "/images/blog/festive-pipeline-banner.jpg",
-    content: (
-      <>
-        {/* Schema markup */}
-        <script
-          type="application/ld+json"
-          dangerouslySetInnerHTML={{
-            __html: JSON.stringify({
-              "@context": "https://schema.org",
-              "@type": "FAQPage",
-              "mainEntity": [
-                {
-                  "@type": "Question",
-                  "name": "How can travel agents handle the sudden spike in festive leads?",
-                  "acceptedAnswer": {
-                    "@type": "Answer",
-                    "text": "By centralizing inquiries into a CRM. Instead of juggling WhatsApp, Facebook, and Instagram messages on personal phones, all leads should flow into a unified pipeline where they can be tracked and assigned automatically."
-                  }
-                },
-                {
-                  "@type": "Question",
-                  "name": "What is the best way to send quotations during the busy season?",
-                  "acceptedAnswer": {
-                    "@type": "Answer",
-                    "text": "Speed is crucial. Travel agents should use automated itinerary builders that generate professional, mobile-friendly quotes in seconds rather than spending hours typing out Word documents."
-                  }
-                }
-              ]
-            })
-          }}
-        />
-
-        <p className="text-[15px] sm:text-[16px] text-slate-600 leading-[1.7] mb-6">
-          The festive season in India is the golden period for travel agencies. From Diwali getaways to New Year retreats, travelers are eager to book their holidays. However, with the sudden influx of leads comes the chaos of managing WhatsApp chats, tracking down pending payments, and trying to keep operations smooth.
-        </p>
-
-        <h2 className="text-slate-900 font-bold mt-10 mb-4 text-[22px] tracking-tight">1. The Chaos of the Festive Rush</h2>
-        <p className="text-[15px] sm:text-[16px] text-slate-600 leading-[1.7] mb-6">
-          During October to December, lead volumes can easily triple. For agencies still relying on Excel sheets and scattered WhatsApp conversations, this rush often leads to lost inquiries and delayed responses. A customer looking for a quick Diwali getaway won't wait 24 hours for a quotation.
-        </p>
-
-        <h2 className="text-slate-900 font-bold mt-10 mb-4 text-[22px] tracking-tight">2. Automating the Pipeline</h2>
-        <p className="text-[15px] sm:text-[16px] text-slate-600 leading-[1.7] mb-6">
-          To convert the festive rush into actual revenue, agents need to automate their pipeline. By using a CRM, every inquiry from Instagram, Facebook, or WhatsApp can be instantly logged as a new lead on a Kanban board.
-        </p>
-
-        <div className="my-8 overflow-x-auto rounded-xl border border-slate-200 shadow-sm">
-          <table className="w-full text-left text-sm text-slate-600">
-            <thead className="bg-slate-50 text-slate-900 font-semibold border-b border-slate-200">
-              <tr>
-                <th className="p-4">Manual Operations</th>
-                <th className="p-4 border-l border-slate-200">CRM Operations</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              <tr>
-                <td className="p-4">Leads scattered across multiple apps</td>
-                <td className="p-4 border-l border-slate-200">All leads in one centralized dashboard</td>
-              </tr>
-              <tr>
-                <td className="p-4">Hours spent formatting itineraries</td>
-                <td className="p-4 border-l border-slate-200">Instant AI-generated itineraries</td>
-              </tr>
-              <tr>
-                <td className="p-4">Forgotten payment follow-ups</td>
-                <td className="p-4 border-l border-slate-200">Automated WhatsApp payment reminders</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-
-        <h2 className="text-slate-900 font-bold mt-10 mb-4 text-[22px] tracking-tight">3. Speed is the Ultimate Differentiator</h2>
-        <p className="text-[15px] sm:text-[16px] text-slate-600 leading-[1.7] mb-6">
-          When a family is looking to book a holiday, the first agency to provide a professional, detailed itinerary and a clear price breakdown usually wins the deal. Utilizing tools like EzzySync allows you to generate day-wise itineraries in seconds and share them directly via WhatsApp.
-        </p>
-
-        <h2 className="text-slate-900 font-bold mt-10 mb-4 text-[22px] tracking-tight">4. Secure Invoicing for High Volumes</h2>
-        <p className="text-[15px] sm:text-[16px] text-slate-600 leading-[1.7] mb-6">
-          More bookings mean more invoices. Managing GST, tracking partial deposits, and ensuring vendor payments are made on time is critical. A dedicated travel CRM auto-generates invoices and tracks your entire ledger, ensuring no payment slips through the cracks.
-        </p>
-        
-        <p className="text-[15px] sm:text-[16px] text-slate-600 leading-[1.7] mb-6">
-          Check out our related guides:
-        </p>
-        <ul className="list-disc pl-6 space-y-2 text-slate-600 mb-6 text-[15px]">
-          <li><Link href="/blog/convert-instagram-leads-travel-agents" className="text-brand-600 hover:underline">Converting Instagram Leads</Link></li>
-          <li><Link href="/blog/streamline-travel-agency-billing" className="text-brand-600 hover:underline">Secure Travel Invoicing</Link></li>
-        </ul>
       </>
     )
   },

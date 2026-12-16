@@ -58,7 +58,7 @@ export const comparePages = [
     other: "Generic CRM",
     metaTitle: "Travel CRM vs Generic CRM (Zoho, HubSpot) | EzzySync",
     metaDescription:
-      "Generic CRMs handle contacts and deals well but not itineraries, GST travel quotes or vouchers. What a travel-specific CRM adds, and when a generic one is fine.",
+      "Generic CRMs handle contacts and deals, not itineraries, GST travel quotes or vouchers. What a travel CRM adds, and when a generic one is enough.",
     h1: "Travel CRM vs generic CRM: what travel agencies actually need",
     intro:
       "Zoho, HubSpot, Freshsales and similar CRMs are built for any sales team - software, real estate, education. They're excellent at contacts, deals and email. Travel sales need a few things they don't have out of the box.",

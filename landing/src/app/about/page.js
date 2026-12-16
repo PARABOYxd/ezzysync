@@ -25,7 +25,7 @@ import { withSeo } from "@/lib/seoOverrides";
 
 export const metadata = withSeo("/about", {
   title: "About EzzySync — Travel CRM Built in India",
-  description: "EzzySync was built to help Indian travel agents replace scattered WhatsApp chats, Word quotation files, and Excel sheets with one reliable booking workflow.",
+  description: "EzzySync helps Indian travel agents replace scattered WhatsApp chats, Word quotation files and Excel sheets with one reliable booking workflow.",
   alternates: {
     canonical: "/about",
   },
@@ -35,7 +35,7 @@ export const metadata = withSeo("/about", {
   },
   openGraph: {
     title: "About EzzySync — Travel CRM Built in India",
-    description: "EzzySync was built to help Indian travel agents replace scattered WhatsApp chats, Word quotation files, and Excel sheets with one reliable booking workflow.",
+    description: "EzzySync helps Indian travel agents replace scattered WhatsApp chats, Word quotation files and Excel sheets with one reliable booking workflow.",
     url: "https://www.ezzysync.com/about",
     siteName: "EzzySync Travel CRM",
     locale: "en_IN",
@@ -44,7 +44,7 @@ export const metadata = withSeo("/about", {
   twitter: {
     card: "summary_large_image",
     title: "About EzzySync — Travel CRM Built in India",
-    description: "EzzySync was built to help Indian travel agents replace scattered WhatsApp chats, Word quotation files, and Excel sheets with one reliable booking workflow.",
+    description: "EzzySync helps Indian travel agents replace scattered WhatsApp chats, Word quotation files and Excel sheets with one reliable booking workflow.",
   },
 });
 

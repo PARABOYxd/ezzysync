@@ -20,7 +20,7 @@ const staticPages = [
   { path: "/pricing", updated: "2026-12-16", priority: 0.9 },
   { path: "/compare/telecrm", updated: "2026-12-16", priority: 0.8 },
   { path: "/compare/zoho", updated: "2026-12-16", priority: 0.8 },
-  { path: "/about", updated: "2026-09-24", priority: 0.6 },
+  { path: "/about", updated: "2026-12-16", priority: 0.6 },
   { path: "/contact", updated: "2026-12-16", priority: 0.7 },
   { path: "/blog", updated: "2026-11-03", priority: 0.7 },
   { path: "/terms", updated: "2026-08-01", priority: 0.2 },
