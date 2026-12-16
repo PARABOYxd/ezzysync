@@ -3,17 +3,17 @@ import Navbar from "../../components/layout/Navbar";
 import Footer from "../../components/layout/Footer";
 import LegalContent from "../../components/sections/LegalContent";
 import { getCrmUrl } from "@/lib/crmUrl";
-import { PLAN_PRICE_MONTHLY } from "@/data/plans";
+import { PLAN_PRICE_MONTHLY, TRIAL_DAYS, TRIAL_LABEL } from "@/data/plans";
 import { withSeo } from "@/lib/seoOverrides";
 
 export const metadata = withSeo("/refund-policy", {
   title: "Refund & Cancellation Policy — EzzySync",
-  description: "How cancellation and refunds work for EzzySync's paid plans.",
+  description: "How EzzySync's free trial, monthly billing, cancellation and refunds work: no auto-renewal, no lock-in, and refunds for billing errors on paid plans.",
   alternates: { canonical: "/refund-policy" },
   robots: { index: true, follow: true },
   openGraph: {
     title: "Refund & Cancellation Policy — EzzySync",
-    description: "How cancellation and refunds work for EzzySync's paid plans.",
+    description: "How EzzySync's free trial, monthly billing, cancellation and refunds work: no auto-renewal, no lock-in, and refunds for billing errors on paid plans.",
     url: "https://www.ezzysync.com/refund-policy",
     siteName: "EzzySync",
     locale: "en_US",
@@ -27,7 +27,7 @@ export default function RefundPolicyPage() {
   return (
     <div className="min-h-screen bg-paper text-ink-900 font-sans">
       <Navbar crmUrl={crmUrl} />
-      <main>
+      <main id="main" tabIndex={-1}>
         <LegalContent title="Refund & Cancellation Policy" updated="6 September 2026">
           <p>
             This page explains how cancellation and refunds work across EzzySync's plans, in plain
@@ -35,9 +35,9 @@ export default function RefundPolicyPage() {
             <a href="mailto:support@ezzysync.com">support@ezzysync.com</a> and we'll sort it out directly.
           </p>
 
-          <h2>1. The 30-day free trial</h2>
+          <h2>1. The {TRIAL_LABEL}</h2>
           <p>
-            Every new account gets 30 days of full Agency Growth access, free, with no card required.
+            Every new account gets {TRIAL_DAYS} days of full Agency Growth access, free, with no card required.
             Nothing is charged during the trial and nothing is charged when it ends — there is no card
             on file to charge. If you decide EzzySync isn't for you, simply stop using it; there is
             nothing to cancel and nothing to refund.
@@ -45,7 +45,7 @@ export default function RefundPolicyPage() {
 
           <h2>2. When the trial ends</h2>
           <p>
-            After 30 days, your workspace is locked until you choose a paid plan. Your data is not
+            After {TRIAL_DAYS} days, your workspace is locked until you choose a paid plan. Your data is not
             deleted — it stays exactly as you left it and comes back the moment you subscribe.
           </p>
 
@@ -66,7 +66,7 @@ export default function RefundPolicyPage() {
 
           <h2>5. Refunds for a month you have paid for</h2>
           <p>
-            The 30-day free trial is your chance to evaluate the product in full before paying a rupee,
+            The {TRIAL_LABEL} is your chance to evaluate the product in full before paying a rupee,
             so we don't refund a month once it has started — you keep access for the whole month you
             paid for. If something on our side stopped you from using the product for a meaningful part
             of that month, email us and we'll make it right.

@@ -27,6 +27,9 @@ export const redirects = [
   { source: "/travel-agency-automation", destination: "/features/automation" },
   { source: "/travel-crm-vs-excel", destination: "/compare/excel" },
 
+  // Blog posts merged into a stronger post on the same topic.
+  { source: "/blog/ai-itinerary-builder-efficiency", destination: "/blog/chatgpt-itinerary-travel-agents" },
+
   // Singular / alternate spellings of real sections.
   { source: "/feature", destination: "/features" },
   { source: "/solution", destination: "/solutions" },

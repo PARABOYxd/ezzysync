@@ -23,7 +23,11 @@ export function linkLabel(path) {
   if (staticLabels[path]) return staticLabels[path];
   const [, section, slug] = path.split("/");
   if (section === "features") return featurePages.find((p) => p.slug === slug)?.label;
-  if (section === "solutions") return `For ${solutionPages.find((p) => p.slug === slug)?.label.toLowerCase()}`;
+  if (section === "solutions") {
+    // Lower-case only the first letter, so acronyms survive ("For tour operators & DMCs").
+    const label = solutionPages.find((p) => p.slug === slug)?.label || "";
+    return `For ${label.charAt(0).toLowerCase()}${label.slice(1)}`;
+  }
   if (section === "blog") return getPost(slug)?.title;
   if (section === "compare") return comparePages.find((p) => p.slug === slug)?.label;
   return undefined;

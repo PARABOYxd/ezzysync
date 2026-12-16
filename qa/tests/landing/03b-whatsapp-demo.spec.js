@@ -124,9 +124,9 @@ test.describe('layout', () => {
     }
   });
 
-  test('"Start a free trial" fallback goes to sign-up', async ({ page }) => {
+  test('"Start free trial" fallback goes to sign-up', async ({ page }) => {
     const form = await openForm(page);
-    await expect(form.getByRole('link', { name: /start a free trial/i })).toHaveAttribute('href', /\/register$/);
+    await expect(form.getByRole('link', { name: /start free trial/i })).toHaveAttribute('href', /\/register$/);
   });
 
   test('call link is a real tel: link with the support number', async ({ page }) => {

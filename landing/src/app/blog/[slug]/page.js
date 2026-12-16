@@ -1,4 +1,5 @@
 import React from "react";
+import ArticleToc from "@/components/common/ArticleToc";
 import Link from "next/link";
 import Image from "next/image";
 import Navbar from "@/components/layout/Navbar";
@@ -67,7 +68,7 @@ export default async function BlogPostPage({ params }) {
     <div className="min-h-screen bg-paper text-ink-900 font-sans">
       <Navbar crmUrl={crmUrl} />
       
-      <main className="relative pt-[clamp(40px,6vw,96px)] pb-20">
+      <main id="main" tabIndex={-1} className="relative pt-[clamp(40px,6vw,96px)] pb-20">
         
         <div className="max-w-[760px] mx-auto px-5 sm:px-6 relative z-10 space-y-10">
           <Link href="/blog" className="t-label text-ink-600 hover:text-ink-900 flex items-center gap-2 min-h-11 w-fit transition-colors">
@@ -88,11 +89,11 @@ export default async function BlogPostPage({ params }) {
             </h1>
             {author && (
               <div className="flex items-center gap-3 pt-6 border-t border-line">
-                <img src={author.avatar} alt={author.name} className="w-10 h-10 rounded-full" />
+                <Image src={author.avatar} alt={author.name} width={40} height={40} className="w-10 h-10 rounded-full" />
                 <div>
                   <div className="text-sm font-bold text-slate-900">{author.name}</div>
-                  <div className="text-xs text-slate-500">{author.role}</div>
-                  <div className="text-[10px] text-slate-400 mt-0.5">Last updated: {article.updated || article.date}</div>
+                  <div className="text-[14px] text-ink-600">{author.role}</div>
+                  <div className="text-[14px] text-ink-600 mt-0.5">Last updated: {article.updated || article.date}</div>
                 </div>
               </div>
             )}
@@ -152,8 +153,10 @@ export default async function BlogPostPage({ params }) {
             </div>
           )}
 
+          <ArticleToc />
+
           {/* Article Body */}
-          <div className="mt-8">
+          <div id="article-body" className="mt-8">
             {article.source === "md" ? (
               <div className="prose-blog" dangerouslySetInnerHTML={{ __html: article.html }} />
             ) : (
@@ -178,7 +181,7 @@ export default async function BlogPostPage({ params }) {
                 href="/contact"
                 className="px-5 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-900 border border-slate-200 text-sm font-semibold text-center transition-colors shadow-xs"
               >
-                Talk to Team
+                Talk to sales
               </Link>
             </div>
           </div>
@@ -191,7 +194,7 @@ export default async function BlogPostPage({ params }) {
                   <li key={href}>
                     <Link
                       href={href}
-                      className="inline-block px-3.5 py-2 rounded-lg border border-slate-200 text-sm font-medium text-slate-800 hover:border-brand-400 hover:text-brand-700"
+                      className="inline-flex items-center min-h-11 px-3.5 py-2 rounded-lg border border-slate-200 text-sm font-medium text-slate-800 hover:border-brand-400 hover:text-brand-700"
                     >
                       {linkLabel(href)}
                     </Link>
@@ -212,14 +215,14 @@ export default async function BlogPostPage({ params }) {
                   className="p-4 rounded-xl border border-slate-200 hover:border-brand-500 bg-white hover:shadow-md transition-all group flex flex-col justify-between"
                 >
                   <div className="space-y-1.5">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-brand-600 bg-brand-50 px-2 py-0.5 rounded border border-brand-100 w-fit inline-block">
+                    <span className="text-[14px] font-semibold uppercase tracking-wider text-brand-700 bg-brand-50 px-2 py-0.5 rounded border border-brand-100 w-fit inline-block">
                       {rel.category}
                     </span>
                     <h4 className="text-sm font-semibold text-slate-900 group-hover:text-brand-600 transition-colors line-clamp-2">
                       {rel.title}
                     </h4>
                   </div>
-                  <span className="text-xs text-slate-400 mt-3 flex items-center gap-1 font-medium group-hover:text-brand-600">
+                  <span className="text-[14px] text-ink-600 mt-3 flex items-center gap-1 font-medium group-hover:text-brand-600">
                     Read Guide &rarr;
                   </span>
                 </Link>

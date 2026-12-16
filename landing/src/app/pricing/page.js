@@ -6,13 +6,13 @@ import Pricing from "../../components/sections/Pricing";
 import FAQ from "../../components/sections/FAQ";
 import { faqData } from "../../data/landingData";
 import { getCrmUrl } from "@/lib/crmUrl";
-import { PLAN_PRICE_RUPEES } from "@/data/plans";
+import { PLANS, PLAN_PRICE_RUPEES, PRICE_GST_NOTE, TRIAL_DAYS, TRIAL_LABEL } from "@/data/plans";
 import { ArrowRight } from "lucide-react";
 import { withSeo } from "@/lib/seoOverrides";
 
 export const metadata = withSeo("/pricing", {
-  title: "Travel CRM Pricing — EzzySync Plans & Free Tier",
-  description: "EzzySync pricing: 30-day free trial with full Pro access, then a Solo Agent plan, an Agency Growth plan, or custom Enterprise pricing.",
+  title: "Travel CRM Pricing — EzzySync Plans & Free Trial",
+  description: `EzzySync pricing: ${TRIAL_LABEL} with full Agency Growth access, then a Solo Agent plan, an Agency Growth plan, or custom Enterprise pricing.`,
   alternates: {
     canonical: "/pricing",
   },
@@ -21,23 +21,44 @@ export const metadata = withSeo("/pricing", {
     follow: true,
   },
   openGraph: {
-    title: "Travel CRM Pricing — EzzySync Plans & Free Tier",
-    description: "EzzySync pricing: 30-day free trial with full Pro access, then a Solo Agent plan, an Agency Growth plan, or custom Enterprise pricing.",
+    title: "Travel CRM Pricing — EzzySync Plans & Free Trial",
+    description: `EzzySync pricing: ${TRIAL_LABEL} with full Agency Growth access, then a Solo Agent plan, an Agency Growth plan, or custom Enterprise pricing.`,
     url: "https://www.ezzysync.com/pricing",
-    siteName: "EzzySync",
-    locale: "en_US",
+    siteName: "EzzySync Travel CRM",
+    locale: "en_IN",
     type: "website",
   },
   twitter: {
     card: "summary_large_image",
-    title: "Travel CRM Pricing — EzzySync Plans & Free Tier",
-    description: "EzzySync pricing: 30-day free trial with full Pro access, then a Solo Agent plan, an Agency Growth plan, or custom Enterprise pricing.",
+    title: "Travel CRM Pricing — EzzySync Plans & Free Trial",
+    description: `EzzySync pricing: ${TRIAL_LABEL} with full Agency Growth access, then a Solo Agent plan, an Agency Growth plan, or custom Enterprise pricing.`,
   },
 });
 
 export default function PricingPage() {
   const crmUrl = getCrmUrl();
   const pricingFaqs = faqData.filter((item) => item.category === "pricing");
+  const pricedOffers = [
+    { name: PLANS[0].name, price: PLAN_PRICE_RUPEES.SOLO },
+    { name: PLANS[1].name, price: PLAN_PRICE_RUPEES.PRO },
+  ].map(({ name, price }) => ({
+    "@type": "Offer",
+    "name": name,
+    "url": "https://www.ezzysync.com/pricing",
+    "price": price,
+    "priceCurrency": "INR",
+    "availability": "https://schema.org/InStock",
+    "category": "subscription",
+    "description": `${name}: ₹${Number(price).toLocaleString("en-IN")} a month, ${PRICE_GST_NOTE}.`,
+    "priceSpecification": {
+      "@type": "UnitPriceSpecification",
+      "price": price,
+      "priceCurrency": "INR",
+      "valueAddedTaxIncluded": true,
+      "unitCode": "MON",
+      "referenceQuantity": { "@type": "QuantitativeValue", "value": 1, "unitCode": "MON" },
+    },
+  }));
 
   const pageJsonLd = [
     {
@@ -56,37 +77,20 @@ export default function PricingPage() {
       "publisher": { "@id": "https://www.ezzysync.com/#organization" },
       "applicationCategory": "BusinessApplication",
       "operatingSystem": "Web",
-      "url": "https://www.ezzysync.com",
-      "description": "Scale your travel agency. Centralize leads, build professional itineraries, generate invoices, and automate WhatsApp updates. Start for free.",
+      "url": "https://www.ezzysync.com/pricing",
+      "description": `Travel CRM for Indian agencies and tour operators. ${TRIAL_LABEL}, then Solo Agent or Agency Growth, billed monthly in INR, ${PRICE_GST_NOTE}.`,
+      // Built from the same PLANS/PLAN_PRICE_RUPEES the cards render, so the
+      // structured data always matches the visible prices. Enterprise has no
+      // public price, so it is not listed as an Offer (a "0" price would read
+      // as a free plan).
       "offers": {
         "@type": "AggregateOffer",
         "priceCurrency": "INR",
-        // See the note on the home page: there is no ₹0 plan to offer.
         "lowPrice": PLAN_PRICE_RUPEES.SOLO,
         "highPrice": PLAN_PRICE_RUPEES.PRO,
-        "offerCount": "2",
-        "offers": [
-          {
-            "@type": "Offer",
-            "name": "Solo Agent Plan",
-            "price": PLAN_PRICE_RUPEES.SOLO,
-            "priceCurrency": "INR"
-          },
-          {
-            "@type": "Offer",
-            "name": "Agency Growth Plan",
-            "price": PLAN_PRICE_RUPEES.PRO,
-            "priceCurrency": "INR"
-          },
-          {
-            "@type": "Offer",
-            "name": "Custom Enterprise Plan",
-            "price": "0",
-            "priceCurrency": "INR",
-            "description": "Contact for pricing"
-          }
-        ]
-      }
+        "offerCount": String(pricedOffers.length),
+        "offers": pricedOffers,
+      },
     },
     {
       "@context": "https://schema.org",
@@ -109,13 +113,13 @@ export default function PricingPage() {
         dangerouslySetInnerHTML={{ __html: JSON.stringify(pageJsonLd) }}
       />
       <Navbar crmUrl={crmUrl} />
-      <main>
+      <main id="main" tabIndex={-1}>
         <PageHero
           code="Fares"
           label="Pricing"
           title="Travel CRM pricing for every agency size"
-          intro="Try everything free for 30 days, then pick the plan that fits your booking volume. No hidden setup fees or markup charges on any plan."
-          facts={["30-day free trial", "Nothing auto-renews", "No card required"]}
+          intro={`Try everything free for ${TRIAL_DAYS} days, then pick the plan that fits your booking volume. No hidden setup fees or markup charges on any plan.`}
+          facts={[TRIAL_LABEL, "Nothing auto-renews", "No card required"]}
           actions={
             <a href={`${crmUrl}/register`} className={heroPrimaryClass}>
               Start free trial <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" aria-hidden="true" />

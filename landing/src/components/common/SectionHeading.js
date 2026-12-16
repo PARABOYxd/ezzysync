@@ -13,7 +13,7 @@ export default function SectionHeading({ index, label, title, intro, tone = "lig
   const dark = tone === "dark";
   return (
     <div className="grid-12 gap-y-8">
-      <p className={`col-span-12 lg:col-span-3 t-label pt-3 ${dark ? "text-white/50" : "text-ink-600"}`}>
+      <p className={`col-span-12 lg:col-span-3 t-label pt-3 ${dark ? "text-white/60" : "text-ink-600"}`}>
         {index && <span className="tabular-nums mr-3">({index})</span>}
         {label}
       </p>
@@ -28,7 +28,7 @@ export default function SectionHeading({ index, label, title, intro, tone = "lig
         <p
           data-reveal="fade"
           className={`col-span-12 md:col-start-5 md:col-span-6 lg:col-start-7 lg:col-span-5 t-lead ${
-            dark ? "text-white/65" : "text-ink-600"
+            dark ? "text-white/75" : "text-ink-600"
           }`}
         >
           {intro}

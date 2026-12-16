@@ -165,7 +165,7 @@ test.describe('submit', () => {
     const form = await openForm(page);
     await fill(form);
     await submit(form).click();
-    const msg = form.locator('p.text-red-500').last();
+    const msg = form.locator('p[role="alert"]').last();
     await expect(msg).toBeVisible();
     await expect(msg).not.toHaveText(/failed to fetch|load failed|networkerror/i);
   });

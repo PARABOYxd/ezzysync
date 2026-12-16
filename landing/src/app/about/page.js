@@ -25,7 +25,7 @@ import { withSeo } from "@/lib/seoOverrides";
 
 export const metadata = withSeo("/about", {
   title: "About EzzySync — Travel CRM Built in India",
-  description: "EzzySync was built to help Indian travel agents replace scattered WhatsApp chats, Word quotation files, and Excel sheets with one reliable booking workflow.",
+  description: "EzzySync helps Indian travel agents replace scattered WhatsApp chats, Word quotation files and Excel sheets with one reliable booking workflow.",
   alternates: {
     canonical: "/about",
   },
@@ -35,7 +35,7 @@ export const metadata = withSeo("/about", {
   },
   openGraph: {
     title: "About EzzySync — Travel CRM Built in India",
-    description: "EzzySync was built to help Indian travel agents replace scattered WhatsApp chats, Word quotation files, and Excel sheets with one reliable booking workflow.",
+    description: "EzzySync helps Indian travel agents replace scattered WhatsApp chats, Word quotation files and Excel sheets with one reliable booking workflow.",
     url: "https://www.ezzysync.com/about",
     siteName: "EzzySync Travel CRM",
     locale: "en_IN",
@@ -44,7 +44,7 @@ export const metadata = withSeo("/about", {
   twitter: {
     card: "summary_large_image",
     title: "About EzzySync — Travel CRM Built in India",
-    description: "EzzySync was built to help Indian travel agents replace scattered WhatsApp chats, Word quotation files, and Excel sheets with one reliable booking workflow.",
+    description: "EzzySync helps Indian travel agents replace scattered WhatsApp chats, Word quotation files and Excel sheets with one reliable booking workflow.",
   },
 });
 
@@ -89,7 +89,7 @@ export default function AboutPage() {
       />
       <Navbar crmUrl={crmUrl} />
 
-      <main>
+      <main id="main" tabIndex={-1}>
         {/* Hero Section */}
         <PageHero
           code="Crew"
@@ -112,7 +112,7 @@ export default function AboutPage() {
         <section className="py-16 sm:py-24 bg-white border-b border-slate-200">
           <div className="max-w-[1000px] mx-auto px-5 sm:px-6 space-y-12">
             <div className="space-y-4">
-              <span className="text-xs font-semibold uppercase tracking-wider text-brand-600 block">
+              <span className="t-label text-brand-700 block">
                 The Problem We Saw
               </span>
               <h2 className="text-2xl sm:text-4xl font-bold text-slate-950 tracking-tight">
@@ -175,7 +175,7 @@ export default function AboutPage() {
         <section className="py-16 sm:py-24 bg-slate-50 border-b border-slate-200">
           <div className="max-w-[1000px] mx-auto px-5 sm:px-6 space-y-12">
             <div className="text-center max-w-2xl mx-auto space-y-3">
-              <span className="text-xs font-semibold uppercase tracking-wider text-brand-600 block">
+              <span className="t-label text-brand-700 block">
                 How We Operate
               </span>
               <h2 className="text-2xl sm:text-4xl font-bold text-slate-950 tracking-tight">
@@ -244,7 +244,7 @@ export default function AboutPage() {
           <div className="max-w-[1000px] mx-auto px-5 sm:px-6">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-8 items-center">
               <div className="space-y-4">
-                <span className="text-xs font-semibold uppercase tracking-wider text-brand-600 block">
+                <span className="t-label text-brand-700 block">
                   Get in Touch
                 </span>
                 <h3 className="text-2xl sm:text-3xl font-bold text-slate-950 tracking-tight">

@@ -1,31 +1,65 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { gsap } from "gsap";
 
 /**
  * Custom cursor: a dot that grows over links and shows a label over
- * anything with data-cursor="View" (projects, media, cards). Fine pointers
- * only; on touch devices it never mounts its listeners and CSS hides it.
+ * anything with data-cursor="View". It exists only for a real mouse:
+ *   - it is not rendered at all unless (hover: hover) and (pointer: fine)
+ *     matches (re-checked if that changes, e.g. a tablet gets a mouse)
+ *   - it stays invisible until the first mouse move, so it never sits
+ *     static at a default position
+ *   - touch/pen input, leaving the window or switching tabs hides it again
  */
+// A real mouse on a screen wide enough for it; never touch or narrow screens.
+const FINE_POINTER = "(hover: hover) and (pointer: fine) and (min-width: 768px)";
+
 export default function Cursor() {
+  const [enabled, setEnabled] = useState(false);
+
+  useEffect(() => {
+    const mq = window.matchMedia(FINE_POINTER);
+    const sync = () => setEnabled(mq.matches);
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, []);
+
+  return enabled ? <CursorDot /> : null;
+}
+
+function CursorDot() {
   const ref = useRef(null);
   const [label, setLabel] = useState("");
 
   useEffect(() => {
-    const fine = window.matchMedia("(hover: hover) and (pointer: fine)").matches;
     const el = ref.current;
-    if (!fine || !el) return;
+    if (!el) return;
 
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const dur = reduced ? 0 : 0.45;
-    const xTo = gsap.quickTo(el, "x", { duration: dur, ease: "power3.out" });
-    const yTo = gsap.quickTo(el, "y", { duration: dur, ease: "power3.out" });
+    const ease = reduced ? 1 : 0.2;
+    let x = 0, y = 0, tx = 0, ty = 0, frame = 0, seen = false;
+
+    const tick = () => {
+      x += (tx - x) * ease;
+      y += (ty - y) * ease;
+      el.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+      frame = Math.abs(tx - x) + Math.abs(ty - y) > 0.1 ? requestAnimationFrame(tick) : 0;
+    };
+    const hide = () => el.classList.remove("is-active");
 
     const onMove = (e) => {
+      if (e.pointerType !== "mouse") return hide();
+      tx = e.clientX;
+      ty = e.clientY;
+      if (!seen) {
+        // First move: jump straight there instead of gliding from 0,0.
+        x = tx;
+        y = ty;
+        seen = true;
+      }
       el.classList.add("is-active");
-      xTo(e.clientX);
-      yTo(e.clientY);
+      if (!frame) frame = requestAnimationFrame(tick);
     };
     const onOver = (e) => {
       const t = e.target;
@@ -38,15 +72,26 @@ export default function Cursor() {
       el.classList.toggle("is-link", Boolean(link) && !labelled);
       el.classList.toggle("on-dark", Boolean(dark));
     };
-    const onLeave = () => el.classList.remove("is-active");
+    const onTouch = () => hide();
+    const onDown = (e) => e.pointerType !== "mouse" && hide();
+    const onVisibility = () => document.hidden && hide();
 
     window.addEventListener("pointermove", onMove, { passive: true });
+    window.addEventListener("pointerdown", onDown, { passive: true });
+    window.addEventListener("touchstart", onTouch, { passive: true });
+    window.addEventListener("blur", hide);
     document.addEventListener("pointerover", onOver, { passive: true });
-    document.documentElement.addEventListener("pointerleave", onLeave);
+    document.addEventListener("visibilitychange", onVisibility);
+    document.documentElement.addEventListener("pointerleave", hide);
     return () => {
+      cancelAnimationFrame(frame);
       window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerdown", onDown);
+      window.removeEventListener("touchstart", onTouch);
+      window.removeEventListener("blur", hide);
       document.removeEventListener("pointerover", onOver);
-      document.documentElement.removeEventListener("pointerleave", onLeave);
+      document.removeEventListener("visibilitychange", onVisibility);
+      document.documentElement.removeEventListener("pointerleave", hide);
     };
   }, []);
 

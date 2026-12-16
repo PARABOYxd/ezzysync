@@ -7,14 +7,14 @@ import WhatsAppIcon from "../common/WhatsAppIcon";
 
 function InboxVisual() {
   return (
-    <div className="bg-[#efeae2] rounded-lg border border-slate-200 p-4 sm:p-5 space-y-3 text-sm">
+    <div className="bg-[#efeae2] rounded-[var(--radius-card)] border border-slate-200 p-4 sm:p-5 space-y-3 text-sm">
       <div className="flex items-center gap-2 pb-3 border-b border-black/5">
         <span className="w-8 h-8 rounded-full bg-emerald-600 text-white flex items-center justify-center">
           <WhatsAppIcon className="w-4 h-4" />
         </span>
         <div className="leading-tight">
           <div className="font-semibold text-slate-900">Neha Kapoor</div>
-          <div className="text-[11px] text-slate-500">Assigned to Rohit · Bali inquiry</div>
+          <div className="text-[11px] text-slate-600">Assigned to Rohit · Bali inquiry</div>
         </div>
       </div>
       <div className="bg-white rounded-xl rounded-tl-sm px-3 py-2 max-w-[80%] shadow-2xs">
@@ -25,7 +25,7 @@ function InboxVisual() {
         <div className="mt-2 bg-white/70 rounded-lg px-2.5 py-1.5 text-xs text-emerald-800 font-medium flex items-center gap-1.5">
           <FileText className="w-3.5 h-3.5" aria-hidden="true" /> Bali-Honeymoon-Quote.pdf
         </div>
-        <div className="text-[10px] text-slate-500 mt-1 flex items-center justify-end gap-1">
+        <div className="text-[10px] text-slate-700 mt-1 flex items-center justify-end gap-1">
           Rohit · 11:24 AM <CheckCheck className="w-3.5 h-3.5 text-sky-500" aria-hidden="true" />
         </div>
       </div>
@@ -45,7 +45,7 @@ function ItineraryVisual() {
     ["Day 4", "Sonamarg day trip"],
   ];
   return (
-    <div className="bg-white rounded-lg border border-slate-200 shadow-[0_8px_30px_rgba(15,23,42,0.08)] p-5 sm:p-6">
+    <div className="bg-white rounded-[var(--radius-card)] border border-slate-200 shadow-[var(--shadow-2)] p-5 sm:p-6">
       <div className="flex items-start justify-between gap-3 pb-4 border-b border-slate-100">
         <div>
           <div className="font-bold text-slate-900">Kashmir 5N/6D</div>
@@ -73,7 +73,7 @@ function ItineraryVisual() {
 
 function QuoteVisual() {
   return (
-    <div className="bg-white rounded-lg border border-slate-200 shadow-[0_8px_30px_rgba(15,23,42,0.08)] overflow-hidden">
+    <div className="bg-white rounded-[var(--radius-card)] border border-slate-200 shadow-[var(--shadow-2)] overflow-hidden">
       <div className="bg-slate-900 text-white px-5 py-4 flex items-center justify-between">
         <div>
           <div className="font-bold">Your Agency Name</div>
@@ -83,8 +83,8 @@ function QuoteVisual() {
       </div>
       <div className="p-5 sm:p-6 text-sm space-y-2.5">
         {[
-          ["Dubai 4N/5D package (4 pax)", "₹1,14,286"],
-          ["GST 5% (SAC 998555)", "₹5,714"],
+          ["Goa 4N/5D package (4 pax)", "₹57,143"],
+          ["GST 5% (SAC 998555)", "₹2,857"],
         ].map(([k, v]) => (
           <div key={k} className="flex justify-between gap-4">
             <span className="text-slate-600">{k}</span>
@@ -93,9 +93,9 @@ function QuoteVisual() {
         ))}
         <div className="flex justify-between gap-4 pt-3 border-t border-slate-200 font-bold text-base">
           <span>Total</span>
-          <span className="text-emerald-700">₹1,20,000</span>
+          <span className="text-emerald-700">₹60,000</span>
         </div>
-        <div className="text-xs text-slate-500">₹30,000 per person · Inclusions &amp; exclusions listed</div>
+        <div className="text-xs text-slate-500">₹15,000 per person · Inclusions &amp; exclusions listed</div>
       </div>
     </div>
   );
@@ -103,7 +103,7 @@ function QuoteVisual() {
 
 function LedgerVisual() {
   return (
-    <div className="bg-white rounded-lg border border-slate-200 shadow-[0_8px_30px_rgba(15,23,42,0.08)] p-5 sm:p-6 space-y-4">
+    <div className="bg-white rounded-[var(--radius-card)] border border-slate-200 shadow-[var(--shadow-2)] p-5 sm:p-6 space-y-4">
       <div className="flex items-center justify-between">
         <div>
           <div className="font-bold text-slate-900">Kerala 4N/5D · Pooja Malhotra</div>
@@ -122,7 +122,7 @@ function LedgerVisual() {
       </div>
       <ul className="text-sm divide-y divide-slate-100">
         <li className="flex justify-between py-2"><span className="text-slate-600">Advance · UPI</span><span className="font-medium text-emerald-700 inline-flex items-center gap-1">₹25,000 <Check className="w-3.5 h-3.5" strokeWidth={2.5} aria-hidden="true" /></span></li>
-        <li className="flex justify-between py-2"><span className="text-slate-600">Balance · before travel</span><span className="font-medium text-amber-600">₹29,000 pending</span></li>
+        <li className="flex justify-between py-2"><span className="text-slate-600">Balance · before travel</span><span className="font-medium text-amber-800">₹29,000 pending</span></li>
       </ul>
       <div className="flex gap-2 text-xs">
         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-slate-100 text-slate-700 font-medium"><Hotel className="w-3.5 h-3.5" /> Hotel voucher</span>
@@ -139,7 +139,9 @@ const features = [
     body: "Connect your official business number once. Your sales team replies from the same inbox, every chat is assigned to someone, and nothing lives on a personal phone.",
     points: ["Up to 5 team logins on Agency Growth", "Every chat linked to its lead", "No per-message markup from us"],
     Visual: InboxVisual,
+    caption: "Illustration: a lead's WhatsApp chat in the shared team inbox, with the quote PDF sent from it.",
     href: "/features/whatsapp-automation",
+    cta: "Explore the shared WhatsApp inbox",
   },
   {
     eyebrow: "Itinerary builder",
@@ -147,7 +149,9 @@ const features = [
     body: "Build the trip day by day with hotels, sightseeing and transfers, then share a clean PDF or mobile link with your client in minutes.",
     points: ["Hotels, activities & transfers per day", "Branded PDF + shareable mobile link", "Save reusable destination templates"],
     Visual: ItineraryVisual,
+    caption: "Illustration: a day-wise Kashmir itinerary, ready to share as a PDF or mobile link.",
     href: "/features/itinerary-builder",
+    cta: "Explore the itinerary builder",
   },
   {
     eyebrow: "GST quotations",
@@ -155,6 +159,8 @@ const features = [
     body: "Your logo and letterhead on every quote, with tax, totals and per-person price worked out for you. Send it straight to the client's WhatsApp.",
     points: ["GST calculated with tour operator SAC 998555", "Inclusions & exclusions on the quote", "Download as PDF anytime"],
     Visual: QuoteVisual,
+    caption: "Illustration: a quotation on your letterhead with 5% GST under SAC 998555.",
+    cta: "Explore GST quotations",
     href: "/features/booking-management",
   },
   {
@@ -163,6 +169,8 @@ const features = [
     body: "Log every advance and instalment against the trip. When it's confirmed, issue hotel vouchers and driver duty slips without retyping anything.",
     points: ["Advance & balance tracked per booking", "Razorpay payments matched automatically", "Hotel vouchers & driver duty slips"],
     Visual: LedgerVisual,
+    caption: "Illustration: a booking's advance and balance, with its hotel voucher and driver duty slip.",
+    cta: "Explore payments and vouchers",
     href: "/features/booking-management",
   },
 ];
@@ -181,8 +189,8 @@ export default function FeatureZigZag() {
           intro="Inbox, itinerary, quote and payment in one place, each one shaped around a travel booking rather than a generic sales deal."
         />
 
-        <div className="mt-[clamp(64px,8vw,128px)] space-y-[clamp(80px,10vw,160px)]">
-          {features.map(({ eyebrow, title, body, points, Visual, href }, i) => {
+        <div className="mt-[clamp(40px,5vw,80px)] space-y-[clamp(80px,10vw,160px)]">
+          {features.map(({ eyebrow, title, body, points, Visual, caption, href, cta }, i) => {
             const flip = i % 2 === 1;
             return (
               <article key={eyebrow} className="grid-12 gap-y-10 items-center">
@@ -194,32 +202,35 @@ export default function FeatureZigZag() {
                     {eyebrow}
                   </p>
                   <h3 data-split className="t-h3 mt-6 text-ink-900">{title}</h3>
-                  <p data-reveal="fade" className="mt-6 text-[17px] leading-relaxed text-ink-600">{body}</p>
-                  <ul data-stagger className="mt-8 border-t border-line">
+                  <p className="mt-6 text-[17px] leading-relaxed text-ink-600 measure">{body}</p>
+                  <ul className="mt-8 border-t border-line">
                     {points.map((p) => (
                       <li key={p} className="py-3.5 border-b border-line text-[15px] text-ink-900">{p}</li>
                     ))}
                   </ul>
                   <Link href={href} className="group mt-8 inline-flex items-center gap-2 min-h-11 text-[16px] text-ink-900">
-                    <span className="link-line">Explore {eyebrow.toLowerCase()}</span>
+                    <span className="link-line">{cta}</span>
                     <ArrowUpRight className="w-4 h-4 transition-transform duration-500 group-hover:translate-x-1 group-hover:-translate-y-1" strokeWidth={1.75} aria-hidden="true" />
                   </Link>
                 </div>
 
-                <Link
-                  href={href}
-                  tabIndex={-1}
-                  aria-hidden="true"
-                  data-cursor="Explore"
-                  data-reveal="media"
-                  className={`media-frame col-span-12 lg:col-span-7 ${flip ? "lg:col-start-1 lg:order-1" : "lg:col-start-6"} ${TONES[i]} aspect-[5/4] sm:aspect-[16/11] flex items-center justify-center p-6 sm:p-12`}
-                >
-                  <div data-zoom className="w-full max-w-[480px]">
-                    <div data-parallax="-8">
-                      <Visual />
+                <figure className={`col-span-12 lg:col-span-7 ${flip ? "lg:col-start-1 lg:order-1" : "lg:col-start-6"}`}>
+                  <Link
+                    href={href}
+                    tabIndex={-1}
+                    aria-hidden="true"
+                    data-cursor="Explore"
+                    data-reveal="media"
+                    className={`media-frame ${TONES[i]} min-h-[320px] sm:aspect-[16/11] flex items-center justify-center p-5 sm:p-12`}
+                  >
+                    <div data-zoom className="w-full max-w-[480px]">
+                      <div data-parallax="-8">
+                        <Visual />
+                      </div>
                     </div>
-                  </div>
-                </Link>
+                  </Link>
+                  <figcaption className="mt-3 text-[14px] text-ink-600">{caption}</figcaption>
+                </figure>
               </article>
             );
           })}

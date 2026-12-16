@@ -72,7 +72,7 @@ export default function DemoForm() {
               </div>
               <div className="text-left">
                 <p className="font-medium text-slate-800 text-sm">No credit card needed</p>
-                <p className="text-slate-500 text-xs">Start a free demo walkthrough instantly.</p>
+                <p className="text-ink-600 text-[14px]">Start a free demo walkthrough instantly.</p>
               </div>
             </div>
           </ScrollReveal>
@@ -95,7 +95,7 @@ export default function DemoForm() {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="space-y-1.5">
-                    <label htmlFor="demo-name" className="text-xs font-medium text-slate-500 block">Your name *</label>
+                    <label htmlFor="demo-name" className="text-[14px] font-medium text-ink-600 block">Your name *</label>
                     <input
                       id="demo-name"
                       autoComplete="name"
@@ -110,10 +110,10 @@ export default function DemoForm() {
                       }}
                       className={inputClass(errors.name)}
                     />
-                    {errors.name && <p id="demo-name-error" role="alert" className="text-xs text-red-500 font-medium">{errors.name}</p>}
+                    {errors.name && <p id="demo-name-error" role="alert" className="text-[14px] text-red-700 font-medium">{errors.name}</p>}
                   </div>
                   <div className="space-y-1.5">
-                    <label htmlFor="demo-agency" className="text-xs font-medium text-slate-500 block">Agency name *</label>
+                    <label htmlFor="demo-agency" className="text-[14px] font-medium text-ink-600 block">Agency name *</label>
                     <input
                       id="demo-agency"
                       autoComplete="organization"
@@ -128,12 +128,12 @@ export default function DemoForm() {
                       }}
                       className={inputClass(errors.agency)}
                     />
-                    {errors.agency && <p id="demo-agency-error" role="alert" className="text-xs text-red-500 font-medium">{errors.agency}</p>}
+                    {errors.agency && <p id="demo-agency-error" role="alert" className="text-[14px] text-red-700 font-medium">{errors.agency}</p>}
                   </div>
                 </div>
 
                 <div className="space-y-1.5">
-                  <label htmlFor="demo-email" className="text-xs font-medium text-slate-500 block">Work email *</label>
+                  <label htmlFor="demo-email" className="text-[14px] font-medium text-ink-600 block">Work email *</label>
                   <input
                     id="demo-email"
                       autoComplete="email"
@@ -148,11 +148,11 @@ export default function DemoForm() {
                     }}
                     className={inputClass(errors.email)}
                   />
-                  {errors.email && <p id="demo-email-error" role="alert" className="text-xs text-red-500 font-medium">{errors.email}</p>}
+                  {errors.email && <p id="demo-email-error" role="alert" className="text-[14px] text-red-700 font-medium">{errors.email}</p>}
                 </div>
 
                 <div className="space-y-1.5">
-                  <label htmlFor="demo-phone" className="text-xs font-medium text-slate-500 block">Phone number (optional)</label>
+                  <label htmlFor="demo-phone" className="text-[14px] font-medium text-ink-600 block">Phone number (optional)</label>
                   <input
                     id="demo-phone"
                       autoComplete="tel"
@@ -168,11 +168,11 @@ export default function DemoForm() {
                     }}
                     className={inputClass(errors.phone)}
                   />
-                  {errors.phone && <p id="demo-phone-error" role="alert" className="text-xs text-red-500 font-medium">{errors.phone}</p>}
+                  {errors.phone && <p id="demo-phone-error" role="alert" className="text-[14px] text-red-700 font-medium">{errors.phone}</p>}
                 </div>
 
                 {submitError && (
-                  <p role="alert" className="text-xs text-red-500 font-medium mt-1">{submitError}</p>
+                  <p role="alert" className="text-[14px] text-red-700 font-medium mt-1">{submitError}</p>
                 )}
 
                 <button

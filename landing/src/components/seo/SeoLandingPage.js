@@ -10,7 +10,8 @@ import { getCrmUrl, getTrialUrl } from "@/lib/crmUrl";
 import { waLink, WA_DEMO_TEXT } from "@/lib/contact";
 import { SITE_URL, linkLabel } from "@/lib/siteLinks";
 import { withSeo } from "@/lib/seoOverrides";
-import { PLAN_PRICE_MONTHLY } from "@/data/plans";
+import { PLAN_PRICE_MONTHLY, TRIAL_LABEL } from "@/data/plans";
+import { ProseSection, WorkedExample, RichText } from "./DeepDive";
 
 const SECTION_NAME = { features: "Features", solutions: "Solutions" };
 
@@ -40,6 +41,11 @@ export default function SeoLandingPage({ page, kind }) {
   const crmUrl = getCrmUrl();
   const trialUrl = getTrialUrl(crmUrl);
   const path = `/${kind}/${page.slug}`;
+  // Solution pages number their sections (01) problem, (02) fit, then the
+  // long-form blocks; feature pages use the same blocks without numbers.
+  const numbered = Boolean(page.pains);
+  const n = (i, text) => (numbered ? `(0${i}) ${text}` : text);
+  const faqIndex = numbered ? (page.story ? "05" : "03") : page.story ? "" : "03";
 
   const jsonLd = [
     {
@@ -67,35 +73,30 @@ export default function SeoLandingPage({ page, kind }) {
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
       <Navbar crmUrl={crmUrl} />
 
-      <main>
+      <main id="main" tabIndex={-1}>
         {/* Hero */}
         <section className="pt-[clamp(40px,7vw,112px)] pb-[clamp(56px,7vw,112px)] border-b border-line">
           <div className="wrap">
             <nav aria-label="Breadcrumb" className="t-label text-ink-600 fade-in-up">
               <ol className="flex flex-wrap items-center gap-2.5">
-                <li><Link href="/" className="link-line hover:text-ink-900">Home</Link></li>
+                <li><Link href="/" className="inline-flex items-center min-h-11 hover:text-ink-900"><span className="link-line">Home</span></Link></li>
                 <li aria-hidden="true">/</li>
-                <li><Link href={`/${kind}`} className="link-line hover:text-ink-900">{SECTION_NAME[kind]}</Link></li>
+                <li><Link href={`/${kind}`} className="inline-flex items-center min-h-11 hover:text-ink-900"><span className="link-line">{SECTION_NAME[kind]}</span></Link></li>
                 <li aria-hidden="true">/</li>
                 <li className="text-ink-900" aria-current="page">{page.label}</li>
               </ol>
             </nav>
-            <h1 className="t-h1 mt-8 text-ink-900 max-w-[18ch] text-balance" aria-label={page.h1}>
-              {page.h1.split(" ").map((w, i) => (
-                <React.Fragment key={i}>
-                  <span className="word-mask" aria-hidden="true"><span style={{ "--i": i }}>{w}</span></span>{" "}
-                </React.Fragment>
-              ))}
-            </h1>
+            {/* LCP element: painted final at first paint, no entrance animation */}
+            <h1 className="t-h1 mt-8 text-ink-900 max-w-[18ch] text-balance">{page.h1}</h1>
             <div className="grid-12 gap-y-8 mt-[clamp(40px,5vw,72px)] items-end">
-              <p className="col-span-12 md:col-span-7 lg:col-span-6 t-lead text-ink-600 fade-in-up" style={{ "--d": "400ms" }}>
+              <p className="col-span-12 md:col-span-7 lg:col-span-6 t-lead text-ink-600">
                 {page.intro}
               </p>
               <div className="col-span-12 md:col-span-5 lg:col-start-8 lg:col-span-5 flex flex-wrap items-center gap-x-6 gap-y-4 md:justify-end fade-in-up" style={{ "--d": "500ms" }}>
                 <Pill href={trialUrl}>Start free trial</Pill>
                 <a href={waLink(WA_DEMO_TEXT)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 min-h-11 text-[16px] text-ink-900">
                   <WhatsAppIcon className="w-4 h-4 text-emerald-700" />
-                  <span className="link-line">Get a demo on WhatsApp</span>
+                  <span className="link-line">Book a WhatsApp demo</span>
                 </a>
               </div>
             </div>
@@ -108,6 +109,13 @@ export default function SeoLandingPage({ page, kind }) {
               <div className="grid-12 gap-y-8">
                 <p className="col-span-12 lg:col-span-3 t-label text-ink-600 pt-3">(01) The problem</p>
                 <h2 data-split className="col-span-12 lg:col-span-9 t-h2 text-ink-900">What usually goes wrong</h2>
+                {page.story?.problem && (
+                  <div className="col-span-12 lg:col-start-4 lg:col-span-9 space-y-5 text-[17px] leading-relaxed text-ink-600 max-w-[68ch]">
+                    {page.story.problem.map((para) => (
+                      <p key={para.slice(0, 40)}><RichText text={para} /></p>
+                    ))}
+                  </div>
+                )}
               </div>
               <ol className="mt-[clamp(48px,6vw,96px)]">
                 {page.pains.map((p, i) => (
@@ -150,6 +158,10 @@ export default function SeoLandingPage({ page, kind }) {
           </section>
         )}
 
+        {!page.pains && page.story?.problem && (
+          <ProseSection label="The problem" title={page.story.problemTitle} paragraphs={page.story.problem} />
+        )}
+
         {page.sections && (
           <section className="section-y">
             <div className="wrap space-y-[clamp(64px,8vw,128px)]">
@@ -190,7 +202,13 @@ export default function SeoLandingPage({ page, kind }) {
           </section>
         )}
 
-        <FAQ items={page.faqs} heading="Questions" index="03" />
+        {page.story?.workflow && (
+          <ProseSection label={n(3, "In practice")} title={page.story.workflowTitle} paragraphs={page.story.workflow} />
+        )}
+
+        {page.example && <WorkedExample example={page.example} label={n(4, "Worked example")} />}
+
+        <FAQ items={page.faqs} heading="Questions" index={faqIndex} />
 
         {/* Closing */}
         <section className="section-y border-t border-line">
@@ -199,7 +217,7 @@ export default function SeoLandingPage({ page, kind }) {
               <p className="t-label text-ink-600">Start today</p>
               <h2 data-split className="t-h2 mt-6 text-ink-900">Try it on your own inquiries</h2>
               <p className="mt-8 t-lead text-ink-600 max-w-xl">
-                Free trial, no credit card. Import your Excel leads and send your first quote today. Plans from{" "}
+                {TRIAL_LABEL}, no credit card. Import your Excel leads and send your first quote today. Plans from{" "}
                 {PLAN_PRICE_MONTHLY.SOLO}.
               </p>
               <div className="mt-10 flex flex-wrap gap-3">

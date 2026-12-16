@@ -15,7 +15,7 @@ const VARIANT = {
  * Internal paths use next/link; anything else is a plain anchor
  * (external links open in a new tab).
  */
-export default function Pill({ href, children, variant = "ink", size, arrow = true, icon, className = "", ...rest }) {
+export default function Pill({ href, children, variant = "ink", size, arrow = true, icon, className = "", wrapperClassName = "", ...rest }) {
   const internal = href?.startsWith("/");
   const external = href && !internal && !href.startsWith("#");
   const cls = `btn-pill ${VARIANT[variant] || ""} ${size === "sm" ? "btn-sm" : ""} ${className}`;
@@ -28,7 +28,7 @@ export default function Pill({ href, children, variant = "ink", size, arrow = tr
   );
 
   return (
-    <Magnetic>
+    <Magnetic className={wrapperClassName}>
       {internal ? (
         <Link href={href} className={cls} {...rest}>
           {content}
