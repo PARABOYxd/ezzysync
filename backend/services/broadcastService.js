@@ -43,29 +43,41 @@ function isRealCustomerName(name) {
  * Never reveals internal lead IDs; turns generic names like "New Inquiry" after a
  * greeting ("Hi {{customer_name}},") into a clean greeting ("Hi,").
  */
-function renderBroadcastBody(templateBody, { customerName = '', trip = '', agentName = '', companyName = '' } = {}) {
+function renderBroadcastBody(
+  templateBody,
+  { customerName = '', trip = '', agentName = '', companyName = '', pax = '', departureDate = '' } = {}
+) {
   let text = String(templateBody || '');
   const realName = isRealCustomerName(customerName) ? String(customerName).trim() : '';
 
   if (realName) {
-    text = text.replace(/\{\{\s*(?:customer_name|name|1)\s*\}\}/gi, realName);
+    text = text.replace(/\{\{\s*(?:customer_name|name|fullname|1)\s*\}\}/gi, realName);
   } else {
     text = text
       .replace(
-        /\b(Hi|Hello|Hey|Namaste|Dear)\s+\{\{\s*(?:customer_name|name|1)\s*\}\}/gi,
+        /\b(Hi|Hello|Hey|Namaste|Dear)\s+\{\{\s*(?:customer_name|name|fullname|1)\s*\}\}/gi,
         (_, greeting) => (greeting.toLowerCase() === 'dear' ? 'Dear Traveller' : greeting)
       )
-      .replace(/\{\{\s*(?:customer_name|name|1)\s*\}\}/gi, 'there');
+      .replace(/\{\{\s*(?:customer_name|name|fullname|1)\s*\}\}/gi, 'there');
   }
 
   const cleanTrip = String(trip || '').trim() || 'your upcoming trip';
   const cleanAgent = String(agentName || '').trim() || 'our team';
   const cleanCompany = String(companyName || '').trim() || 'our team';
+  const cleanPax = pax ? String(pax) : '';
+  const cleanDate = String(departureDate || '').trim();
 
   text = text
     .replace(/\{\{\s*(?:trip|interest)\s*\}\}/gi, cleanTrip)
     .replace(/\{\{\s*(?:agent_name|assigned_to)\s*\}\}/gi, cleanAgent)
     .replace(/\{\{\s*company\s*\}\}/gi, cleanCompany);
+
+  if (cleanPax) {
+    text = text.replace(/\{\{\s*(?:pax|travelers)\s*\}\}/gi, cleanPax);
+  }
+  if (cleanDate) {
+    text = text.replace(/\{\{\s*(?:date|departure_date)\s*\}\}/gi, cleanDate);
+  }
 
   return text.trim();
 }
@@ -226,7 +238,11 @@ async function runSingleBroadcastJob(tenantId, job) {
   }
 
   const settings = await settingsRepository.getSettings(tenantId).catch(() => null);
-  const companyName = settings?.companyName || '';
+  let companyName = (settings?.companyName || settings?.company_name || '').trim();
+  if (!companyName) {
+    const { rows: tRows } = await query(`SELECT name FROM tenants WHERE id = $1`, [tenantId]).catch(() => ({ rows: [] }));
+    companyName = (tRows[0]?.name || '').trim();
+  }
 
   await broadcastRepository.updateBroadcastStatus(tenantId, broadcastId, { status: 'running' });
   safeEmitBroadcastUpdate(tenantId, { broadcastId, status: 'running' });
@@ -275,6 +291,8 @@ async function runSingleBroadcastJob(tenantId, job) {
           trip: recipient.lead_interest,
           agentName: recipient.lead_assigned_to,
           companyName,
+          pax: recipient.lead_travelers,
+          departureDate: recipient.lead_departure_date,
         });
 
         sendResult = await whatsappSendService.sendText(tenantId, {
@@ -363,7 +381,10 @@ async function getBroadcastQuota(tenantId) {
   const usedToday = sentToday + pendingToday;
 
   const settings = await settingsRepository.getSettings(tenantId);
-  const isMetaConnected = Boolean(settings?.whatsappPhoneNumberId && settings?.whatsappAccessToken);
+  const isMetaConnected = Boolean(
+    (settings?.whatsappPhoneNumberId || settings?.whatsapp_phone_number_id) &&
+    (settings?.whatsappAccessToken || settings?.whatsapp_access_token)
+  );
   const dailyLimit = isMetaConnected ? META_DAILY_LIMIT : QR_DAILY_LIMIT;
 
   return {
