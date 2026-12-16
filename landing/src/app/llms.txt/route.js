@@ -31,7 +31,7 @@ ${link("/features", "All features")}
 ${link("/free-itinerary-builder", "Free itinerary builder", "no login needed")}
 ${link("/compare/zoho", "EzzySync vs Zoho CRM")}
 ${link("/compare/telecrm", "EzzySync vs TeleCRM")}
-${link("/contact", "Contact sales")}
+${link("/contact", "Talk to sales")}
 
 ## Features
 ${featurePages.map((p) => link(`/features/${p.slug}`, p.label, p.metaDescription)).join("\n")}

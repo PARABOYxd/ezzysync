@@ -1,54 +1,60 @@
-import { PLAN_PRICE_MONTHLY } from "./plans";
+import { TRIAL_DAYS } from "./plans";
 
+// Answers: plain, at most two sentences, and only what the product does today.
 export const faqData = [
   {
+    q: "What is EzzySync?",
+    a: "EzzySync is a travel CRM for Indian travel agencies and tour operators. It keeps WhatsApp and Instagram inquiries in one pipeline, builds day-wise itineraries and GST quotes, and tracks every payment and voucher.",
+    category: "general",
+  },
+  {
     q: "Can I import my existing Excel leads?",
-    a: "Yes. You can upload your existing client and lead lists using our standard CSV/Excel import tool with automatic column mapping for names, phone numbers, and destination preferences.",
+    a: "Yes. Upload your Excel or CSV file and the leads land in your pipeline, ready to assign.",
     category: "feature",
   },
   {
     q: "Can multiple team members use EzzySync?",
-    a: "Yes. Depending on your plan, you can invite sales coordinators and managers. Agency administrators can assign leads to coordinators and view overall pipeline progress in real time.",
+    a: "Yes. Solo Agent has 1 login, Agency Growth has up to 5, and Enterprise has unlimited logins with roles.",
     category: "feature",
   },
   {
     q: "Can I connect my WhatsApp Business number?",
-    a: "Yes. You connect your official WhatsApp Business number directly using Meta WhatsApp Cloud API credentials in your agency settings, with zero third-party per-message platform markup.",
+    a: "Yes. Connect your own number through Meta's official WhatsApp Cloud API in Settings, and we add no markup to Meta's message rates.",
     category: "feature",
   },
   {
     q: "How does Meta WhatsApp integration work?",
-    a: "EzzySync integrates directly with Meta's official Graph API. Once configured in Settings, you can send automated lead welcome templates, quotation links, and payment reminders directly from your verified business number.",
+    a: "EzzySync uses Meta's official WhatsApp Cloud API with your own credentials. Chats land in a shared team inbox on Agency Growth, and automatic alerts go out for events such as a new inquiry or a payment.",
     category: "feature",
   },
   {
     q: "Can I create quotations and itineraries?",
-    a: "Yes. You can build day-by-day itineraries with hotel stays, daily tours, and transportation inclusions. The system automatically creates both a responsive public web link and downloadable PDF quotation.",
+    a: "Yes. Build a day-wise itinerary with hotels, sightseeing and transfers, then share it as a PDF or mobile link with GST worked out on the quote.",
     category: "feature",
   },
   {
     q: "Can I track payments?",
-    a: "Yes. EzzySync includes a milestone payment ledger to track advance deposits, interim installments, and remaining balances. You can also connect your own Razorpay credentials for automated webhook reconciliation.",
+    a: "Yes. Log every advance and instalment against the booking and see what is still due. Razorpay payments are matched to the booking automatically.",
     category: "feature",
   },
   {
     q: "Can I export my data?",
-    a: "Yes. You maintain full ownership of your data. You can download all your bookings, traveler records, and financial receipts as standard CSV/Excel files and export documents as PDF at any time.",
+    a: "Yes. Your data is yours, and your bookings export to CSV whenever you want.",
     category: "feature",
   },
   {
     q: "How does the trial work?",
-    a: "You can evaluate EzzySync with full access and no credit card required. When you are ready, you can choose the Solo Agent or Agency Growth plan to continue using your workspace. Nothing is ever charged automatically without your consent.",
+    a: `You get ${TRIAL_DAYS} days of full Agency Growth access, with no card required. When it ends, pick Solo Agent or Agency Growth to continue; nothing is charged automatically.`,
     category: "pricing",
   },
   {
     q: "Can I cancel anytime?",
-    a: "Yes. EzzySync subscriptions are flexible with no long-term lock-in contracts. You can pause, cancel, or switch plans anytime directly from your agency profile settings.",
+    a: "Yes. There is no lock-in and plans don't auto-renew, so you simply stop paying; to move to a smaller plan, email support and we switch you at the end of your paid month.",
     category: "pricing",
   },
   {
     q: "How long does setup take?",
-    a: "Basic workspace setup takes just a few minutes. You can create an account, enter your agency branding details, and create your first itinerary immediately. Connecting the Meta WhatsApp Cloud API takes a short setup through the Meta developer portal.",
+    a: "A few minutes: import your leads, add your team and send your first quote the same day. Connecting your own WhatsApp Cloud API number takes a short extra setup in Meta's developer portal.",
     category: "general",
   },
 ];

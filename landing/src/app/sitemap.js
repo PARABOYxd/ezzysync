@@ -16,29 +16,25 @@ const staticPages = [
   { path: "", updated: "2026-09-24", priority: 1.0 },
   { path: "/free-itinerary-builder", updated: "2026-09-11", priority: 0.9 },
   { path: "/features", updated: "2026-09-24", priority: 0.9 },
-  { path: "/solutions", updated: "2026-09-24", priority: 0.8 },
-  { path: "/pricing", updated: "2026-09-24", priority: 0.9 },
-  { path: "/compare/telecrm", updated: "2026-09-01", priority: 0.8 },
-  { path: "/compare/zoho", updated: "2026-09-01", priority: 0.8 },
+  { path: "/solutions", updated: "2026-12-16", priority: 0.8 },
+  { path: "/pricing", updated: "2026-12-16", priority: 0.9 },
+  { path: "/compare/telecrm", updated: "2026-12-16", priority: 0.8 },
+  { path: "/compare/zoho", updated: "2026-12-16", priority: 0.8 },
   { path: "/about", updated: "2026-09-24", priority: 0.6 },
-  { path: "/contact", updated: "2026-09-11", priority: 0.7 },
+  { path: "/contact", updated: "2026-12-16", priority: 0.7 },
   { path: "/blog", updated: "2026-11-03", priority: 0.7 },
   { path: "/terms", updated: "2026-08-01", priority: 0.2 },
-  { path: "/privacy", updated: "2026-08-01", priority: 0.2 },
-  { path: "/refund-policy", updated: "2026-08-01", priority: 0.2 },
-  // The CRM's sign-in page, served on this host through the /app proxy
-  // (see ../../../vercel.json). Declared here rather than in a second
-  // sitemap on app.ezzysync.com: that host is noindex, and a sitemap served
-  // from one host listing another host's URLs is ignored by Google.
-  // /app/register is left out: the CRM's index.html canonicalises every
-  // route to /app/login, and a sitemap should only list canonical URLs.
-  { path: "/app/login", updated: "2026-07-29", priority: 0.3 },
+  { path: "/privacy", updated: "2026-12-16", priority: 0.2 },
+  { path: "/refund-policy", updated: "2026-12-16", priority: 0.2 },
+  // /app/* (the CRM, proxied by vercel.json) is deliberately absent: those
+  // routes are noindex, and a sitemap should list only indexable,
+  // canonical URLs that return 200.
 ];
 
 // Date the /features/* and /solutions/* content in content/seoPages.js last changed.
-const SEO_PAGES_UPDATED = "2026-09-24";
+const SEO_PAGES_UPDATED = "2026-12-16";
 // Date the /compare/* content in content/comparePages.js last changed.
-const COMPARE_PAGES_UPDATED = "2026-09-24";
+const COMPARE_PAGES_UPDATED = "2026-12-16";
 
 const toIso = (d) => new Date(d).toISOString();
 // A title/description rewrite by the weekly job counts as a change.

@@ -21,6 +21,15 @@ const funnel = Funnel_Display({
   display: "swap",
 });
 
+// viewport-fit=cover lets env(safe-area-inset-*) work, so the sticky CTA bar
+// and WhatsApp button clear the iPhone home indicator and notch.
+export const viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: "#f2f0eb",
+};
+
 export const metadata = {
   title: "Travel CRM for Travel Agencies & Tour Operators | EzzySync",
   description: "Travel CRM for Indian agencies and tour operators: WhatsApp leads, day-wise itineraries, GST quotes and payment tracking in one place. Start a free trial.",
@@ -99,9 +108,7 @@ export default function RootLayout({ children }) {
       suppressHydrationWarning
     >
       <body className="min-h-full flex flex-col font-sans bg-background text-foreground">
-        <noscript>
-          <style>{`.reveal { opacity: 1 !important; transform: none !important; }`}</style>
-        </noscript>
+        <a href="#main" className="skip-link">Skip to content</a>
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}

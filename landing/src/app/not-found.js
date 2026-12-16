@@ -23,7 +23,7 @@ export default function NotFound() {
   return (
     <div className="min-h-screen bg-paper text-ink-900 font-sans flex flex-col">
       <Navbar crmUrl={crmUrl} />
-      <main className="flex-1 wrap section-y">
+      <main id="main" tabIndex={-1} className="flex-1 wrap section-y">
         <p className="t-label text-ink-600">Error 404</p>
         <h1 className="t-display mt-8 text-ink-900 max-w-[11ch]">This page doesn&apos;t exist</h1>
         <p className="mt-8 t-lead text-ink-600 max-w-xl">

@@ -113,7 +113,7 @@ export default function Problem() {
           intro="It works for 10 inquiries a month. At 100, things start falling through the cracks."
         />
 
-        <ol className="mt-[clamp(64px,8vw,128px)]">
+        <ol className="mt-[clamp(40px,5vw,80px)]">
           {pains.map(({ Scene, title, body }, i) => (
             <li key={title} className="grid-12 gap-y-8 py-10 sm:py-14 border-t border-line last:border-b items-start">
               <span className="col-span-12 lg:col-span-1 t-label text-ink-600 tabular-nums pt-2">0{i + 1}</span>

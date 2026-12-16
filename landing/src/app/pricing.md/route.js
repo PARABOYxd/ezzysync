@@ -1,4 +1,4 @@
-import { PLANS } from "@/data/plans";
+import { PLANS, TRIAL_LABEL, PRICE_GST_NOTE, AI_ACTION_NOTE } from "@/data/plans";
 import { SITE_URL } from "@/lib/siteLinks";
 
 /**
@@ -18,8 +18,8 @@ const planSection = (p) =>
 export function GET() {
   const text = `# EzzySync pricing
 
-Every plan starts with a 30-day free trial with full Pro access. No credit card. Cancel or switch plans any time.
-Prices in Indian rupees. Full page: ${SITE_URL}/pricing
+Every plan starts with a ${TRIAL_LABEL} with full Pro access. No credit card. Cancel or switch plans any time.
+Prices in Indian rupees, ${PRICE_GST_NOTE}. One AI action: ${AI_ACTION_NOTE} Full page: ${SITE_URL}/pricing
 
 ${PLANS.map(planSection).join("\n\n")}
 `;

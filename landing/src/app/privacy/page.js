@@ -7,12 +7,12 @@ import { withSeo } from "@/lib/seoOverrides";
 
 export const metadata = withSeo("/privacy", {
   title: "Privacy Policy — EzzySync",
-  description: "What data EzzySync collects, why, and how it's kept safe.",
+  description: "What data EzzySync collects and why, the services we use, how your agency's CRM data is stored and kept yours, and your rights to access or delete it.",
   alternates: { canonical: "/privacy" },
   robots: { index: true, follow: true },
   openGraph: {
     title: "Privacy Policy — EzzySync",
-    description: "What data EzzySync collects, why, and how it's kept safe.",
+    description: "What data EzzySync collects and why, the services we use, how your agency's CRM data is stored and kept yours, and your rights to access or delete it.",
     url: "https://www.ezzysync.com/privacy",
     siteName: "EzzySync",
     locale: "en_US",
@@ -26,7 +26,7 @@ export default function PrivacyPage() {
   return (
     <div className="min-h-screen bg-paper text-ink-900 font-sans">
       <Navbar crmUrl={crmUrl} />
-      <main>
+      <main id="main" tabIndex={-1}>
         <LegalContent title="Privacy Policy" updated="6 September 2026">
           <p>
             This explains what data EzzySync collects when you use our travel CRM platform, why we

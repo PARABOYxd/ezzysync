@@ -49,6 +49,29 @@ export const PLAN_PRICE_MONTHLY = {
   PRO: `${PLAN_PRICE_LABEL.PRO}/month`,
 };
 
+/**
+ * Trial length. Mirrors DEFAULT_TRIAL_DAYS in backend/config/env.js (default
+ * 30) and the terms and refund policy. Every "free trial" mention reads this.
+ */
+export const TRIAL_DAYS = 30;
+export const TRIAL_LABEL = `${TRIAL_DAYS}-day free trial`;
+/** The one reassurance line under trial CTAs. */
+export const TRIAL_MICROCOPY = `${TRIAL_DAYS}-day free trial · No credit card required · Cancel anytime`;
+
+/**
+ * GST wording next to prices. Razorpay is charged exactly the plan price
+ * (backend/services/paymentService.js reads priceInPaise and adds nothing),
+ * so the price on the card is what the customer pays: "incl. GST". If tax is
+ * ever added on top at checkout, change this to "+18% GST" in one place.
+ */
+export const PRICE_GST_NOTE = "incl. GST";
+
+/**
+ * What one "AI action" is. Source: backend/services/aiUsageService.js.
+ */
+export const AI_ACTION_NOTE =
+  "One AI action is one AI-generated reply, draft, itinerary, PDF extraction or lead auto-fill. The allowance resets on the 1st of each month.";
+
 /** Plan cards: rendered by the pricing section and /pricing.md. */
 export const PLANS = [
   {

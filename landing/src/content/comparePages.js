@@ -3,8 +3,11 @@
  * their own hand-built pages.) Keep every row verifiable: what EzzySync
  * does must match seo/product-facts.md, and what the alternative does must
  * be true of it in general, not a worst case. Each page also says honestly
- * when the alternative is enough.
+ * when the alternative is enough. Long-form copy (problem, workflow, worked
+ * example, extra FAQs) is merged in from ./pageDepth.js.
  */
+import { withDepth } from "./pageDepth";
+import { PLAN_PRICE_MONTHLY, PRICE_GST_NOTE } from "@/data/plans";
 
 export const comparePages = [
   {
@@ -94,4 +97,88 @@ export const comparePages = [
   },
 ];
 
+/**
+ * Named-competitor pages. They have their own routes (app/compare/telecrm,
+ * app/compare/zoho) so they are kept out of comparePages, which drives
+ * /compare/[slug]. Say only what is true of the other product in general,
+ * and send readers to its own site for plans and prices.
+ */
+export const vendorComparePages = [
+  {
+    slug: "telecrm",
+    label: "EzzySync vs TeleCRM",
+    other: "TeleCRM",
+    metaTitle: "EzzySync vs TeleCRM: Travel CRM Comparison (2026)",
+    metaDescription:
+      "EzzySync vs TeleCRM for Indian travel agencies: WhatsApp Cloud API, day-wise itineraries, GST billing and pricing compared side by side.",
+    h1: "EzzySync vs TeleCRM for travel agencies",
+    intro:
+      "TeleCRM is a telecalling CRM; EzzySync is a travel CRM. If you're looking for a TeleCRM alternative for a travel agency, here is how the two compare for WhatsApp-led package sales, and when a calling CRM is still the better fit.",
+    rows: [
+      ["Built for", "Travel agencies, tour operators and DMCs", "Sales teams that work the phone"],
+      ["Calling", "One-tap call from a lead or follow-up; no dialler or call recording", "Calling is the core of the product"],
+      ["WhatsApp", "Your own number on the official Cloud API; shared team inbox on Agency Growth", "Offered; check TeleCRM's plans for details"],
+      ["Day-wise itinerary builder", "Built in, shared as a PDF or mobile link", "Not a travel itinerary tool"],
+      ["GST travel quote (SAC 998555)", "Calculated on every quote", "Not travel-specific"],
+      ["Hotel inventory, vouchers, duty slips", "Built in", "Not travel-specific"],
+      ["Advance and balance per booking", "Built in", "Not travel-specific"],
+      ["Fixed-departure tour batches", "Built in", "Not travel-specific"],
+      ["Pricing", `Solo Agent ${PLAN_PRICE_MONTHLY.SOLO}, Agency Growth ${PLAN_PRICE_MONTHLY.PRO} (${PRICE_GST_NOTE})`, "See TeleCRM's pricing page"],
+    ],
+    enough: [
+      "Most of your sales are outbound calls to lead lists.",
+      "You need a dialler, call recording or call analytics.",
+      "Itineraries and bookings already live in a system you're happy with.",
+    ],
+    switchWhen: [
+      "Most inquiries arrive on WhatsApp or Instagram.",
+      "Every sale needs a custom day-wise itinerary and a GST quote.",
+      "Hotel confirmations, vouchers and part payments are tracked by hand.",
+      "Your team retypes the same details in a CRM, Word and Excel.",
+    ],
+    faqs: [],
+    related: [],
+  },
+  {
+    slug: "zoho",
+    label: "EzzySync vs Zoho CRM",
+    other: "Zoho CRM",
+    metaTitle: "EzzySync vs Zoho CRM for Travel Agencies (2026)",
+    metaDescription:
+      "EzzySync vs Zoho CRM for travel agencies: setup time, WhatsApp, day-wise itineraries, GST billing and cost compared for Indian tour operators.",
+    h1: "EzzySync vs Zoho CRM for travel agencies",
+    intro:
+      "Zoho CRM is a flexible, general-purpose CRM. EzzySync is a CRM built for travel sales. Here is how they compare for an Indian agency or tour operator, including where Zoho is the better choice.",
+    rows: [
+      ["Built for", "Travel agencies, tour operators and DMCs", "Any industry, configured per business"],
+      ["Setup for travel", "Travel workflows ready on sign-up", "Custom modules and fields, often with a consultant"],
+      ["Day-wise itinerary builder", "Built in, shared as a PDF or mobile link", "Not built in"],
+      ["GST travel quote (SAC 998555)", "Calculated on every quote", "Generic quotes; travel tax setup is yours to configure"],
+      ["Hotel inventory with cost vs selling rate", "Built in", "Custom module or a separate app"],
+      ["Vouchers, duty slips, tour batches", "Built in", "Not built in"],
+      ["WhatsApp", "Your own number on the official Cloud API; team inbox on Agency Growth", "Through integrations; check Zoho's editions"],
+      ["Customisation, apps, email marketing", "Limited; focused on travel", "Extensive"],
+      ["Pricing", `Flat per plan from ${PLAN_PRICE_MONTHLY.SOLO} (${PRICE_GST_NOTE})`, "Per user, by edition; see Zoho's pricing page"],
+    ],
+    enough: [
+      "You want to design your own modules, fields and automations.",
+      "Email campaigns and other Zoho apps are central to how you work.",
+      "You have someone to configure and maintain the CRM.",
+    ],
+    switchWhen: [
+      "You'd rather not build itineraries and vouchers as custom modules.",
+      "Your clients talk to you on WhatsApp more than email.",
+      "Quotes need GST, per-person pricing and inclusions on every sale.",
+      "You want one flat price instead of per-user editions and add-ons.",
+    ],
+    faqs: [],
+    related: [],
+  },
+];
+
+// Merge the long-form copy from ./pageDepth.js.
+comparePages.forEach((p, i) => (comparePages[i] = withDepth(`/compare/${p.slug}`, p)));
+vendorComparePages.forEach((p, i) => (vendorComparePages[i] = withDepth(`/compare/${p.slug}`, p)));
+
 export const getComparePage = (slug) => comparePages.find((p) => p.slug === slug);
+export const getVendorComparePage = (slug) => vendorComparePages.find((p) => p.slug === slug);

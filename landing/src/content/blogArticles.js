@@ -16,7 +16,7 @@ export const articlesData = {
   "best-travel-agency-crm-software-india-2026": {
     title: "7 Best Travel Agency CRM Software in India (2026 Comparison & In-Depth Review)",
     metaTitle: "7 Best Travel Agency CRM Software in India (2026 Review)",
-    metaDescription: "Compare the 7 best travel agency CRM software in India for 2026. Discover features, WhatsApp API automation, AI day-wise itineraries, GST invoicing, and pricing.",
+    metaDescription: "Seven travel agency CRMs in India compared for 2026: WhatsApp API, day-wise itineraries, GST invoicing and pricing, side by side.",
     date: "August 30, 2026",
     readTime: "8 min read",
     category: "Comparison",
@@ -397,7 +397,7 @@ export const articlesData = {
   },
   "streamline-travel-agency-billing": {
     title: "The Travel Agency Guide to Secure Billing and Isolated Invoicing",
-    metaTitle: "Travel Agency Billing & GST Invoicing — A Practical Guide (2026)",
+    metaTitle: "Travel Agency Billing & GST Invoicing: 2026 Guide",
     metaDescription: "GST-ready invoicing for travel agencies: how to issue tax invoices, keep each agency's billing isolated, and stop chasing payments across spreadsheets.",
     date: "July 25, 2026",
     readTime: "4 min read",
@@ -423,7 +423,7 @@ export const articlesData = {
   "ai-itinerary-builder-efficiency": {
     title: "How to Build Custom Day-Wise Itineraries in Seconds Using AI",
     metaTitle: "AI Itinerary Builder for Travel Agents: Plans in Seconds",
-    metaDescription: "Build day-wise travel itineraries in under a minute with AI. How Indian travel agents cut quoting time from hours to seconds and reply while the lead is still warm.",
+    metaDescription: "How Indian travel agents use AI to draft day-wise itineraries fast, edit them before sending, and reply while the lead is still warm.",
     date: "July 20, 2026",
     readTime: "6 min read",
     category: "Technology",
@@ -575,13 +575,13 @@ export const articlesData = {
             <text x="300" y="84" fill="#C2410C" fontFamily="Inter, sans-serif" fontSize="12" fontWeight="700" textAnchor="middle">2. RESPOND (Within 15 minutes)</text>
             
             <polygon points="150,110 450,110 400,150 200,150" fill="#FED7AA" stroke="#FDBA74" strokeWidth="1.5"/>
-            <text x="300" y="134" fill="#9A3412" fontFamily="Inter, sans-serif" fontSize="12" fontWeight="700" text-anchor="middle">3. QUOTE (Itinerary sent on same day)</text>
+            <text x="300" y="134" fill="#9A3412" fontFamily="Inter, sans-serif" fontSize="12" fontWeight="700" textAnchor="middle">3. QUOTE (Itinerary sent on same day)</text>
             
             <polygon points="200,160 400,160 350,200 250,200" fill="#FDBA74" stroke="#F97316" strokeWidth="1.5"/>
-            <text x="300" y="184" fill="#7C2D12" fontFamily="Inter, sans-serif" fontSize="12" fontWeight="700" text-anchor="middle">4. FOLLOW-UP (WhatsApp reminders)</text>
+            <text x="300" y="184" fill="#7C2D12" fontFamily="Inter, sans-serif" fontSize="12" fontWeight="700" textAnchor="middle">4. FOLLOW-UP (WhatsApp reminders)</text>
             
             <polygon points="250,210 350,210 320,250 280,250" fill="#F97316" />
-            <text x="300" y="234" fill="white" fontFamily="Inter, sans-serif" fontSize="11" fontWeight="800" text-anchor="middle">5. BOOKING DEPOSIT</text>
+            <text x="300" y="234" fill="white" fontFamily="Inter, sans-serif" fontSize="11" fontWeight="800" textAnchor="middle">5. BOOKING DEPOSIT</text>
           </svg>
         </div>
 
@@ -742,8 +742,8 @@ export const articlesData = {
   },
   "agentic-ai-travel-agency-operations": {
     title: "Beyond Chatbots: How Agentic AI is Automating Travel Agency Operations in 2026",
-    metaTitle: "Agentic AI in Travel: Automating Agency Operations (2026 Guide)",
-    metaDescription: "Learn how autonomous AI agents are taking over travel itinerary generation, price tracking, and multi-step follow-ups to take repetitive work off travel agents.",
+    metaTitle: "Agentic AI for Travel Agencies: 2026 Operations Guide",
+    metaDescription: "How AI agents handle itinerary drafts, price tracking and multi-step follow-ups for travel agencies, and which steps a person should still check.",
     date: "August 12, 2026",
     readTime: "6 min read",
     category: "Technology",

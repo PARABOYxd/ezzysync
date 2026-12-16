@@ -3,7 +3,7 @@ import Navbar from "../../components/layout/Navbar";
 import Footer from "../../components/layout/Footer";
 import LegalContent from "../../components/sections/LegalContent";
 import { getCrmUrl } from "@/lib/crmUrl";
-import { PLAN_PRICE_MONTHLY } from "@/data/plans";
+import { PLAN_PRICE_MONTHLY, TRIAL_DAYS, TRIAL_LABEL } from "@/data/plans";
 import { withSeo } from "@/lib/seoOverrides";
 
 export const metadata = withSeo("/terms", {
@@ -27,7 +27,7 @@ export default function TermsPage() {
   return (
     <div className="min-h-screen bg-paper text-ink-900 font-sans">
       <Navbar crmUrl={crmUrl} />
-      <main>
+      <main id="main" tabIndex={-1}>
         <LegalContent title="Terms & Conditions" updated="6 September 2026">
           <p>
             These terms apply when you or your travel agency ("you") use EzzySync ("we", "us"), the
@@ -50,7 +50,7 @@ export default function TermsPage() {
           </p>
 
           <h2>3. Plans and billing</h2>
-          <p>Every new account starts with a 30-day free trial. After that we offer three plans:</p>
+          <p>Every new account starts with a {TRIAL_LABEL}. After that we offer three plans:</p>
           <ul>
             <li><strong>Solo Agent</strong> — {PLAN_PRICE_MONTHLY.SOLO}, for one login and up to 200 client leads.</li>
             <li><strong>Agency Growth</strong> — {PLAN_PRICE_MONTHLY.PRO}, for up to 5 team logins with unlimited bookings and AI tools.</li>
@@ -65,8 +65,8 @@ export default function TermsPage() {
 
           <h2>4. Free trial</h2>
           <p>
-            Every new account gets 30 days of full Agency Growth access, free, with no card required.
-            You are not charged during the trial and you are not charged when it ends. When the 30 days
+            Every new account gets {TRIAL_DAYS} days of full Agency Growth access, free, with no card required.
+            You are not charged during the trial and you are not charged when it ends. When the {TRIAL_DAYS} days
             are up, your workspace is locked until you choose a paid plan — your data stays intact and
             returns as soon as you subscribe.
           </p>

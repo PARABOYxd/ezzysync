@@ -13,7 +13,7 @@ import Footer from "@/components/layout/Footer";
 export const metadata = withSeo("/blog", {
   title: "Travel Agency Blog: WhatsApp, Itineraries & CRM | EzzySync",
   description:
-    "Practical guides for Indian travel agencies: converting WhatsApp enquiries, building AI itineraries, GST invoicing, and running a tour business without losing leads.",
+    "Practical guides for Indian travel agencies: converting WhatsApp inquiries, building AI itineraries, GST invoicing, and managing tour operations.",
   alternates: { canonical: "/blog", types: { "application/rss+xml": "/feed.xml" } },
   robots: { index: true, follow: true },
   openGraph: {
@@ -21,8 +21,14 @@ export const metadata = withSeo("/blog", {
     description:
       "Practical guides for Indian travel agencies: WhatsApp lead conversion, AI itineraries, GST invoicing and tour operations.",
     url: "https://www.ezzysync.com/blog",
-    siteName: "EzzySync",
+    siteName: "EzzySync Travel CRM",
     type: "website",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Travel Agency Blog: WhatsApp, Itineraries & CRM | EzzySync",
+    description:
+      "Practical guides for Indian travel agencies: converting WhatsApp inquiries, building AI itineraries, GST invoicing, and managing tour operations.",
   },
 });
 import { PLAN_PRICE_LABEL } from "@/data/plans";
@@ -375,8 +381,21 @@ export default function BlogDashboard() {
 
   return (
     <div className="min-h-screen bg-paper text-ink-900 font-sans">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify({
+            "@context": "https://schema.org",
+            "@type": "BreadcrumbList",
+            itemListElement: [
+              { "@type": "ListItem", position: 1, name: "Home", item: "https://www.ezzysync.com/" },
+              { "@type": "ListItem", position: 2, name: "Blog", item: "https://www.ezzysync.com/blog" },
+            ],
+          }),
+        }}
+      />
       <Navbar crmUrl={crmUrl} />
-      <main className="relative overflow-hidden">
+      <main id="main" tabIndex={-1} className="relative overflow-hidden">
         {/* Banner Hero Section */}
         <PageHero
           code="Logbook"
@@ -391,7 +410,7 @@ export default function BlogDashboard() {
             <h2 className="font-bold text-2xl text-slate-950 tracking-tight">Recent Industry Guides</h2>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 lg:gap-8">
             {[...markdownCards(), ...blogPosts].map((post) => (
               <article 
                 key={post.slug} 

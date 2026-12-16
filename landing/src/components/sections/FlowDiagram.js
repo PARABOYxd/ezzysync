@@ -211,7 +211,7 @@ export default function FlowDiagram() {
                   tabIndex={isActive ? 0 : -1}
                   onClick={() => handleStepClick(i)}
                   className={`group relative w-full flex items-center gap-5 py-5 border-b border-white/15 text-left transition-colors duration-500 ${
-                    isActive ? "text-paper" : "text-white/45 hover:text-white/80"
+                    isActive ? "text-paper" : "text-white/60 hover:text-white/85"
                   }`}
                 >
                   {/* progress bar for the active step */}
@@ -241,13 +241,13 @@ export default function FlowDiagram() {
             className="col-span-12 lg:col-start-7 lg:col-span-6"
           >
             <div key={step.id} className="fade-in-up">
-              <p className="t-label text-white/50">
+              <p className="t-label text-white/60">
                 Step {active + 1} of {steps.length}
               </p>
               <h3 className="t-h3 mt-5 text-paper">{step.title}</h3>
-              <p className="mt-5 text-[17px] leading-relaxed text-white/65 max-w-lg">{step.body}</p>
+              <p className="mt-5 text-[17px] leading-relaxed text-white/75 max-w-lg">{step.body}</p>
 
-              <div className="mt-10 rounded-2xl bg-paper text-ink-900 p-6 sm:p-8">
+              <div aria-hidden="true" className="mt-10 rounded-[var(--radius-panel)] bg-paper text-ink-900 p-6 sm:p-8">
                 <div className="flex items-center justify-between gap-4 pb-5 border-b border-line">
                   <span className="font-display text-[22px] tracking-[-0.03em]">{step.card.heading}</span>
                   <span className="t-label text-ink-600 shrink-0">{step.label}</span>

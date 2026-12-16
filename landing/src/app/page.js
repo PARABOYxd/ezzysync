@@ -5,7 +5,6 @@ import WorksWith from "../components/home/WorksWith";
 import Problem from "../components/sections/Problem";
 import FeatureZigZag from "../components/sections/FeatureZigZag";
 import FlowDiagram from "../components/sections/FlowDiagram";
-import Stats from "../components/home/Stats";
 import WhoItsFor from "../components/home/WhoItsFor";
 import Testimonials from "../components/sections/Testimonials";
 import ComparisonMatrix from "../components/sections/ComparisonMatrix";
@@ -46,6 +45,7 @@ export const metadata = withSeo("/", {
 // landingData for the other pages; the FAQPage JSON-LD below must match what
 // is actually rendered, so both read from this subset.
 const HOME_FAQ_QUESTIONS = [
+  "What is EzzySync?",
   "Can I import my existing Excel leads?",
   "Can multiple team members use EzzySync?",
   "Can I connect my WhatsApp Business number?",
@@ -120,15 +120,14 @@ export default function Home() {
         dangerouslySetInnerHTML={{ __html: JSON.stringify(pageJsonLd) }}
       />
       <Navbar crmUrl={crmUrl} />
-      <main>
+      <main id="main" tabIndex={-1}>
         <HomeHero crmUrl={crmUrl} />
+        <Testimonials />
         <WorksWith />
         <Problem />
         <FeatureZigZag />
         <FlowDiagram />
-        <Stats />
         <WhoItsFor />
-        <Testimonials />
         <ComparisonMatrix />
         <FreeItineraryTeaser />
         <Pricing crmUrl={crmUrl} />
@@ -138,8 +137,6 @@ export default function Home() {
         <FinalCta crmUrl={crmUrl} />
       </main>
       <Footer crmUrl={crmUrl} />
-      {/* Keeps the footer clear of the mobile sticky CTA bar */}
-      <div className="md:hidden h-20 bg-ink-900" aria-hidden="true" />
       <StickyWidgets crmUrl={crmUrl} />
     </div>
   );

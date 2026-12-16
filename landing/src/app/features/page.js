@@ -37,8 +37,8 @@ export const metadata = withSeo("/features", {
     title: "Travel CRM Features: Leads, Itineraries, Invoices | EzzySync",
     description: "Every EzzySync feature: lead pipeline, shared WhatsApp inbox, day-wise itinerary builder, GST quotes and invoices, vouchers and payment tracking.",
     url: "https://www.ezzysync.com/features",
-    siteName: "EzzySync",
-    locale: "en_US",
+    siteName: "EzzySync Travel CRM",
+    locale: "en_IN",
     type: "website",
   },
   twitter: {
@@ -94,7 +94,7 @@ export default function FeaturesPage() {
       />
       <Navbar crmUrl={crmUrl} />
       
-      <main>
+      <main id="main" tabIndex={-1}>
         {/* ========================================================================= */}
         {/* HERO SECTION */}
         {/* ========================================================================= */}
@@ -110,7 +110,7 @@ export default function FeaturesPage() {
                 Start free evaluation <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" aria-hidden="true" />
               </a>
               <a href={waLink(WA_FEATURES_WALKTHROUGH_TEXT)} target="_blank" rel="noopener noreferrer" className={heroSecondaryClass}>
-                <MessageSquare className="w-4 h-4 text-emerald-400" aria-hidden="true" /> Schedule 1-on-1 walkthrough
+                <MessageSquare className="w-4 h-4 text-emerald-700" aria-hidden="true" /> Schedule 1-on-1 walkthrough
               </a>
             </>
           }
@@ -142,7 +142,7 @@ export default function FeaturesPage() {
               <li key={p.slug}>
                 <Link
                   href={`/features/${p.slug}`}
-                  className="inline-block px-4 py-2 rounded-lg border border-slate-200 text-sm font-medium text-slate-700 hover:border-brand-400 hover:text-brand-700"
+                  className="inline-flex items-center min-h-11 px-4 py-2 rounded-lg border border-slate-200 text-sm font-medium text-slate-700 hover:border-brand-400 hover:text-brand-700"
                 >
                   {p.label}
                 </Link>
@@ -167,7 +167,7 @@ export default function FeaturesPage() {
         <section className="py-16 sm:py-24 bg-white border-b border-slate-200">
           <div className="max-w-[1100px] mx-auto px-5 sm:px-6">
             <div className="bg-slate-900 rounded-3xl p-8 sm:p-14 text-white text-center space-y-6 shadow-sm">
-              <span className="text-xs font-semibold uppercase tracking-wider text-brand-400 block">
+              <span className="t-label text-brand-300 block">
                 Upgrade Your Daily Agency Operations
               </span>
               <h2 className="font-extrabold text-2xl sm:text-4xl lg:text-[2.6rem] tracking-tight text-white max-w-2xl mx-auto">

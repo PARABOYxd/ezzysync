@@ -58,8 +58,8 @@ Preferred time: ${preferredTime || "Any time"}`;
       <div className="wrap grid-12 gap-y-16">
         {/* Left: why and what */}
         <div className="col-span-12 lg:col-span-5">
-          <p className="t-label text-ink-600">(10) Live demo</p>
-          <h2 data-split className="t-h2 mt-6 text-ink-900 !text-[clamp(40px,4.8vw,84px)]">
+          <p className="t-label text-ink-600"><span className="tabular-nums mr-3">(09)</span>Live demo</p>
+          <h2 data-split className="t-h2 mt-6 text-ink-900">
             See it with one of your own inquiries
           </h2>
           <p data-reveal="fade" className="mt-8 t-lead text-ink-600 max-w-md">
@@ -96,64 +96,62 @@ Preferred time: ${preferredTime || "Any time"}`;
               </p>
             </div>
           ) : (
-            <form onSubmit={handleSubmit} noValidate className="space-y-8" aria-label="Book a demo">
+            <form onSubmit={handleSubmit} noValidate className="space-y-8" aria-label="Book a WhatsApp demo">
               <p className="text-[15px] text-ink-600">We&apos;ll open WhatsApp with these details filled in. Just hit send.</p>
 
               <div className="field">
+                <label htmlFor="demo-agency">Agency name</label>
                 <input
                   id="demo-agency"
                   type="text"
                   autoComplete="organization"
-                  placeholder=" "
                   value={agencyName}
                   onChange={(e) => setAgencyName(e.target.value)}
                 />
-                <label htmlFor="demo-agency">Agency name</label>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-8">
                 <div className="field" data-invalid={phoneError ? "true" : undefined}>
+                  <label htmlFor="demo-phone">WhatsApp number *</label>
                   <input
                     id="demo-phone"
                     type="tel"
                     inputMode="tel"
                     autoComplete="tel"
+                    placeholder="98765 43210"
                     required
-                    placeholder=" "
                     value={phone}
                     onChange={(e) => { setPhone(e.target.value); if (phoneError) setPhoneError(""); }}
                     onBlur={handlePhoneBlur}
                     aria-invalid={!!phoneError}
                     aria-describedby={phoneError ? "phone-error" : "phone-hint"}
                   />
-                  <label htmlFor="demo-phone">WhatsApp number *</label>
                   {phoneError ? (
                     <p id="phone-error" role="alert" className="field-error">{phoneError}</p>
                   ) : (
-                    <p id="phone-hint" className="mt-2 text-[13px] text-ink-600">10-digit Indian mobile</p>
+                    <p id="phone-hint" className="mt-2 text-[14px] text-ink-600">10-digit Indian mobile</p>
                   )}
                 </div>
                 <div className="field">
+                  <label htmlFor="demo-city">City</label>
                   <input
                     id="demo-city"
                     type="text"
                     autoComplete="address-level2"
-                    placeholder=" "
                     value={city}
                     onChange={(e) => setCity(e.target.value)}
                   />
-                  <label htmlFor="demo-city">City</label>
                 </div>
               </div>
 
               <div className="field">
+                <label htmlFor="demo-time">Preferred time</label>
                 <select id="demo-time" value={preferredTime} onChange={(e) => setPreferredTime(e.target.value)}>
                   <option value="">Any time (flexible)</option>
                   <option value="Morning (9am–12pm)">Morning (9am–12pm)</option>
                   <option value="Afternoon (12pm–4pm)">Afternoon (12pm–4pm)</option>
                   <option value="Evening (4pm–8pm)">Evening (4pm–8pm)</option>
                 </select>
-                <label htmlFor="demo-time">Preferred time</label>
               </div>
 
               <div className="pt-4 flex flex-wrap items-center gap-x-8 gap-y-4">
@@ -163,7 +161,7 @@ Preferred time: ${preferredTime || "Any time"}`;
                 </button>
                 <a href={trialUrl} className="text-[16px] text-ink-900 min-h-11 inline-flex items-center">
                   <span className="text-ink-600 mr-1.5">Rather try it yourself?</span>
-                  <span className="link-line">Start a free trial</span>
+                  <span className="link-line">Start free trial</span>
                 </a>
               </div>
             </form>

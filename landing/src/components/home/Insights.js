@@ -12,7 +12,7 @@ export default function Insights({ limit = 4 }) {
     <section className="section-y">
       <div className="wrap">
         <div className="grid-12 gap-y-8 items-end">
-          <p className="col-span-12 lg:col-span-3 t-label text-ink-600">(08) Insights</p>
+          <p className="col-span-12 lg:col-span-3 t-label text-ink-600"><span className="tabular-nums mr-3">(07)</span>Insights</p>
           <h2 data-split className="col-span-12 lg:col-span-6 t-h2 text-ink-900">From the logbook</h2>
           <div className="col-span-12 lg:col-span-3 lg:text-right">
             <Link href="/blog" className="group inline-flex items-center gap-2 min-h-11 text-[16px] text-ink-900">
