@@ -26,8 +26,11 @@ import {
   RotateCcw,
   MessageSquare,
   Copy,
+  UserPlus,
 } from 'lucide-react';
 import api, { CRM_LOGIN_URL } from '../api';
+import AddAgentModal from './AddAgentModal';
+import { generatePassword } from '../utils/password';
 
 export default function RegisteredAgenciesTab({ onAgencyUpdated }) {
   const [tenants, setTenants] = useState([]);
@@ -73,6 +76,9 @@ export default function RegisteredAgenciesTab({ onAgencyUpdated }) {
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
   const [deleteError, setDeleteError] = useState('');
   const [deleting, setDeleting] = useState(false);
+
+  // Add agent modal
+  const [addAgentOpen, setAddAgentOpen] = useState(false);
 
   // Impersonate modal
   const [impersonateTarget, setImpersonateTarget] = useState(null);
@@ -291,13 +297,9 @@ export default function RegisteredAgenciesTab({ onAgencyUpdated }) {
   };
 
   // Reset Password Helpers
-  const generateSecurePassword = () => {
-    return `Ezzy@${Math.floor(1000 + Math.random() * 9000)}`;
-  };
-
   const openResetPasswordModal = (tenant) => {
     setResetTenant(tenant);
-    setResetPasswordInput(generateSecurePassword());
+    setResetPasswordInput(generatePassword());
     setShowPasswordText(false);
     setSendResetEmail(true);
     setResetResult(null);
@@ -402,6 +404,14 @@ export default function RegisteredAgenciesTab({ onAgencyUpdated }) {
             >
               <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />
               <span>Refresh</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setAddAgentOpen(true)}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold transition cursor-pointer"
+            >
+              <UserPlus size={13} />
+              <span>Add Agent</span>
             </button>
           </div>
         </div>
@@ -967,6 +977,16 @@ export default function RegisteredAgenciesTab({ onAgencyUpdated }) {
       )}
 
       {/* IMPERSONATE MODAL */}
+      {addAgentOpen && (
+        <AddAgentModal
+          onClose={() => setAddAgentOpen(false)}
+          onCreated={() => {
+            fetchTenants();
+            if (onAgencyUpdated) onAgencyUpdated();
+          }}
+        />
+      )}
+
       {impersonateTarget && (
         <div className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
           <div className="bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4 text-center">
@@ -1041,6 +1061,11 @@ export default function RegisteredAgenciesTab({ onAgencyUpdated }) {
                     {resetResult.emailSent && (
                       <span className="block mt-1 font-semibold">
                         ✉️ Branded credentials email was successfully dispatched to {resetResult.credentials?.email}.
+                      </span>
+                    )}
+                    {resetResult.emailRequested && !resetResult.emailSent && (
+                      <span role="alert" className="block mt-1 font-semibold text-rose-600 dark:text-rose-400">
+                        Email could not be sent. Please share these details yourself.
                       </span>
                     )}
                   </p>
@@ -1145,10 +1170,10 @@ export default function RegisteredAgenciesTab({ onAgencyUpdated }) {
                       <input
                         type={showPasswordText ? 'text' : 'password'}
                         required
-                        minLength={6}
+                        minLength={8}
                         value={resetPasswordInput}
                         onChange={(e) => setResetPasswordInput(e.target.value)}
-                        placeholder="e.g. Ezzy@2026"
+                        placeholder="8+ characters, mixed"
                         className="w-full px-3 py-2 pr-9 bg-slate-50 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 rounded-xl text-slate-900 dark:text-zinc-100 font-mono text-sm focus:outline-none focus:border-amber-500"
                       />
                       <button
@@ -1162,7 +1187,7 @@ export default function RegisteredAgenciesTab({ onAgencyUpdated }) {
                     </div>
                     <button
                       type="button"
-                      onClick={() => setResetPasswordInput(generateSecurePassword())}
+                      onClick={() => setResetPasswordInput(generatePassword())}
                       className="px-3 py-2 border border-slate-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:bg-slate-50 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-200 font-semibold rounded-xl flex items-center gap-1.5 transition shrink-0 cursor-pointer"
                     >
                       <RotateCcw size={13} />

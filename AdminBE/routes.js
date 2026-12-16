@@ -3,7 +3,8 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const { query } = require('./db');
 const { requireSuperAdmin } = require('./auth');
-const { sendCredentialsEmail } = require('./mailer');
+const { passwordProblem, generatePassword, createAgencyAccount, setAgencyPassword, deliverCredentials } = require('./accounts');
+const { createAgency } = require('./createAgency');
 
 const router = express.Router();
 const MAIN_CRM_JWT_SECRET = process.env.MAIN_CRM_JWT_SECRET || 'replace_with_a_long_random_string';
@@ -388,90 +389,40 @@ router.post('/requests/:id/approve', requireSuperAdmin, async (req, res) => {
       });
     }
 
-    // Check if tenant already exists with this email
-    const existingTenant = await query('SELECT id FROM tenants WHERE LOWER(email) = LOWER($1)', [lead.email]);
-    if (existingTenant.rows.length > 0) {
-      return res.status(400).json({ error: 'An agency with this email is already registered in CRM' });
-    }
+    const email = lead.email.toLowerCase().trim();
 
     // Temporary password (auto or custom)
-    const rawPassword = customPassword && customPassword.trim() ? customPassword.trim() : `Ezzy@${Math.floor(1000 + Math.random() * 9000)}`;
+    const rawPassword = (typeof customPassword === 'string' && customPassword.trim()) || generatePassword();
+    const problem = passwordProblem(rawPassword, email);
+    if (problem) return res.status(400).json({ error: problem });
+
     const passwordHash = await bcrypt.hash(rawPassword, 10);
-
-    const bonusTrialDays = Number(trialDays) > 30 ? Number(trialDays) - 30 : 0;
-    const notes = adminNotes || lead.admin_notes || 'Approved via EzzySync Master Admin';
-
-    // 1. Create Tenant
-    const tenantRes = await query(`
-      INSERT INTO tenants (
-        name, email, password_hash, company_name, phone, plan_id,
-        is_suspended, is_paused, trial_extended_days, admin_notes
-      )
-      VALUES ($1, $2, $3, $4, $5, $6, FALSE, FALSE, $7, $8)
-      RETURNING *
-    `, [
-      lead.name,
-      lead.email.toLowerCase().trim(),
+    const tenant = await createAgencyAccount({
+      requestId: id,
+      email,
       passwordHash,
-      lead.agency_name,
-      lead.phone || '',
-      planId === 'TRIAL' ? 'FREE' : planId,
-      bonusTrialDays,
-      notes,
-    ]);
-    const tenant = tenantRes.rows[0];
-
-    // 2. Ensure default settings row
-    await query(`
-      INSERT INTO settings (tenant_id, company_name, whatsapp_number)
-      VALUES ($1, $2, $3)
-      ON CONFLICT (tenant_id) DO NOTHING
-    `, [tenant.id, lead.agency_name, lead.phone || '']);
-
-    // 3. Create primary ADMIN User
-    await query(`
-      INSERT INTO users (tenant_id, email, password_hash, name, role, is_super_admin)
-      VALUES ($1, $2, $3, $4, 'ADMIN', FALSE)
-      ON CONFLICT (email) DO UPDATE SET tenant_id = EXCLUDED.tenant_id, password_hash = EXCLUDED.password_hash
-    `, [
-      tenant.id,
-      lead.email.toLowerCase().trim(),
-      passwordHash,
-      lead.name,
-    ]);
-
-    // 4. Mark request approved
-    await query(`
-      UPDATE walkthrough_requests
-      SET status = 'approved', approved_at = NOW(), created_tenant_id = $1, admin_notes = $2
-      WHERE id = $3
-    `, [tenant.id, notes, id]);
+      name: lead.name,
+      companyName: lead.agency_name,
+      phone: lead.phone || '',
+      planId: planId === 'TRIAL' ? 'FREE' : planId,
+      bonusTrialDays: Number(trialDays) > 30 ? Number(trialDays) - 30 : 0,
+      notes: adminNotes || lead.admin_notes || 'Approved via EzzySync Master Admin',
+    });
 
     const loginUrl = `${process.env.MAIN_CRM_URL || 'http://localhost:5173'}/login`;
-    let emailSent = false;
-    let emailError = null;
-
-    if (req.body.sendEmail !== false && lead.email) {
-      try {
-        await sendCredentialsEmail({
-          to: lead.email,
-          name: lead.name,
-          agencyName: lead.agency_name,
-          password: rawPassword,
-          loginUrl,
-          isReset: false,
-        });
-        emailSent = true;
-      } catch (mErr) {
-        console.error('Failed to send welcome email on approval:', mErr);
-        emailError = mErr.message;
-      }
-    }
+    const delivery = await deliverCredentials(req.body.sendEmail !== false, {
+      to: email,
+      name: lead.name,
+      agencyName: lead.agency_name,
+      password: rawPassword,
+      loginUrl,
+      isReset: false,
+    });
 
     return res.json({
       message: `Account created and approved for ${lead.agency_name}`,
       credentials: {
-        email: lead.email,
+        email,
         temporaryPassword: rawPassword,
         companyName: lead.agency_name,
         name: lead.name,
@@ -479,10 +430,10 @@ router.post('/requests/:id/approve', requireSuperAdmin, async (req, res) => {
         loginUrl,
       },
       tenant,
-      emailSent,
-      emailError,
+      ...delivery,
     });
   } catch (err) {
+    if (err.status === 409) return res.status(409).json({ error: err.message });
     console.error('Error approving request:', err);
     return res.status(500).json({ error: err.message || 'Failed to approve request and create account' });
   }
@@ -522,6 +473,8 @@ router.delete('/requests/:id', requireSuperAdmin, async (req, res) => {
 // -------------------------------------------------------------
 // 3. REGISTERED AGENCIES MANAGEMENT
 // -------------------------------------------------------------
+
+router.post('/tenants', requireSuperAdmin, createAgency);
 
 // List registered agencies with filters
 router.get('/tenants', requireSuperAdmin, async (req, res) => {
@@ -888,51 +841,32 @@ router.post('/tenants/:id/reset-password', requireSuperAdmin, async (req, res) =
     const targetPhone = tenant.phone || tenant.whatsapp_number || '';
 
     // 3. New password validation and hashing
-    const rawPassword = customPassword && customPassword.trim()
-      ? customPassword.trim()
-      : `Ezzy@${Math.floor(1000 + Math.random() * 9000)}`;
-
-    if (rawPassword.length < 6) {
-      return res.status(400).json({ error: 'Password must be at least 6 characters long' });
-    }
+    const rawPassword = (typeof customPassword === 'string' && customPassword.trim()) || generatePassword();
+    const problem = passwordProblem(rawPassword, targetEmail);
+    if (problem) return res.status(400).json({ error: problem });
 
     const passwordHash = await bcrypt.hash(rawPassword, 10);
 
-    // 4. Update password on tenants table
-    await query(`UPDATE tenants SET password_hash = $1 WHERE id = $2`, [passwordHash, id]);
-
-    // 5. Update password on users table
-    if (targetUser) {
-      await query(`UPDATE users SET password_hash = $1 WHERE id = $2`, [passwordHash, targetUser.id]);
-    } else {
-      await query(`
-        INSERT INTO users (tenant_id, email, password_hash, name, role, is_super_admin)
-        VALUES ($1, $2, $3, $4, 'ADMIN', FALSE)
-        ON CONFLICT (email) DO UPDATE SET password_hash = EXCLUDED.password_hash
-      `, [id, targetEmail.toLowerCase().trim(), passwordHash, targetName]);
-    }
+    // 4. Update the agency and its login together
+    await setAgencyPassword({
+      tenantId: id,
+      userId: targetUser?.id,
+      email: targetEmail.toLowerCase().trim(),
+      name: targetName,
+      passwordHash,
+    });
 
     const loginUrl = `${process.env.MAIN_CRM_URL || 'http://localhost:5173'}/login`;
-    let emailSent = false;
-    let emailError = null;
 
-    // 6. Send email if requested
-    if (sendEmail && targetEmail) {
-      try {
-        await sendCredentialsEmail({
-          to: targetEmail,
-          name: targetName,
-          agencyName: tenant.company_name || targetName,
-          password: rawPassword,
-          loginUrl,
-          isReset: true,
-        });
-        emailSent = true;
-      } catch (mErr) {
-        console.error('Failed to send reset password email:', mErr);
-        emailError = mErr.message;
-      }
-    }
+    // 5. Send email if requested
+    const delivery = await deliverCredentials(Boolean(sendEmail && targetEmail), {
+      to: targetEmail,
+      name: targetName,
+      agencyName: tenant.company_name || targetName,
+      password: rawPassword,
+      loginUrl,
+      isReset: true,
+    });
 
     return res.json({
       message: `Password reset successfully for ${tenant.company_name || targetName}`,
@@ -945,10 +879,10 @@ router.post('/tenants/:id/reset-password', requireSuperAdmin, async (req, res) =
         temporaryPassword: rawPassword,
         loginUrl,
       },
-      emailSent,
-      emailError,
+      ...delivery,
     });
   } catch (err) {
+    if (err.status === 409) return res.status(409).json({ error: err.message });
     console.error('Error resetting agent password:', err);
     return res.status(500).json({ error: err.message || 'Failed to reset password' });
   }

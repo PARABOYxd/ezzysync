@@ -33,6 +33,7 @@ import {
   User,
 } from 'lucide-react';
 import api, { CRM_LOGIN_URL } from '../api';
+import { generatePassword } from '../utils/password';
 
 export default function AccessRequestsTab({ onApproved }) {
   const [requests, setRequests] = useState([]);
@@ -284,7 +285,7 @@ export default function AccessRequestsTab({ onApproved }) {
       return;
     }
     setSelectedLead(lead);
-    const autoPass = `Ezzy@${Math.floor(1000 + Math.random() * 9000)}`;
+    const autoPass = generatePassword();
     setApproveForm({
       planId: 'FREE',
       trialDays: 30,
@@ -1790,7 +1791,7 @@ export default function AccessRequestsTab({ onApproved }) {
       {/* ============================================================== */}
       {/* APPROVAL & ACCOUNT PROVISIONING MODAL                          */}
       {/* ============================================================== */}
-      {approveModalOpen && selectedLead && selectedLead.status !== 'approved' && (
+      {approveModalOpen && selectedLead && (selectedLead.status !== 'approved' || approvedResult) && (
         <div className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
           <div className="bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 dark:border-zinc-800 pb-3">
@@ -1825,6 +1826,11 @@ export default function AccessRequestsTab({ onApproved }) {
                     {approvedResult.emailSent && (
                       <span className="block mt-1 font-semibold">
                         ✉️ Welcome & credentials email was automatically sent to {approvedResult.credentials?.email}.
+                      </span>
+                    )}
+                    {approvedResult.emailRequested && !approvedResult.emailSent && (
+                      <span role="alert" className="block mt-1 font-semibold text-rose-600 dark:text-rose-400">
+                        Email could not be sent. Please share these details yourself.
                       </span>
                     )}
                   </p>
@@ -1957,7 +1963,7 @@ export default function AccessRequestsTab({ onApproved }) {
                     />
                     <button
                       type="button"
-                      onClick={() => setApproveForm({ ...approveForm, customPassword: `Ezzy@${Math.floor(1000 + Math.random() * 9000)}` })}
+                      onClick={() => setApproveForm({ ...approveForm, customPassword: generatePassword() })}
                       className="px-3 py-2 bg-slate-100 dark:bg-zinc-800 hover:bg-slate-200 rounded-xl font-bold cursor-pointer"
                     >
                       Regenerate

@@ -100,6 +100,7 @@ async function sendCredentialsEmail({ to, name, agencyName, password, loginUrl, 
         },
         connectionTimeout: SMTP_TIMEOUT_MS,
         greetingTimeout: SMTP_TIMEOUT_MS,
+        socketTimeout: SMTP_TIMEOUT_MS,
       });
 
       const fromName = process.env.EMAIL_FROM_NAME || 'EzzySync HQ';
@@ -126,7 +127,6 @@ async function sendCredentialsEmail({ to, name, agencyName, password, loginUrl, 
   console.log(`To: ${to}`);
   console.log(`Subject: ${subject}`);
   console.log(`Portal: ${loginUrl}`);
-  console.log(`Password: ${password}`);
   console.log(`============================================================\n`);
 
   return { success: true, mode: 'dev_log' };
