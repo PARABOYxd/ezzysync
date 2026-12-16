@@ -514,6 +514,8 @@ async function assignChat(tenantId, chatId, assignedTo) {
 
 /** Deletes a chat and its cascaded messages while keeping linked leads/bookings intact. */
 async function deleteChat(tenantId, chatId) {
+  const followUpRepository = require('./followUpRepository');
+  await followUpRepository.cancelPendingFollowUpsForEntity(tenantId, { chatId }).catch(() => {});
   const { rows } = await query(
     `DELETE FROM whatsapp_chats WHERE tenant_id = $1 AND id = $2 RETURNING id`,
     [tenantId, chatId]
