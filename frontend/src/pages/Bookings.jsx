@@ -98,6 +98,7 @@ export default function Bookings() {
       await bookingService.deleteBooking(deleteTarget.bookingId);
       toast.success('Booking deleted.');
       setDeleteTarget(null);
+      window.dispatchEvent(new Event('followups:updated'));
       load();
     } catch {
       toast.error('Could not delete booking.');

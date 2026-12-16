@@ -279,6 +279,7 @@ export default function Leads() {
       await leadService.deleteLead(deleteTarget.leadId);
       toast.success('Lead deleted.');
       setDeleteTarget(null);
+      window.dispatchEvent(new Event('followups:updated'));
       load();
     } catch {
       toast.error('Could not delete lead.');
