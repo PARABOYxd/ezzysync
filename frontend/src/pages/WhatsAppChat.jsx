@@ -959,6 +959,7 @@ export default function WhatsAppChat() {
         setMobileView('list');
       }
       setDeleteTarget(null);
+      window.dispatchEvent(new Event('followups:updated'));
       toast.success('Chat deleted from Live Chat.');
     } catch (err) {
       toast.error(err.response?.data?.message || 'Could not delete this chat.');

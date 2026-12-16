@@ -2,6 +2,11 @@ const { query } = require('../config/db');
 const { appendDepartureDateFilter } = require('../utils/departureFilterSql');
 
 const FOLLOW_UP_DEPARTURE_EXPR = "COALESCE(NULLIF(l.departure_date, ''), NULLIF(b.departure, ''))";
+const ACTIVE_FOLLOW_UP_ENTITY_SQL = [
+  '(f.booking_id IS NULL OR (b.id IS NOT NULL AND b.deleted IS NOT TRUE))',
+  '(f.lead_id IS NULL OR (l.id IS NOT NULL AND l.deleted IS NOT TRUE))',
+  'NOT (f.lead_id IS NULL AND f.booking_id IS NULL AND c.id IS NULL)',
+].join(' AND ');
 
 function appendSharedFollowUpFilters({
   whereClauses,
@@ -59,6 +64,7 @@ async function listDueFollowUps(
     'f.tenant_id = $1',
     "f.status = 'pending'",
     'f.next_follow_up_date IS NOT NULL',
+    ACTIVE_FOLLOW_UP_ENTITY_SQL,
   ];
 
   if (overdue && dueToday) {
@@ -223,7 +229,7 @@ async function listCompletedFollowUps(
   { assignedTo, limit = 200, search, trip = '', departureDate = '', departureFrom = '', departureTo = '', completedSince = '' } = {}
 ) {
   const values = [tenantId];
-  const whereClauses = ['f.tenant_id = $1', "f.status = 'done'"];
+  const whereClauses = ['f.tenant_id = $1', "f.status = 'done'", ACTIVE_FOLLOW_UP_ENTITY_SQL];
 
   if (completedSince) {
     const parsed = new Date(completedSince);
@@ -288,14 +294,50 @@ async function markDone(tenantId, id, outcomeNote) {
   return rows[0];
 }
 
+async function cancelPendingFollowUpsForEntity(
+  tenantId,
+  { leadUuid = null, bookingUuid = null, chatId = null } = {}
+) {
+  const filters = [];
+  const params = [tenantId];
+
+  if (bookingUuid) {
+    params.push(bookingUuid);
+    filters.push(`booking_id = $${params.length}`);
+  }
+  if (leadUuid) {
+    params.push(leadUuid);
+    filters.push(`lead_id = $${params.length}`);
+  }
+  if (chatId) {
+    params.push(chatId);
+    filters.push(`(chat_id = $${params.length} AND lead_id IS NULL AND booking_id IS NULL)`);
+  }
+  if (filters.length === 0) return 0;
+
+  const { rowCount } = await query(
+    `UPDATE follow_up_logs
+     SET status = 'cancelled'
+     WHERE tenant_id = $1
+       AND status = 'pending'
+       AND (${filters.join(' OR ')})`,
+    params
+  );
+  return rowCount || 0;
+}
+
 /** All tenants with at least one pending due-today/overdue follow-up, for the daily digest cron. */
 async function listTenantsWithDueFollowUps() {
   const { rows } = await query(
     `SELECT DISTINCT f.tenant_id
      FROM follow_up_logs f
+     LEFT JOIN bookings b ON f.booking_id = b.id
+     LEFT JOIN leads l ON f.lead_id = l.id
+     LEFT JOIN whatsapp_chats c ON f.chat_id = c.id
      WHERE f.status = 'pending'
        AND f.next_follow_up_date IS NOT NULL
-       AND f.next_follow_up_date < (CURRENT_DATE + INTERVAL '1 day')`
+       AND f.next_follow_up_date < (CURRENT_DATE + INTERVAL '1 day')
+       AND ${ACTIVE_FOLLOW_UP_ENTITY_SQL}`
   );
   return rows.map((r) => r.tenant_id);
 }
@@ -306,5 +348,6 @@ module.exports = {
   markDone,
   rescheduleFollowUp,
   supersedePendingScheduledFollowUps,
+  cancelPendingFollowUpsForEntity,
   listTenantsWithDueFollowUps,
 };

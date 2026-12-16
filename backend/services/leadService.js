@@ -220,6 +220,8 @@ async function softDeleteLead(tenantId, leadId, updatedByUser) {
   const result = await updateLead(tenantId, leadId, { deleted: true }, updatedByUser);
   try {
     if (existing?.id) {
+      const followUpRepository = require('../repositories/followUpRepository');
+      await followUpRepository.cancelPendingFollowUpsForEntity(tenantId, { leadUuid: existing.id });
       await query(
         `UPDATE whatsapp_chats SET lead_id = NULL, updated_at = now() WHERE tenant_id = $1 AND lead_id = $2`,
         [tenantId, existing.id]

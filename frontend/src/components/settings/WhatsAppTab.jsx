@@ -1053,7 +1053,7 @@ export default function WhatsAppTab({ settings, setSettings }) {
                     ) : (
                       <div className="flex flex-wrap items-center gap-1 text-[10px] text-slate-500">
                         <span className="font-semibold text-slate-400">Variables:</span>
-                        {['name', 'trip', 'pax', 'date', 'company'].map((v) => (
+                        {['customer_name', 'trip', 'agent_name', 'pax', 'date', 'company'].map((v) => (
                           <button
                             key={v}
                             type="button"

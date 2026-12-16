@@ -1,7 +1,7 @@
-import React, { useEffect, useState, useCallback, useRef } from 'react';
+import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { useSearchParams, useNavigate, useLocation } from 'react-router-dom';
 import { buildWhatsAppChatNav } from '../utils/whatsappMessageFormatters';
-import { Plus, List, LayoutGrid, Phone, Mail, UserCheck, Upload, Send, History } from 'lucide-react';
+import { Plus, List, LayoutGrid, Phone, Mail, UserCheck, Upload, Send, History, AlertTriangle, Loader2 } from 'lucide-react';
 import { DragDropContext, Droppable, Draggable } from '@hello-pangea/dnd';
 import LeadFilters from '../components/lead/LeadFilters.jsx';
 import LeadTable from '../components/lead/LeadTable.jsx';
@@ -31,6 +31,14 @@ const STAGE_HEADER_STYLES = {
   Lost: 'bg-red-50/50 dark:bg-zinc-900 text-red-700 dark:text-red-400 border-red-100 dark:border-zinc-800',
 };
 
+const ALLOWED_PAGE_SIZES = [5, 10, 20, 50, 100];
+const MAX_BROADCAST_SELECT = 200;
+
+function normalizePageSize(raw) {
+  const n = Number.parseInt(raw, 10);
+  return ALLOWED_PAGE_SIZES.includes(n) ? n : 10;
+}
+
 export default function Leads() {
   const { user } = useAuth();
   const isTeamMember = user?.role === 'TEAM_MEMBER';
@@ -54,7 +62,7 @@ export default function Leads() {
       createdTo: searchParams.get('createdTo') || '',
       sort: searchParams.get('sort') || 'newest',
       page: Math.max(1, Number.parseInt(searchParams.get('page'), 10) || 1),
-      limit: Math.max(10, Number.parseInt(searchParams.get('limit'), 10) || 10),
+      limit: normalizePageSize(searchParams.get('limit')),
     };
   });
 
@@ -85,25 +93,111 @@ export default function Leads() {
   const [importOpen, setImportOpen] = useState(false);
   const [broadcastOpen, setBroadcastOpen] = useState(false);
   const [broadcastHistoryOpen, setBroadcastHistoryOpen] = useState(false);
-  const [selectedIds, setSelectedIds] = useState(new Set());
+  const [selectedMap, setSelectedMap] = useState(() => new Map());
+  const [selectingAllMatching, setSelectingAllMatching] = useState(false);
+  const [selectionWarning, setSelectionWarning] = useState('');
+  const [broadcastQuota, setBroadcastQuota] = useState(null);
 
   const toast = useToast();
 
+  const refreshQuota = useCallback(() => {
+    leadService.getBroadcastQuota().then(setBroadcastQuota).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    refreshQuota();
+  }, [refreshQuota]);
+
+  const selectedIds = useMemo(() => new Set(selectedMap.keys()), [selectedMap]);
+  const selectedLeads = useMemo(() => Array.from(selectedMap.values()), [selectedMap]);
+
+  const dailyLimit = broadcastQuota?.dailyLimit ?? 200;
+  const remainingToday = broadcastQuota?.remainingToday ?? dailyLimit;
+  const effectiveCap = Math.min(MAX_BROADCAST_SELECT, Math.max(remainingToday, 0));
+
+  const clearSelection = useCallback(() => {
+    setSelectedMap(new Map());
+    setSelectionWarning('');
+  }, []);
+
   const toggleSelect = (leadId) => {
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(leadId)) next.delete(leadId); else next.add(leadId);
+    setSelectionWarning('');
+    const row = leads.find((l) => l.leadId === leadId);
+    setSelectedMap((prev) => {
+      const next = new Map(prev);
+      if (next.has(leadId)) {
+        next.delete(leadId);
+        return next;
+      }
+      if (next.size >= MAX_BROADCAST_SELECT) {
+        toast.error(`You can select up to ${MAX_BROADCAST_SELECT} leads per broadcast.`);
+        return prev;
+      }
+      next.set(leadId, row || { leadId, customerName: '', phone: '' });
       return next;
     });
   };
+
   const toggleSelectAll = (ids, select) => {
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      ids.forEach((id) => (select ? next.add(id) : next.delete(id)));
+    setSelectionWarning('');
+    setSelectedMap((prev) => {
+      const next = new Map(prev);
+      if (!select) {
+        ids.forEach((id) => next.delete(id));
+        return next;
+      }
+      let hitLimit = false;
+      for (const id of ids) {
+        if (next.has(id)) continue;
+        if (next.size >= MAX_BROADCAST_SELECT) {
+          hitLimit = true;
+          break;
+        }
+        const row = leads.find((l) => l.leadId === id);
+        next.set(id, row || { leadId: id, customerName: '', phone: '' });
+      }
+      if (hitLimit) {
+        setSelectionWarning(`Selection capped at ${MAX_BROADCAST_SELECT} leads per broadcast.`);
+      }
       return next;
     });
   };
-  const selectedLeads = leads.filter((l) => selectedIds.has(l.leadId));
+
+  const handleSelectAllMatching = async () => {
+    if (selectingAllMatching) return;
+    setSelectingAllMatching(true);
+    try {
+      const cap = effectiveCap > 0 ? effectiveCap : MAX_BROADCAST_SELECT;
+      const data = await leadService.getBroadcastCandidates({ ...filters, cap });
+      const candidates = data?.leads || [];
+      if (candidates.length === 0) {
+        toast.error('No matching leads have a valid phone number.');
+        return;
+      }
+      const next = new Map();
+      for (const item of candidates) {
+        next.set(item.leadId, item);
+      }
+      setSelectedMap(next);
+
+      const notes = [];
+      if ((data.totalMatched || 0) > candidates.length) {
+        notes.push(`${data.totalMatched} leads matched — first ${candidates.length} unique leads selected (limit ${MAX_BROADCAST_SELECT}/batch, ${remainingToday} remaining today).`);
+      }
+      if ((data.duplicatesRemoved || 0) > 0) {
+        notes.push(`${data.duplicatesRemoved} duplicate phone number${data.duplicatesRemoved === 1 ? '' : 's'} skipped.`);
+      }
+      if ((data.missingPhoneSkipped || 0) > 0) {
+        notes.push(`${data.missingPhoneSkipped} without valid phone skipped.`);
+      }
+      setSelectionWarning(notes.join(' '));
+      toast.success(`Selected ${candidates.length} unique lead${candidates.length === 1 ? '' : 's'}.`);
+    } catch {
+      toast.error('Could not load matching leads.');
+    } finally {
+      setSelectingAllMatching(false);
+    }
+  };
 
   const changeViewMode = (mode) => {
     setViewMode(mode);
@@ -166,6 +260,8 @@ export default function Leads() {
           loadRef.current?.(); // Refresh the list
         } else if (data.type === 'LEAD_CREATED' || data.type === 'LEAD_UPDATED') {
           loadRef.current?.();
+        } else if (data.type === 'BROADCAST_UPDATED') {
+          refreshQuota();
         }
       } catch (err) {
         console.error('Error parsing WS message', err);
@@ -183,6 +279,7 @@ export default function Leads() {
       await leadService.deleteLead(deleteTarget.leadId);
       toast.success('Lead deleted.');
       setDeleteTarget(null);
+      window.dispatchEvent(new Event('followups:updated'));
       load();
     } catch {
       toast.error('Could not delete lead.');
@@ -223,7 +320,10 @@ export default function Leads() {
   }, {});
 
   const canCreate = usePermission('leads', 'create');
-  const handleFiltersChange = (newFilters) => setFilters({ ...newFilters, page: 1 });
+  const handleFiltersChange = (newFilters) => {
+    clearSelection();
+    setFilters({ ...newFilters, page: 1 });
+  };
 
   const handleOpenChat = (lead) => {
     if (!lead?.phone) {
@@ -327,20 +427,56 @@ export default function Leads() {
           </div>
 
           {selectedIds.size > 0 && (
-            <div className="flex items-center justify-between bg-brand-50 border border-brand-200 rounded-xl px-4 py-2.5">
-              <span className="text-xs font-semibold text-brand-700">{selectedIds.size} lead{selectedIds.size === 1 ? '' : 's'} selected</span>
-              <div className="flex items-center gap-2">
-                <button type="button" onClick={() => setSelectedIds(new Set())} className="text-xs text-slate-500 hover:text-slate-700">
-                  Clear
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setBroadcastOpen(true)}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold shadow-sm transition"
-                >
-                  <Send size={13} /> Message Selected
-                </button>
+            <div className="bg-brand-50 dark:bg-brand-950/20 border border-brand-200 dark:border-brand-800 rounded-xl px-4 py-2.5 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="font-bold text-brand-700 dark:text-brand-300">
+                    {selectedIds.size} / {MAX_BROADCAST_SELECT} selected
+                  </span>
+                  <span className="text-slate-500 dark:text-zinc-400">
+                    &middot; {Math.max(0, MAX_BROADCAST_SELECT - selectedIds.size)} batch slots left
+                    {broadcastQuota && (
+                      <>
+                        {' '}&middot; Daily limit:{' '}
+                        <strong className={remainingToday === 0 ? 'text-rose-600' : 'text-slate-700 dark:text-zinc-200'}>
+                          {remainingToday} / {dailyLimit} left today
+                        </strong>
+                      </>
+                    )}
+                  </span>
+                  {pagination.totalCount > selectedIds.size && selectedIds.size < MAX_BROADCAST_SELECT && (
+                    <button
+                      type="button"
+                      disabled={selectingAllMatching}
+                      onClick={handleSelectAllMatching}
+                      className="inline-flex items-center gap-1 font-bold text-brand-700 dark:text-brand-300 underline hover:text-brand-800 disabled:opacity-50 cursor-pointer"
+                    >
+                      {selectingAllMatching && <Loader2 size={12} className="animate-spin" />}
+                      {pagination.totalCount > MAX_BROADCAST_SELECT
+                        ? `Select first ${effectiveCap || MAX_BROADCAST_SELECT} matching (of ${pagination.totalCount})`
+                        : `Select all ${pagination.totalCount} matching leads`}
+                    </button>
+                  )}
+                </div>
+                <div className="flex items-center gap-2">
+                  <button type="button" onClick={clearSelection} className="text-xs text-slate-500 hover:text-slate-700 dark:hover:text-zinc-200 cursor-pointer">
+                    Clear
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBroadcastOpen(true)}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold shadow-sm transition cursor-pointer"
+                  >
+                    <Send size={13} /> Message Selected
+                  </button>
+                </div>
               </div>
+              {selectionWarning && (
+                <div className="flex items-start gap-2 text-xs text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/70 rounded-lg px-3 py-2">
+                  <AlertTriangle size={14} className="shrink-0 mt-0.5 text-amber-600" />
+                  <span>{selectionWarning}</span>
+                </div>
+              )}
             </div>
           )}
 
@@ -364,7 +500,9 @@ export default function Leads() {
               totalCount={pagination.totalCount}
               limit={filters.limit}
               itemName="leads"
+              pageSizeOptions={ALLOWED_PAGE_SIZES}
               onPageChange={(p) => setFilters((prev) => ({ ...prev, page: p }))}
+              onLimitChange={(nextLimit) => setFilters((prev) => ({ ...prev, limit: nextLimit, page: 1 }))}
               className="mt-4 bg-white dark:bg-zinc-900 p-4 rounded-xl border border-slate-100 dark:border-zinc-800 shadow-sm"
             />
           )}
@@ -475,7 +613,14 @@ export default function Leads() {
         open={broadcastOpen}
         onClose={() => setBroadcastOpen(false)}
         leads={selectedLeads}
-        onSent={() => setSelectedIds(new Set())}
+        onSent={() => {
+          clearSelection();
+          refreshQuota();
+        }}
+        onOpenHistory={() => {
+          setBroadcastOpen(false);
+          setBroadcastHistoryOpen(true);
+        }}
       />
       <BroadcastHistoryDrawer open={broadcastHistoryOpen} onClose={() => setBroadcastHistoryOpen(false)} />
     </div>

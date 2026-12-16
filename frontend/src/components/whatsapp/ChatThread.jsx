@@ -287,9 +287,11 @@ export default function ChatThread({
     const vars = {
       name: firstName || customerName || 'there',
       fullname: customerName || 'there',
+      customer_name: customerName || 'there',
       trip,
       pax,
       date,
+      agent_name: (selectedChat?.lead_assigned_to || user?.name || '').trim() || 'our team',
       company: company || 'our team',
     };
 

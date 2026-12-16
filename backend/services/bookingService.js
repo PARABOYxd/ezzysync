@@ -204,7 +204,15 @@ async function updateBooking(tenantId, bookingId, updates, updatedByUser) {
 }
 
 async function softDeleteBooking(tenantId, bookingId, updatedByUser) {
-  return updateBooking(tenantId, bookingId, { deleted: true }, updatedByUser);
+  const existing = await getBookingById(tenantId, bookingId);
+  const result = await updateBooking(tenantId, bookingId, { deleted: true }, updatedByUser);
+  try {
+    if (existing?.id) {
+      const followUpRepository = require('../repositories/followUpRepository');
+      await followUpRepository.cancelPendingFollowUpsForEntity(tenantId, { bookingUuid: existing.id });
+    }
+  } catch (e) {}
+  return result;
 }
 
 async function dashboardStats(tenantId, teamMemberName = null) {
