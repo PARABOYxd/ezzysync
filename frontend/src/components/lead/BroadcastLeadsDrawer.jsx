@@ -4,6 +4,7 @@ import Drawer from '../common/Drawer.jsx';
 import Button from '../ui/Button.jsx';
 import * as leadService from '../../services/leadService';
 import * as whatsappTemplateService from '../../services/whatsappTemplateService';
+import { useAuth } from '../../hooks/useAuth.jsx';
 import { useToast } from '../../hooks/useToast.jsx';
 
 const GENERIC_NAMES = new Set([
@@ -31,27 +32,30 @@ function isRealName(name) {
   return true;
 }
 
-function renderPreviewBody(body, lead) {
+function renderPreviewBody(body, lead, companyName = '') {
   let text = String(body || '');
   const real = isRealName(lead?.customerName) ? String(lead.customerName).trim() : '';
   if (real) {
-    text = text.replace(/\{\{\s*(?:customer_name|name|1)\s*\}\}/gi, real);
+    text = text.replace(/\{\{\s*(?:customer_name|name|fullname|1)\s*\}\}/gi, real);
   } else {
     text = text
       .replace(
-        /\b(Hi|Hello|Hey|Namaste|Dear)\s+\{\{\s*(?:customer_name|name|1)\s*\}\}/gi,
+        /\b(Hi|Hello|Hey|Namaste|Dear)\s+\{\{\s*(?:customer_name|name|fullname|1)\s*\}\}/gi,
         (_, greeting) => (greeting.toLowerCase() === 'dear' ? 'Dear Traveller' : greeting)
       )
-      .replace(/\{\{\s*(?:customer_name|name|1)\s*\}\}/gi, 'there');
+      .replace(/\{\{\s*(?:customer_name|name|fullname|1)\s*\}\}/gi, 'there');
   }
   return text
     .replace(/\{\{\s*(?:trip|interest)\s*\}\}/gi, (lead?.interest || '').trim() || 'your upcoming trip')
     .replace(/\{\{\s*(?:agent_name|assigned_to)\s*\}\}/gi, (lead?.assignedTo || '').trim() || 'our team')
+    .replace(/\{\{\s*company\s*\}\}/gi, String(companyName || '').trim() || 'our team')
     .trim();
 }
 
 export default function BroadcastLeadsDrawer({ open, onClose, leads, onSent, onOpenHistory }) {
   const toast = useToast();
+  const { user } = useAuth();
+  const companyName = (user?.companyName || user?.agencyName || user?.tenantName || '').trim();
   const [templates, setTemplates] = useState([]);
   const [templateId, setTemplateId] = useState('');
   const [sending, setSending] = useState(false);
@@ -287,7 +291,7 @@ export default function BroadcastLeadsDrawer({ open, onClose, leads, onSent, onO
               <div className="space-y-1">
                 <p className="text-[11px] font-semibold text-slate-500">Preview for first recipient:</p>
                 <div className="bg-[#dcf8c6] border border-emerald-200 rounded-2xl rounded-tl-none p-3 text-xs text-slate-800 whitespace-pre-wrap">
-                  {renderPreviewBody(selectedTemplate.body, uniqueLeads[0])}
+                  {renderPreviewBody(selectedTemplate.body, uniqueLeads[0], companyName)}
                 </div>
               </div>
             )}

@@ -88,7 +88,8 @@ async function updateBroadcastStatus(tenantId, broadcastId, { status, sentCount,
 
 async function listPendingRecipients(broadcastId) {
   const { rows } = await query(
-    `SELECT br.*, l.interest AS lead_interest, l.assigned_to AS lead_assigned_to, l.lead_id AS lead_code_ref
+    `SELECT br.*, l.interest AS lead_interest, l.assigned_to AS lead_assigned_to,
+            l.lead_id AS lead_code_ref, l.travelers AS lead_travelers, l.departure_date AS lead_departure_date
      FROM broadcast_recipients br
      LEFT JOIN leads l ON l.id = br.lead_id
      WHERE br.broadcast_id = $1 AND br.status = 'pending'
