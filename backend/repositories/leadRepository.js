@@ -54,15 +54,13 @@ async function updateLead(tenantId, leadId, merged, updatedAt, customerId) {
   return rows[0];
 }
 
-async function listLeadsPaged(params) {
-  const {
-    tenantId, page = 1, limit = 10, search = '', stage = '', stages = '', priority = '', assignedTo = '', sort = 'newest', includeDeleted = false,
-    createdFrom = '', createdTo = '', departureDate = '', departureFrom = '', departureTo = '', tripName = '',
-  } = params;
-
+function buildLeadFilterClause({
+  tenantId, search = '', stage = '', stages = '', priority = '', assignedTo = '', includeDeleted = false,
+  createdFrom = '', createdTo = '', departureDate = '', departureFrom = '', departureTo = '', tripName = '',
+}) {
   const values = [tenantId];
   let paramIndex = 2;
-  let whereClauses = ['tenant_id = $1'];
+  const whereClauses = ['tenant_id = $1'];
 
   if (!includeDeleted) whereClauses.push('deleted = FALSE');
 
@@ -120,8 +118,14 @@ async function listLeadsPaged(params) {
     whereClauses.push(`(${searchConditions.join(' AND ')})`);
   }
 
-  const whereSql = whereClauses.join(' AND ');
-  const orderSql = sort === 'oldest' ? 'ORDER BY created_at ASC' : 'ORDER BY created_at DESC';
+  return { whereSql: whereClauses.join(' AND '), values, paramIndex };
+}
+
+async function listLeadsPaged(params) {
+  const { page = 1, limit = 10, sort = 'newest' } = params;
+  const { whereSql, values, paramIndex: nextIdx } = buildLeadFilterClause(params);
+  let paramIndex = nextIdx;
+  const orderSql = sort === 'oldest' ? 'ORDER BY created_at ASC, id ASC' : 'ORDER BY created_at DESC, id DESC';
 
   const countRes = await query(`SELECT COUNT(*)::int as count FROM leads WHERE ${whereSql}`, values);
   const totalCount = countRes.rows[0]?.count || 0;
@@ -138,6 +142,60 @@ async function listLeadsPaged(params) {
   );
 
   return { leads: rows, totalCount };
+}
+
+/**
+ * Returns unique-phone broadcast candidates matching active lead filters
+ * (preserving order, skipping invalid/duplicate phones, never skipping opted_out).
+ */
+async function listBroadcastCandidates(tenantId, params = {}, { cap = 200 } = {}) {
+  const safeCap = Math.min(Math.max(1, Number.parseInt(cap, 10) || 200), 200);
+  const { whereSql, values } = buildLeadFilterClause({ ...params, tenantId });
+  const orderSql = params.sort === 'oldest' ? 'ORDER BY created_at ASC, id ASC' : 'ORDER BY created_at DESC, id DESC';
+
+  const { rows } = await query(
+    `SELECT lead_id, customer_name, phone, interest, assigned_to
+     FROM leads
+     WHERE ${whereSql}
+     ${orderSql}
+     LIMIT 5000`,
+    values
+  );
+
+  const seenPhones = new Set();
+  const uniqueLeads = [];
+  let duplicatesRemoved = 0;
+  let missingPhoneSkipped = 0;
+
+  for (const r of rows) {
+    const digits = String(r.phone || '').replace(/\D/g, '');
+    if (digits.length < 7) {
+      missingPhoneSkipped += 1;
+      continue;
+    }
+    const phoneKey = digits.length >= 10 ? digits.slice(-10) : digits;
+    if (seenPhones.has(phoneKey)) {
+      duplicatesRemoved += 1;
+      continue;
+    }
+    seenPhones.add(phoneKey);
+    uniqueLeads.push({
+      leadId: r.lead_id,
+      customerName: r.customer_name || '',
+      phone: r.phone || '',
+      interest: r.interest || '',
+      assignedTo: r.assigned_to || '',
+    });
+  }
+
+  return {
+    leads: uniqueLeads.slice(0, safeCap),
+    totalMatched: rows.length,
+    uniquePhoneCount: uniqueLeads.length,
+    duplicatesRemoved,
+    missingPhoneSkipped,
+    capped: uniqueLeads.length > safeCap,
+  };
 }
 
 /** All non-deleted leads grouped by stage, for the Kanban pipeline (Phase 3). */
@@ -537,6 +595,7 @@ module.exports = {
   insertLead,
   updateLead,
   listLeadsPaged,
+  listBroadcastCandidates,
   listLeadsForPipeline,
   updateStage,
   listFollowUps,
