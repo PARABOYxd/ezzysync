@@ -20,6 +20,12 @@ export const bulkImportLeads = (rows) => api.post('/leads/bulk-import', { rows }
 export const broadcastToLeads = (leadIds, templateId) =>
   api.post('/leads/broadcast', { leadIds, templateId }).then((r) => r.data);
 
+export const getBroadcastCandidates = (params) =>
+  api.get('/leads/broadcast-candidates', { params }).then((r) => r.data);
+
+export const cancelBroadcast = (broadcastId) =>
+  api.post(`/leads/broadcasts/${broadcastId}/cancel`).then((r) => r.data);
+
 export const getBroadcastHistory = () => api.get('/leads/broadcasts').then((r) => r.data.broadcasts || []);
 export const getBroadcastDetail = (broadcastId) => api.get(`/leads/broadcasts/${broadcastId}`).then((r) => r.data);
 export const getBroadcastQuota = () => api.get('/leads/broadcast-quota').then((r) => r.data);

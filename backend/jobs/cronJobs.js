@@ -8,6 +8,7 @@ const emailService = require('../services/emailService');
 const reminderService = require('../services/reminderService');
 const leadSheetService = require('../services/leadSheetService');
 const metaLeadService = require('../services/metaLeadService');
+const broadcastService = require('../services/broadcastService');
 const logger = require('../utils/logger').child({ module: 'cron' });
 
 /**
@@ -123,6 +124,24 @@ function initScheduler() {
   leadRepository.recomputeAllPriorities()
     .then((updated) => logger.info({ updated }, 'Initial lead priority recompute complete'))
     .catch((err) => logger.error({ err }, 'Error running initial lead priority recompute'));
+
+  // Job 7: Resume any interrupted queued/running broadcasts after boot or crash.
+  const bootBroadcastTimer = setTimeout(() => {
+    broadcastService.resumePendingBroadcasts()
+      .then((tenants) => {
+        if (tenants > 0) logger.info({ tenants }, 'Resumed pending broadcasts');
+      })
+      .catch((err) => logger.error({ err }, 'Error resuming pending broadcasts'));
+  }, 5000);
+  bootBroadcastTimer.unref?.();
+
+  cron.schedule('*/5 * * * *', async () => {
+    try {
+      await broadcastService.resumePendingBroadcasts();
+    } catch (err) {
+      logger.error({ err }, 'Error checking pending broadcasts');
+    }
+  });
 }
 
 /**

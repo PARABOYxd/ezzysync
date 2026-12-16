@@ -8,9 +8,11 @@ export default function Pagination({
   limit = 10,
   itemName = 'records',
   onPageChange,
+  onLimitChange,
+  pageSizeOptions = [5, 10, 20, 50, 100],
   className = '',
 }) {
-  if (totalCount === 0 || totalPages <= 1) return null;
+  if (totalCount === 0 || (totalPages <= 1 && !onLimitChange)) return null;
 
   const start = Math.min((currentPage - 1) * limit + 1, totalCount);
   const end = Math.min(currentPage * limit, totalCount);
@@ -35,13 +37,34 @@ export default function Pagination({
     <div
       className={`flex flex-col sm:flex-row justify-between items-center gap-3 pt-3 text-xs text-slate-500 dark:text-zinc-400 ${className}`}
     >
-      <div className="text-center sm:text-left">
-        Showing <span className="font-semibold text-slate-700 dark:text-zinc-200">{start}</span> to{' '}
-        <span className="font-semibold text-slate-700 dark:text-zinc-200">{end}</span> of{' '}
-        <span className="font-semibold text-slate-700 dark:text-zinc-200">{totalCount}</span> {itemName}
+      <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2.5">
+        <span>
+          Showing <span className="font-semibold text-slate-700 dark:text-zinc-200">{start}</span> to{' '}
+          <span className="font-semibold text-slate-700 dark:text-zinc-200">{end}</span> of{' '}
+          <span className="font-semibold text-slate-700 dark:text-zinc-200">{totalCount}</span> {itemName}
+        </span>
+
+        {onLimitChange && (
+          <label className="inline-flex items-center gap-1.5 text-slate-500 dark:text-zinc-400">
+            <span>Show</span>
+            <select
+              aria-label="Rows per page"
+              value={limit}
+              onChange={(e) => onLimitChange(Number(e.target.value))}
+              className="rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2 py-1 text-xs font-semibold text-slate-700 dark:text-zinc-200 outline-none focus:border-brand-500 cursor-pointer"
+            >
+              {pageSizeOptions.map((opt) => (
+                <option key={opt} value={opt}>
+                  {opt}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
       </div>
 
-      <div className="flex items-center gap-1 flex-wrap justify-center">
+      {totalPages > 1 && (
+        <div className="flex items-center gap-1 flex-wrap justify-center">
         <button
           type="button"
           disabled={currentPage <= 1}
@@ -88,7 +111,8 @@ export default function Pagination({
           <span className="hidden sm:inline">Next</span>
           <ChevronRight size={14} />
         </button>
-      </div>
+        </div>
+      )}
     </div>
   );
 }
