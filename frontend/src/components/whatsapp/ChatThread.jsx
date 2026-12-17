@@ -136,7 +136,9 @@ export default function ChatThread({
     const el = composerRef.current;
     if (!el) return;
     el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, 128)}px`;
+    const nextHeight = Math.min(el.scrollHeight, 128);
+    el.style.height = `${nextHeight}px`;
+    el.style.overflowY = el.scrollHeight > 128 ? 'auto' : 'hidden';
   }, [inputText, selectedChat?.id]);
 
   useLayoutEffect(() => {
@@ -494,7 +496,7 @@ export default function ChatThread({
         </div>
       )}
 
-      <div ref={scrollBoxRef} className="flex-1 min-h-0 px-3 sm:px-6 py-3 sm:py-5 overflow-y-auto space-y-2">
+      <div ref={scrollBoxRef} className="flex-1 min-h-0 px-3 sm:px-6 py-3 sm:py-5 overflow-y-auto space-y-2 [transform:translateZ(0)]">
         {selectedChat?.isDraft && messages.length === 0 && (
           <div className="flex justify-center pt-4 pb-2">
             <span className="px-3.5 py-1.5 rounded-full bg-white/90 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 text-[11px] text-slate-500 dark:text-slate-400 shadow-xs text-center">
@@ -940,7 +942,7 @@ export default function ChatThread({
         )}
 
 
-        <div className="relative flex-1">
+        <div className="relative flex-1 min-w-0">
           {/* Quick reply picker. Anchored above the composer so it does
               not push the thread around as it opens and closes. */}
           {quickReplyQuery !== null && (
@@ -974,7 +976,7 @@ export default function ChatThread({
             ref={composerRef}
             rows={1}
             enterKeyHint="enter"
-            placeholder="Type a message, or / for a quick reply..."
+            placeholder="Message or /quick reply..."
             value={inputText}
             onChange={(e) => handleComposerChange(e.target.value)}
             onKeyDown={(e) => {
@@ -1003,12 +1005,12 @@ export default function ChatThread({
                 }
               }
             }}
-            className="block w-full px-4 py-2.5 text-xs leading-relaxed rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500 text-slate-800 dark:text-slate-200 resize-none max-h-32 overflow-y-auto"
+            className="block w-full px-3 sm:px-4 py-2 sm:py-2.5 text-xs leading-snug rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500 text-slate-800 dark:text-slate-200 resize-none max-h-32 overflow-y-hidden"
           />
         </div>
 
-        {/* Emoji picker */}
-        <div className="relative shrink-0">
+        {/* Emoji picker (desktop; mobile keyboards include native emoji picker) */}
+        <div className="relative shrink-0 hidden sm:block">
           {emojiOpen && (
             <>
               <div className="fixed inset-0 z-10" onClick={() => setEmojiOpen(false)} />
