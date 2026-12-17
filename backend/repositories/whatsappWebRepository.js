@@ -1,4 +1,5 @@
 const { query } = require('../config/db');
+const { escapeLike } = require('../utils/sqlSearch');
 
 /**
  * Every database statement for the WhatsApp Web (Baileys) feature.
@@ -455,19 +456,27 @@ async function listChats(tenantId, search, user = null, { limit = 100, offset = 
   // If user is a TEAM_MEMBER and lacks whatsapp.viewAll permission,
   // scope chats to those where lead, booking, or chat is assigned to them
   if (user && shouldScopeToSelf(user, 'whatsapp')) {
-    params.push(`%${user.name || user.email}%`);
+    params.push(`%${escapeLike(user.name || user.email)}%`);
     const pIdx = params.length;
     sql += ` AND (
-      l.assigned_to ILIKE $${pIdx}
-      OR b.team_member ILIKE $${pIdx}
-      OR c.assigned_to ILIKE $${pIdx}
+      l.assigned_to ILIKE $${pIdx} ESCAPE '\\'
+      OR b.team_member ILIKE $${pIdx} ESCAPE '\\'
+      OR c.assigned_to ILIKE $${pIdx} ESCAPE '\\'
     )`;
   }
 
   if (search && search.trim()) {
-    params.push(`%${search.trim()}%`);
+    const rawSearch = search.trim();
+    params.push(`%${escapeLike(rawSearch)}%`);
     const sIdx = params.length;
-    sql += ` AND (c.customer_name ILIKE $${sIdx} OR l.customer_name ILIKE $${sIdx} OR b.customer_name ILIKE $${sIdx} OR c.phone ILIKE $${sIdx} OR c.last_message ILIKE $${sIdx})`;
+    const digits = rawSearch.replace(/\D/g, '');
+    let phoneClause = '';
+    if (digits.length >= 4) {
+      params.push(`%${digits}%`);
+      const pdIdx = params.length;
+      phoneClause = ` OR regexp_replace(COALESCE(c.phone, ''), '[^0-9]', '', 'g') LIKE $${pdIdx}`;
+    }
+    sql += ` AND (c.customer_name ILIKE $${sIdx} ESCAPE '\\' OR l.customer_name ILIKE $${sIdx} ESCAPE '\\' OR b.customer_name ILIKE $${sIdx} ESCAPE '\\' OR c.phone ILIKE $${sIdx} ESCAPE '\\' OR c.last_message ILIKE $${sIdx} ESCAPE '\\'${phoneClause})`;
   }
 
   const safeLimit = Math.min(Math.max(Number.parseInt(limit, 10) || 100, 1), 250);

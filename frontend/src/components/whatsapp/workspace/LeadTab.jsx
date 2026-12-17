@@ -35,9 +35,11 @@ export default function LeadTab({
       .catch(() => { if (alive) setLead(null); })
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
-    // Re-read when the chat's context shows the lead changed underneath us:
-    // a quick edit in the header, an edit in Details, or AI auto-fill.
-  }, [leadId, refreshToken, chat.lead_stage, chat.lead_assigned_to, chat.lead_interest, chat.customer_name]);
+    // Re-read when the chat's context shows the lead or linked booking changed underneath us.
+  }, [
+    leadId, refreshToken, chat.lead_stage, chat.lead_assigned_to, chat.lead_interest,
+    chat.customer_name, chat.booking_members, chat.booking_departure, chat.booking_trip,
+  ]);
 
   const hasLinkedBooking = Boolean(
     chat.booking_uuid || chat.formatted_booking_id || chat.booking_trip || chat.lead_converted_booking_id || lead?.convertedBookingId
@@ -101,9 +103,24 @@ export default function LeadTab({
               <div className="space-y-2 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700">
                 <Detail icon={Target} label="Customer" value={lead?.customerName || chat.customer_name} />
                 <Detail icon={Users} label="Phone" value={lead?.phone || chat.phone} />
-                <Detail icon={Target} label="Looking for" value={lead?.interest} />
-                <Detail icon={Users} label="Travellers" value={lead?.travelers ? `${lead.travelers} pax` : ''} />
-                <Detail icon={CalendarDays} label="Travel" value={lead?.departureDate ? new Date(lead.departureDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : ''} />
+                <Detail icon={Target} label="Looking for" value={hasLinkedBooking ? (chat.booking_trip || lead?.interest) : lead?.interest} />
+                <Detail
+                  icon={Users}
+                  label="Travellers"
+                  value={
+                    hasLinkedBooking && chat.booking_members
+                      ? `${chat.booking_members} pax`
+                      : (lead?.travelers ? `${lead.travelers} pax` : '')
+                  }
+                />
+                <Detail
+                  icon={CalendarDays}
+                  label="Travel"
+                  value={(() => {
+                    const dep = (hasLinkedBooking && chat.booking_departure) ? chat.booking_departure : lead?.departureDate;
+                    return dep ? new Date(dep).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+                  })()}
+                />
                 {chat.booking_pickup && <Detail icon={MapPin} label="Pickup" value={chat.booking_pickup} />}
                 <Detail icon={FileText} label="Notes" value={lead?.notes} />
               </div>

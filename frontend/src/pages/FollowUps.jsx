@@ -742,7 +742,7 @@ export default function FollowUps() {
   };
 
   const renderCustomer = (row) => (
-    <div className="min-w-0 max-w-[175px]">
+    <div className="min-w-0 max-w-[135px]">
       {row.sourceType === 'lead' ? (
         <button
           type="button"
@@ -852,9 +852,9 @@ export default function FollowUps() {
             disabled={isBusy}
             onClick={() => handleRetryTomorrow(row)}
             title="Mark as No Answer & reschedule follow-up for tomorrow"
-            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200/80 hover:bg-amber-100 dark:bg-amber-950/30 dark:text-amber-300 dark:border-amber-900/50 shrink-0 disabled:opacity-50 cursor-pointer"
+            className="inline-flex items-center gap-1 px-1.5 py-1 rounded-lg text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200/80 hover:bg-amber-100 dark:bg-amber-950/30 dark:text-amber-300 dark:border-amber-900/50 shrink-0 disabled:opacity-50 cursor-pointer"
           >
-            {retryingId === row.id ? <Loader2 size={12} className="animate-spin" /> : <PhoneOff size={12} />}
+            {retryingId === row.id ? <Loader2 size={11} className="animate-spin" /> : <PhoneOff size={11} />}
             <span>No Answer</span>
           </button>
         )}
@@ -863,16 +863,16 @@ export default function FollowUps() {
             type="button"
             disabled={isBusy}
             onClick={() => handleDoneClick(row)}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-[#F97316] text-white hover:bg-[#ea580c] shrink-0 shadow-sm disabled:opacity-50 cursor-pointer"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold bg-[#F97316] text-white hover:bg-[#ea580c] shrink-0 shadow-sm disabled:opacity-50 cursor-pointer"
           >
-            <Check size={13} /> Done
+            <Check size={12} /> Done
           </button>
         ) : (
           <button
             type="button"
             disabled={isBusy}
             onClick={() => handleDoneClick(row, { isReschedule: true })}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-zinc-800 dark:text-zinc-200 shrink-0 disabled:opacity-50 cursor-pointer"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-zinc-800 dark:text-zinc-200 shrink-0 disabled:opacity-50 cursor-pointer"
           >
             <CalendarClock size={12} /> Reschedule
           </button>
@@ -1061,20 +1061,20 @@ export default function FollowUps() {
         <div className="hidden md:block">
           <Table>
             <Thead>
-              <Th className="px-3 py-2.5">Customer</Th>
-              <Th className="px-3 py-2.5">Interest</Th>
-              <Th className="px-3 py-2.5">Note / Action</Th>
-              {!isTeamMember && <Th className="px-3 py-2.5">Assigned To</Th>}
-              <Th className="px-3 py-2.5">Status</Th>
-              <Th className="px-3 py-2.5">Due</Th>
-              <Th className="px-3 py-2.5 text-right">Actions</Th>
+              <Th className="px-2 py-2.5">Customer</Th>
+              <Th className="px-2 py-2.5">Interest</Th>
+              <Th className="px-2 py-2.5">Note / Action</Th>
+              {!isTeamMember && <Th className="px-2 py-2.5">Owner</Th>}
+              <Th className="px-2 py-2.5">Status</Th>
+              <Th className="px-2 py-2.5">Due</Th>
+              <Th className="px-2 py-2.5 text-right">Actions</Th>
             </Thead>
             <Tbody>
               {loading && <SkeletonTableRows rows={6} cols={isTeamMember ? 6 : 7} />}
               {!loading && pagedRows.map((row) => (
                 <Tr key={row.id}>
-                  <Td className="px-3 py-2.5">{renderCustomer(row)}</Td>
-                  <Td className="px-3 py-2.5 text-slate-500 dark:text-zinc-400 max-w-[180px]">
+                  <Td className="px-2 py-2.5">{renderCustomer(row)}</Td>
+                  <Td className="px-2 py-2.5 text-slate-500 dark:text-zinc-400 max-w-[135px]">
                     <span className="block truncate font-medium text-slate-700 dark:text-zinc-300" title={row.interest || ''}>
                       {row.interest || '-'}
                     </span>
@@ -1085,20 +1085,20 @@ export default function FollowUps() {
                       </div>
                     )}
                   </Td>
-                  <Td className="px-3 py-2.5 text-slate-500 dark:text-zinc-400 whitespace-normal max-w-[220px]">
+                  <Td className="px-2 py-2.5 text-slate-500 dark:text-zinc-400 whitespace-normal max-w-[155px]">
                     <span className="flex items-start gap-1.5">
                       <span className="mt-0.5 shrink-0">{getActivityIcon(row.activityType)}</span>
-                      <span className="line-clamp-2" title={row.note}>{row.note}</span>
+                      <span className="line-clamp-2 text-xs" title={row.note}>{row.note}</span>
                     </span>
                   </Td>
                   {!isTeamMember && (
-                    <Td className="px-3 py-2.5 text-slate-500 dark:text-zinc-400 max-w-[110px]">
-                      <span className="block truncate" title={row.assignedTo || ''}>{row.assignedTo || '-'}</span>
+                    <Td className="px-2 py-2.5 text-slate-500 dark:text-zinc-400 max-w-[85px]">
+                      <span className="block truncate text-xs" title={row.assignedTo || ''}>{row.assignedTo || '-'}</span>
                     </Td>
                   )}
-                  <Td className="px-3 py-2.5"><FollowUpStatusBadge status={row.status} /></Td>
-                  <Td className="px-3 py-2.5 whitespace-nowrap">{renderDue(row)}</Td>
-                  <Td className="px-3 py-2.5">{renderActions(row, { compact: true })}</Td>
+                  <Td className="px-2 py-2.5"><FollowUpStatusBadge status={row.status} /></Td>
+                  <Td className="px-2 py-2.5 whitespace-nowrap">{renderDue(row)}</Td>
+                  <Td className="px-2 py-2.5">{renderActions(row, { compact: true })}</Td>
                 </Tr>
               ))}
             </Tbody>

@@ -1,4 +1,5 @@
 const { query } = require('../config/db');
+const { buildTokenPredicate } = require('../utils/sqlSearch');
 
 /** Confirms a booking/batch id the caller supplied actually belongs to this
  * tenant, before it gets stored on an expense row. Without this, an expense
@@ -77,10 +78,14 @@ async function listExpenses(tenantId, filters = {}) {
   if (search && search.trim() !== '') {
     const tokens = search.trim().split(/\s+/).filter(Boolean);
     const searchTarget = "CONCAT_WS(' ', e.title, e.vendor_name, b.booking_id, b.customer_name, t.batch_id, t.name)";
-    const searchConditions = tokens.map((token) => {
-      values.push(`%${token}%`);
-      return `${searchTarget} ILIKE $${paramIndex++}`;
-    });
+    const searchConditions = tokens.map((token) =>
+      buildTokenPredicate({
+        token,
+        searchTarget,
+        values,
+        nextParamIndex: () => paramIndex++,
+      })
+    );
     whereClauses.push(`(${searchConditions.join(' AND ')})`);
   }
 

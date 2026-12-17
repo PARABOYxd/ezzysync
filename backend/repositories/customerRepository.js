@@ -1,4 +1,5 @@
 const { query } = require('../config/db');
+const { buildTokenPredicate } = require('../utils/sqlSearch');
 
 /**
  * Creates or refreshes the customer rollup row for a given phone number
@@ -83,10 +84,15 @@ async function listCustomersPaged({ tenantId, page = 1, limit = 10, search = '' 
   if (search && search.trim()) {
     const tokens = search.trim().split(/\s+/).filter(Boolean);
     const searchTarget = "CONCAT_WS(' ', name, email, phone)";
-    const searchConditions = tokens.map((token) => {
-      values.push(`%${token}%`);
-      return `${searchTarget} ILIKE $${paramIndex++}`;
-    });
+    const searchConditions = tokens.map((token) =>
+      buildTokenPredicate({
+        token,
+        searchTarget,
+        phoneExpr: 'phone',
+        values,
+        nextParamIndex: () => paramIndex++,
+      })
+    );
     whereSql += ` AND (${searchConditions.join(' AND ')})`;
   }
 

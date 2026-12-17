@@ -21,11 +21,12 @@ import { usePermission } from '../hooks/usePermission.js';
 import { useAuth } from '../hooks/useAuth.jsx';
 import { resolveWebSocketUrl } from '../hooks/useTenantWebSocket';
 
-const STAGES = ['New', 'Contacted', 'Negotiating', 'Won', 'Lost'];
+const STAGES = ['New', 'Contacted', 'Qualified', 'Negotiating', 'Won', 'Lost'];
 
 const STAGE_HEADER_STYLES = {
   New: 'bg-blue-50/50 dark:bg-zinc-900 text-blue-700 dark:text-blue-400 border-blue-100 dark:border-zinc-800',
   Contacted: 'bg-indigo-50/50 dark:bg-zinc-900 text-indigo-700 dark:text-indigo-400 border-indigo-100 dark:border-zinc-800',
+  Qualified: 'bg-amber-50/50 dark:bg-zinc-900 text-amber-700 dark:text-amber-400 border-amber-100 dark:border-zinc-800',
   Negotiating: 'bg-[#FFF7ED] dark:bg-zinc-900 text-[#F97316] border-[#FFEDD5] dark:border-zinc-800',
   Won: 'bg-emerald-50/50 dark:bg-zinc-900 text-emerald-700 dark:text-emerald-400 border-emerald-100 dark:border-zinc-800',
   Lost: 'bg-red-50/50 dark:bg-zinc-900 text-red-700 dark:text-red-400 border-red-100 dark:border-zinc-800',
@@ -81,10 +82,33 @@ export default function Leads() {
 
   const [formOpen, setFormOpen] = useState(false);
   const [editingLead, setEditingLead] = useState(null);
+  const [savedNewDraft, setSavedNewDraft] = useState(null);
   const [viewingLead, setViewingLead] = useState(null);
   const [convertingLead, setConvertingLead] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
+
+  // Sync external URL navigation (e.g. ?search=LD-123&edit=LD-123) without fighting local filters
+  useEffect(() => {
+    const urlSearch = searchParams.get('search') || '';
+    const editId = searchParams.get('edit');
+    if (urlSearch && urlSearch !== filters.search) {
+      setFilters((prev) => ({ ...prev, search: urlSearch, page: 1 }));
+    }
+    if (editId) {
+      leadService.getLead(editId)
+        .then((l) => {
+          if (l) {
+            setEditingLead(l);
+            setFormOpen(true);
+          }
+        })
+        .catch(() => {});
+      const cleaned = new URLSearchParams(searchParams);
+      cleaned.delete('edit');
+      setSearchParams(cleaned, { replace: true });
+    }
+  }, [location.search]);
 
   const [poolCount, setPoolCount] = useState(0);
   const [poolOpen, setPoolOpen] = useState(false);
@@ -413,7 +437,7 @@ export default function Leads() {
             <History size={16} /> <span className="hidden sm:inline">Broadcast History</span>
           </button>
           {canCreate && (
-            <button className="btn-primary" onClick={() => { setEditingLead(null); setFormOpen(true); }}>
+            <button className="btn-primary" onClick={() => { setEditingLead(null); setSavedNewDraft(null); setFormOpen(true); }}>
               <Plus size={16} /> Add Lead
             </button>
           )}
@@ -541,7 +565,7 @@ export default function Leads() {
                                 >
                                   <div className="flex items-start justify-between gap-2">
                                     <p className="font-semibold text-slate-800 dark:text-zinc-100 text-sm truncate">{lead.customerName}</p>
-                                    <LeadPriorityBadge priority={lead.priority} />
+                                    <LeadPriorityBadge priority={lead.priority} stage={lead.stage} />
                                   </div>
                                   <p className="text-xs text-slate-500 dark:text-zinc-400 truncate mt-0.5">{lead.interest || 'General inquiry'}</p>
                                   {(lead.departureDate || lead.travelers) && (
@@ -575,7 +599,30 @@ export default function Leads() {
       )}
 
       <ImportLeadsDrawer open={importOpen} onClose={() => setImportOpen(false)} onImported={load} />
-      <LeadFormDrawer open={formOpen} lead={editingLead} onClose={() => setFormOpen(false)} onSaved={load} onConvert={setConvertingLead} />
+      <LeadFormDrawer
+        open={formOpen}
+        lead={editingLead}
+        savedDraft={savedNewDraft}
+        onRestoreDraft={() => {
+          setEditingLead(null);
+          setFormOpen(true);
+        }}
+        onOpenExistingLead={(existingLead, draftForm) => {
+          setSavedNewDraft(draftForm);
+          setEditingLead(existingLead);
+          setFilters((prev) => ({ ...prev, search: existingLead.leadId, page: 1 }));
+          setFormOpen(true);
+        }}
+        onClose={() => {
+          setFormOpen(false);
+          setSavedNewDraft(null);
+        }}
+        onSaved={() => {
+          setSavedNewDraft(null);
+          load();
+        }}
+        onConvert={setConvertingLead}
+      />
       <LeadViewDrawer
         open={!!viewingLead}
         lead={viewingLead}

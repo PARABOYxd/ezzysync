@@ -33,6 +33,7 @@ const emptyForm = {
   pickupTime: '', pickupLocation: '', dropLocation: '', voucherNotes: '',
   transports: [],
   hotelsStay: [],
+  sendConfirmation: false,
 };
 
 export default function BookingFormDrawer({ open, onClose, onSaved, booking }) {
@@ -130,6 +131,7 @@ export default function BookingFormDrawer({ open, onClose, onSaved, booking }) {
 
       setForm(initialForm);
       setErrors({});
+      setLargeGroupConfirmed(false);
       setActiveTab('customer');
       setTripOther(false);
 
@@ -156,14 +158,24 @@ export default function BookingFormDrawer({ open, onClose, onSaved, booking }) {
     }
   }, [open]);
 
-  const totalAmount = Number(form.members || 0) * Number(form.pricePerPerson || 0);
-  const remaining = Math.max(totalAmount - Number(form.paid || 0), 0);
+  const totalAmount = Math.max(0, Number(form.members || 0)) * Math.max(0, Number(form.pricePerPerson || 0));
+  const remaining = Math.max(totalAmount - Math.max(0, Number(form.paid || 0)), 0);
   const canEditPhone = usePermission('bookings', 'editPhone');
+  const [largeGroupConfirmed, setLargeGroupConfirmed] = useState(false);
+
+  const NON_NEGATIVE_FIELDS = new Set([
+    'members', 'pricePerPerson', 'paid',
+    'vendorHotelCost', 'vendorFlightCost', 'vendorTransportCost', 'vendorOtherCost',
+  ]);
 
   const set = (key) => (e) => {
     let val = e.target.value;
     if (key === 'phone' || key === 'emergencyContact') {
       val = val.replace(/[^0-9+\-\s()]/g, '');
+    } else if (NON_NEGATIVE_FIELDS.has(key)) {
+      if (typeof val === 'string' && val.includes('-')) val = val.replace(/-/g, '');
+      if (val !== '' && Number(val) < 0) val = '0';
+      if (key === 'members') setLargeGroupConfirmed(false);
     }
 
     setForm((prev) => {
@@ -223,17 +235,20 @@ export default function BookingFormDrawer({ open, onClose, onSaved, booking }) {
       return;
     }
     const validationErrors = validateBookingForm(form, { isEdit, previousStatus: booking?.travelStatus });
+    if (Number(form.members || 0) > 50 && !largeGroupConfirmed) {
+      validationErrors.members = `Confirm large group size (${form.members} travelers) below before saving.`;
+    }
     setErrors(validationErrors);
     if (Object.keys(validationErrors).length > 0) {
       // Direct user to the first tab with an error
-      if (!form.customerName || !isValidEmail(form.email) || !isValidPhone(form.phone)) {
+      if (validationErrors.customerName || validationErrors.email || validationErrors.phone) {
         setActiveTab('customer');
-      } else if (!form.trip || !form.departure || !form.members) {
+      } else if (validationErrors.trip || validationErrors.departure || validationErrors.members) {
         setActiveTab('trip');
       } else {
         setActiveTab('financials');
       }
-      toast.error('Please fix validation errors on the form before saving.');
+      toast.error(Object.values(validationErrors)[0] || 'Please fix validation errors on the form before saving.');
       return;
     }
     setSaving(true);
@@ -272,6 +287,7 @@ export default function BookingFormDrawer({ open, onClose, onSaved, booking }) {
         vendorFlightCost: Number(form.vendorFlightCost || 0),
         vendorTransportCost: Number(form.vendorTransportCost || 0),
         vendorOtherCost: Number(form.vendorOtherCost || 0),
+        sendConfirmation: Boolean(form.sendConfirmation),
       };
       if (isEdit) {
         await bookingService.updateBooking(booking.bookingId, payload);
@@ -395,6 +411,8 @@ export default function BookingFormDrawer({ open, onClose, onSaved, booking }) {
               hotels={hotels}
               batches={batches}
               teamMembers={teamMembers}
+              largeGroupConfirmed={largeGroupConfirmed}
+              setLargeGroupConfirmed={setLargeGroupConfirmed}
             />
           )}
 
@@ -412,6 +430,7 @@ export default function BookingFormDrawer({ open, onClose, onSaved, booking }) {
               remaining={remaining}
               bookingId={booking?.bookingId}
               isEdit={isEdit}
+              showConfirmationCheckbox={form.travelStatus === 'Booked' && (!isEdit || booking?.travelStatus !== 'Booked')}
             />
           )}
 

@@ -1,4 +1,4 @@
-const LEAD_STAGES = ['New', 'Contacted', 'Negotiating', 'Won', 'Lost'];
+const LEAD_STAGES = ['New', 'Contacted', 'Qualified', 'Negotiating', 'Won', 'Lost'];
 const LEAD_SOURCES = ['Manual', 'Landing Page', 'Referral', 'Website', 'WhatsApp', 'Excel Import', 'Google Sheet', 'Google Sheets', 'Meta Ads'];
 
 /**
@@ -43,7 +43,7 @@ function rowToLead(row) {
     customFields: row.custom_fields && typeof row.custom_fields === 'object' ? row.custom_fields : {},
     leadSheetId: row.lead_sheet_id || null,
     sourceRecordId: row.source_record_id || '',
-    priority: row.priority || 'Cold',
+    priority: ['Won', 'Lost'].includes(row.stage) ? '' : (row.priority || 'Cold'),
   };
 }
 

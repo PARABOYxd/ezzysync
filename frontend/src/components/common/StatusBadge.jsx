@@ -38,6 +38,7 @@ export function QuotationStatusBadge({ status }) {
 const LEAD_STAGE_STYLES = {
   New: 'badge-new',
   Contacted: 'badge-contacted',
+  Qualified: 'badge-quoted',
   Negotiating: 'badge-followup',
   Won: 'badge-confirmed',
   Lost: 'badge-lost',
@@ -56,8 +57,11 @@ const LEAD_PRIORITY_STYLES = {
 /** Hot/Warm/Cold - computed server-side from departure proximity and recent
  * activity (see backend leadRepository.recomputeAllPriorities), not set by
  * hand, so this is read-only everywhere it's shown. */
-export function LeadPriorityBadge({ priority }) {
-  return <span className={`badge-tint ${LEAD_PRIORITY_STYLES[priority] || 'badge-lost'}`}>{priority || 'Cold'}</span>;
+export function LeadPriorityBadge({ priority, stage }) {
+  if (stage === 'Won' || stage === 'Lost' || !priority) {
+    return <span className="text-xs text-slate-400">—</span>;
+  }
+  return <span className={`badge-tint ${LEAD_PRIORITY_STYLES[priority] || 'badge-lost'}`}>{priority}</span>;
 }
 
 const BATCH_STATUS_STYLES = {

@@ -104,26 +104,27 @@ function BookingVolumeChart({ monthWise }) {
 function RevenueSourceChart({ bookings, amount }) {
   let totalFlights = 0;
   let totalHotels = 0;
-  let totalTransport = 0;
-  let totalOthers = 0;
+  let totalOtherCosts = 0;
 
   (bookings || []).forEach(b => {
-    totalFlights += Number(b.vendorFlightCost || 0);
-    totalHotels += Number(b.vendorHotelCost || 0);
-    totalTransport += Number(b.vendorTransportCost || 0);
-    totalOthers += Number(b.vendorOtherCost || 0);
+    const h = Number(b.vendorHotelCost || 0);
+    const f = Number(b.vendorFlightCost || 0);
+    const t = Number(b.vendorTransportCost || 0);
+    const o = Number(b.vendorOtherCost || 0);
+    const categorizedSum = h + f + t + o;
+    const totalVendor = Number(b.vendorCost || 0);
+    totalHotels += h;
+    totalFlights += f;
+    totalOtherCosts += t + o + Math.max(0, totalVendor - categorizedSum);
   });
 
-  const totalCost = totalFlights + totalHotels + totalTransport + totalOthers || 1;
-  const flightShare = totalFlights / totalCost;
-  const hotelShare = totalHotels / totalCost;
-  const otherShare = 1 - (flightShare + hotelShare);
-
-  const totalAmount = amount || 1;
+  const totalCost = Math.round(totalHotels + totalFlights + totalOtherCosts);
+  const denom = totalCost > 0 ? totalCost : 1;
+  const totalAmount = Number(amount || 0);
   const data = [
-    { name: 'Hotel Cost', value: Math.round(totalAmount * hotelShare), color: '#10B981' },
-    { name: 'Flight Cost', value: Math.round(totalAmount * flightShare), color: '#3B82F6' },
-    { name: 'Other Costs', value: Math.round(totalAmount * Math.max(0, otherShare)), color: '#F97316' }
+    { name: 'Hotel Cost', value: Math.round(totalHotels), color: '#10B981' },
+    { name: 'Flight Cost', value: Math.round(totalFlights), color: '#3B82F6' },
+    { name: 'Other Costs', value: Math.round(totalOtherCosts), color: '#F97316' }
   ];
 
   const radius = 45;
@@ -135,14 +136,17 @@ function RevenueSourceChart({ bookings, amount }) {
     <div className="bg-[#FBFCFD] dark:bg-zinc-900 border border-slate-200/80 dark:border-zinc-800/80 p-6 rounded-2xl shadow-sm flex flex-col justify-start gap-4 min-h-[350px]">
       <div>
         <h4 className="text-xs font-bold text-slate-500 dark:text-zinc-400 uppercase tracking-wider">Revenue & Cost Source</h4>
-        <p className="text-[10px] text-slate-400">Total B2B Vendor breakdown</p>
+        <p className="text-[10px] text-slate-400">
+          Actual B2B Vendor &amp; Expense breakdown (Gross: {formatCurrency(totalAmount)})
+        </p>
       </div>
       <div className="flex-1 flex items-center justify-center gap-6 mt-2">
         <div className="relative w-40 h-40 shrink-0">
           <svg viewBox="0 0 120 120" className="w-full h-full transform -rotate-90 origin-center" style={{ transformOrigin: 'center' }}>
             <circle cx="60" cy="60" r={radius} fill="none" stroke="#f8fafc" strokeWidth={strokeWidth} />
-            {data.map((item, index) => {
-              const percent = (item.value || 0) / totalAmount;
+            {totalCost > 0 && data.map((item, index) => {
+              const percent = (item.value || 0) / denom;
+              if (percent <= 0) return null;
               const strokeDashoffset = -accumulatedPercent * circumference;
               accumulatedPercent += percent;
               return (
@@ -162,9 +166,9 @@ function RevenueSourceChart({ bookings, amount }) {
             })}
           </svg>
           <div className="absolute inset-0 flex flex-col items-center justify-center">
-            <span className="text-[9px] text-slate-400 uppercase font-bold tracking-wider">Gross</span>
+            <span className="text-[9px] text-slate-400 uppercase font-bold tracking-wider">Total Cost</span>
             <span className="text-[11px] font-black text-slate-800 dark:text-zinc-100">
-              {formatCurrency(totalAmount)}
+              {formatCurrency(totalCost)}
             </span>
           </div>
         </div>

@@ -8,10 +8,11 @@ import EmptyState from '../common/EmptyState.jsx';
 import { usePermission } from '../../hooks/usePermission.js';
 import { useAuth } from '../../hooks/useAuth.jsx';
 
-const LEAD_STAGES = ['New', 'Contacted', 'Negotiating', 'Won', 'Lost'];
+const LEAD_STAGES = ['New', 'Contacted', 'Qualified', 'Negotiating', 'Won', 'Lost'];
 const STAGE_SELECT_STYLES = {
   New: 'badge-new',
   Contacted: 'badge-contacted',
+  Qualified: 'badge-quoted',
   Negotiating: 'badge-followup',
   Won: 'badge-confirmed',
   Lost: 'badge-lost',
@@ -122,7 +123,7 @@ export default function LeadTable({
                 {!isTeamMember && <Td className="text-slate-500 dark:text-zinc-400">{l.assignedTo || '-'}</Td>}
                 <Td>{getFollowUpDisplay(l.nextFollowUpDate)}</Td>
                 <Td className="text-slate-500 dark:text-zinc-400 text-xs">{formatRelativeDate(l.createdAt)}</Td>
-                <Td><LeadPriorityBadge priority={l.priority} /></Td>
+                <Td><LeadPriorityBadge priority={l.priority} stage={l.stage} /></Td>
                 <Td>
                   {canEdit && onStageChange ? (
                     <select
@@ -215,7 +216,7 @@ export default function LeadTable({
                 </div>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
-                <LeadPriorityBadge priority={l.priority} />
+                <LeadPriorityBadge priority={l.priority} stage={l.stage} />
                 {canEdit && onStageChange ? (
                   <select
                     aria-label={`Stage for ${l.customerName || l.leadId}`}
@@ -245,13 +246,25 @@ export default function LeadTable({
               </span>
             </div>
 
-            {/* Mobile Actions Bar */}
-            <div className="flex items-center justify-between pt-2 border-t border-slate-50 dark:border-zinc-800/60">
-              <div className="text-[11px] text-slate-400">
-                {l.source && <span className="mr-2">Via {l.source}</span>}
-                {l.nextFollowUpDate && <span>Follow-up: {getFollowUpDisplay(l.nextFollowUpDate)}</span>}
+            {/* Mobile Actions Bar — Delete separated on left to avoid accidental taps */}
+            <div className="flex items-center justify-between pt-2 border-t border-slate-50 dark:border-zinc-800/60 gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                {canDelete && (
+                  <button
+                    onClick={() => onDelete(l)}
+                    className="p-1.5 rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 transition min-h-[36px] min-w-[36px] flex items-center justify-center shrink-0 cursor-pointer"
+                    title="Delete Lead"
+                    aria-label="Delete Lead"
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                )}
+                <div className="text-[11px] text-slate-400 truncate">
+                  {l.source && <span className="mr-2">Via {l.source}</span>}
+                  {l.nextFollowUpDate && <span>Follow-up: {getFollowUpDisplay(l.nextFollowUpDate)}</span>}
+                </div>
               </div>
-              <div className="flex items-center gap-1">
+              <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   onClick={() => onView(l)}
                   className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-zinc-800 transition min-h-[36px] min-w-[36px] flex items-center justify-center cursor-pointer"
@@ -276,15 +289,6 @@ export default function LeadTable({
                     title="Edit Lead"
                   >
                     <Edit2 size={16} />
-                  </button>
-                )}
-                {canDelete && (
-                  <button
-                    onClick={() => onDelete(l)}
-                    className="p-1.5 rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 transition min-h-[36px] min-w-[36px] flex items-center justify-center cursor-pointer"
-                    title="Delete Lead"
-                  >
-                    <Trash2 size={16} />
                   </button>
                 )}
               </div>

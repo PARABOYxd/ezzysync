@@ -1,5 +1,6 @@
 const { query } = require('../config/db');
 const { appendDepartureDateFilter } = require('../utils/departureFilterSql');
+const { escapeLike, buildTokenPredicate } = require('../utils/sqlSearch');
 
 const FOLLOW_UP_DEPARTURE_EXPR = "COALESCE(NULLIF(l.departure_date, ''), NULLIF(b.departure, ''))";
 const ACTIVE_FOLLOW_UP_ENTITY_SQL = [
@@ -19,13 +20,13 @@ function appendSharedFollowUpFilters({
   departureTo,
 }) {
   if (assignedTo) {
-    values.push(`%${assignedTo}%`);
-    whereClauses.push(`COALESCE(b.team_member, l.assigned_to, c.assigned_to) ILIKE $${values.length}`);
+    values.push(`%${escapeLike(assignedTo)}%`);
+    whereClauses.push(`COALESCE(b.team_member, l.assigned_to, c.assigned_to) ILIKE $${values.length} ESCAPE '\\'`);
   }
 
   if (trip && trip.trim()) {
-    values.push(`%${trip.trim()}%`);
-    whereClauses.push(`COALESCE(l.interest, b.trip, '') ILIKE $${values.length}`);
+    values.push(`%${escapeLike(trip.trim())}%`);
+    whereClauses.push(`COALESCE(l.interest, b.trip, '') ILIKE $${values.length} ESCAPE '\\'`);
   }
 
   appendDepartureDateFilter({
@@ -40,10 +41,16 @@ function appendSharedFollowUpFilters({
   if (search && search.trim()) {
     const tokens = search.trim().split(/\s+/).filter(Boolean);
     const searchTarget = "CONCAT_WS(' ', COALESCE(b.customer_name, l.customer_name, c.customer_name), COALESCE(b.phone, l.phone, c.phone), COALESCE(b.email, l.email), COALESCE(b.team_member, l.assigned_to, c.assigned_to), f.note)";
-    const searchConditions = tokens.map((token) => {
-      values.push(`%${token}%`);
-      return `${searchTarget} ILIKE $${values.length}`;
-    });
+    const phoneExpr = "COALESCE(b.phone, l.phone, c.phone)";
+    const searchConditions = tokens.map((token) =>
+      buildTokenPredicate({
+        token,
+        searchTarget,
+        phoneExpr,
+        values,
+        nextParamIndex: () => values.length + 1,
+      })
+    );
     whereClauses.push(`(${searchConditions.join(' AND ')})`);
   }
 }

@@ -263,31 +263,34 @@ export default function Expenses() {
   const pagedExpenses = filteredExpenses.slice((page - 1) * pageSize, page * pageSize);
 
   return (
-    <div className="p-4 md:p-8 space-y-6 max-w-7xl mx-auto pb-20">
-      
+    <div className="space-y-5 pb-12">
       {/* Title block */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-slate-100 dark:border-zinc-800 pb-4">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100 tracking-tight flex items-center gap-2">
-            <Wallet className="text-brand-600 dark:text-brand-400" size={26} />
-            Expense Manager
+          <h1 className="text-xl font-bold text-slate-800 dark:text-zinc-100 flex items-center gap-2">
+            <span>Expenses</span>
+            {!loading && (
+              <span className="text-xs bg-slate-100 dark:bg-zinc-800 text-slate-500 dark:text-zinc-400 font-semibold px-2 py-0.5 rounded-full">
+                {totalCount}
+              </span>
+            )}
           </h1>
-          <p className="text-xs text-slate-500 mt-1">
+          <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
             Log, categorize, and link vendor costs. Set templates to auto-fill expenses for new bookings.
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5">
           <button
             onClick={handleOpenTemplates}
-            className="btn flex items-center gap-2 h-10 px-4 text-xs font-bold border border-slate-200 hover:bg-slate-50 text-slate-600 dark:border-zinc-800 dark:text-slate-300 dark:hover:bg-zinc-800 rounded-xl shadow-sm transition"
+            className="btn-secondary text-xs"
           >
             <Settings size={15} /> Cost Templates
           </button>
           
           <button
             onClick={handleOpenCreate}
-            className="btn btn-primary shrink-0 flex items-center gap-2 h-10 px-4 text-xs font-bold bg-brand-600 hover:bg-brand-700 text-white rounded-xl shadow-md transition active:scale-[0.98]"
+            className="btn-primary text-xs shrink-0"
           >
             <Plus size={16} /> Log Expense
           </button>
@@ -358,7 +361,7 @@ export default function Expenses() {
               ) : filteredExpenses.length === 0 ? (
                 <Tr>
                   <Td colSpan={7} className="text-center text-slate-400 italic py-10">
-                    No logged expenses matches selected criteria.
+                    No logged expenses match selected criteria.
                   </Td>
                 </Tr>
               ) : (
@@ -490,19 +493,19 @@ export default function Expenses() {
                 )}
               </div>
 
-              {/* Action Buttons */}
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100/80 dark:border-zinc-800/80">
-                <button
-                  onClick={() => handleOpenEdit(exp)} title="Edit expense" aria-label="Edit expense"
-                  className="flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-zinc-700 text-slate-700 dark:text-zinc-300 text-xs font-semibold hover:bg-slate-50 transition min-h-[36px]"
-                >
-                  <Edit2 size={13} /> Edit
-                </button>
+              {/* Action Buttons — Delete separated on left */}
+              <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100/80 dark:border-zinc-800/80">
                 <button
                   onClick={() => handleDelete(exp.id)} title="Delete expense" aria-label="Delete expense"
                   className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-rose-50 dark:bg-rose-950/20 text-rose-600 dark:text-rose-400 text-xs font-semibold hover:bg-rose-100 transition min-h-[36px]"
                 >
                   <Trash2 size={13} /> Delete
+                </button>
+                <button
+                  onClick={() => handleOpenEdit(exp)} title="Edit expense" aria-label="Edit expense"
+                  className="flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-zinc-700 text-slate-700 dark:text-zinc-300 text-xs font-semibold hover:bg-slate-50 transition min-h-[36px]"
+                >
+                  <Edit2 size={13} /> Edit
                 </button>
               </div>
             </div>

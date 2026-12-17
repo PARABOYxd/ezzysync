@@ -31,6 +31,8 @@ export default function TripDetailsTab({
   hotels,
   batches,
   teamMembers,
+  largeGroupConfirmed = false,
+  setLargeGroupConfirmed,
 }) {
   // A batch groups bookings that share one fixed departure - linking one
   // pins trip/departure to the batch's values so the roster can't drift out
@@ -204,18 +206,43 @@ export default function TripDetailsTab({
           )}
         </div>
 
-        <Input
-          label="No of Travelers"
-          icon={Users}
-          type="number"
-          min={1}
-          error={errors.members}
-          required={isBookedOrBeyond}
-          hint="Total count of passengers"
-          placeholder="e.g. 4"
-          value={form.members}
-          onChange={set('members')}
-        />
+        <div className="w-full space-y-1.5">
+          <Input
+            label="No of Travelers"
+            icon={Users}
+            type="number"
+            min={1}
+            max={500}
+            error={errors.members}
+            required={isBookedOrBeyond}
+            hint="Total count of passengers"
+            placeholder="e.g. 4"
+            value={form.members}
+            onKeyDown={(e) => {
+              if (e.key === '-' || e.key === 'e' || e.key === 'E') e.preventDefault();
+            }}
+            onChange={set('members')}
+          />
+          {Number(form.members || 0) > 20 && (
+            <div className="rounded-lg border border-amber-200 dark:border-amber-900/50 bg-amber-50/80 dark:bg-amber-950/30 px-2.5 py-2 text-[11px] text-amber-800 dark:text-amber-300 space-y-1.5">
+              <p className="font-semibold">⚠️ Large group ({form.members} travelers) — please verify count.</p>
+              {Number(form.members || 0) > 50 && setLargeGroupConfirmed && (
+                <label className="flex items-center gap-2 cursor-pointer font-medium">
+                  <input
+                    type="checkbox"
+                    checked={largeGroupConfirmed}
+                    onChange={(e) => {
+                      setLargeGroupConfirmed(e.target.checked);
+                      if (e.target.checked && errors.members) setErrors((prev) => ({ ...prev, members: '' }));
+                    }}
+                    className="rounded text-amber-600 focus:ring-amber-500/20 border-amber-400"
+                  />
+                  <span>Confirm {form.members} travelers is intentional</span>
+                </label>
+              )}
+            </div>
+          )}
+        </div>
       </FormRow>
 
       {/* Row 2: Pickup Location & Departure Date */}
