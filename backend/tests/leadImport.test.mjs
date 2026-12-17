@@ -123,7 +123,7 @@ describe('Importing leads from a spreadsheet', () => {
 
       const [lead] = result.leads;
       expect(lead.customerName).toBe('Rohit Sharma');
-      expect(lead.phone).toBe('9876543210');
+      expect(lead.phone).toBe('+919876543210');
       expect(lead.email).toBe('rohit@example.com');
       expect(lead.interest).toBe('Kashmir');
       expect(lead.departureDate).toBe('2026-11-15');

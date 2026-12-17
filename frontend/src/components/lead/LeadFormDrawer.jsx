@@ -74,8 +74,12 @@ export default function LeadFormDrawer({ open, onClose, onSaved, onConvert, onOp
     if (key === 'phone') {
       val = val.replace(/[^0-9+\-\s()]/g, '');
     } else if (key === 'travelers') {
-      if (typeof val === 'string' && val.includes('-')) val = val.replace(/-/g, '');
-      if (val !== '' && Number(val) < 0) val = '0';
+      const strVal = String(val ?? '').trim();
+      if (strVal.startsWith('-') || (strVal !== '' && Number(strVal) < 0)) {
+        val = '1';
+      } else if (typeof val === 'string' && val.includes('-')) {
+        val = val.replace(/-/g, '');
+      }
       setLargeGroupConfirmed(false);
     }
     setForm({ ...form, [key]: val });

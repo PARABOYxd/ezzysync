@@ -1,5 +1,6 @@
 const customerRepository = require('../repositories/customerRepository');
 const r2Service = require('./r2Service');
+const { canonicalPhone } = require('../utils/sqlSearch');
 
 /**
  * Upserts the customer rollup row for a contact and returns its id.
@@ -9,9 +10,10 @@ const r2Service = require('./r2Service');
  * failure shouldn't block a booking/lead/quotation from being saved.
  */
 async function upsertFromContact(tenantId, { name, email, phone }, log) {
-  if (!phone) return null;
+  const normalizedPhone = canonicalPhone(phone);
+  if (!normalizedPhone) return null;
   try {
-    const customer = await customerRepository.upsertByPhone(tenantId, { name, email, phone });
+    const customer = await customerRepository.upsertByPhone(tenantId, { name, email, phone: normalizedPhone });
     return customer.id;
   } catch (err) {
     (log || require('../utils/logger')).warn({ err, tenantId }, 'Failed to upsert customer rollup');
@@ -41,9 +43,19 @@ async function listCustomers(params) {
   return customerRepository.listCustomersPaged(params);
 }
 
+async function listDuplicates(tenantId) {
+  return customerRepository.listDuplicateGroups(tenantId);
+}
+
+async function mergeCustomers(tenantId, payload) {
+  return customerRepository.mergeCustomers(tenantId, payload);
+}
+
 module.exports = {
   upsertFromContact,
   findByPhone,
   getProfile,
   listCustomers,
+  listDuplicates,
+  mergeCustomers,
 };

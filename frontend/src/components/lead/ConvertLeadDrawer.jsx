@@ -85,8 +85,13 @@ export default function ConvertLeadDrawer({ open, onClose, lead, onConverted }) 
   const set = (key) => (e) => {
     let val = e.target.value;
     if (key === 'members' || key === 'pricePerPerson' || key === 'paid') {
-      if (typeof val === 'string' && val.includes('-')) val = val.replace(/-/g, '');
-      if (val !== '' && Number(val) < 0) val = '0';
+      const strVal = String(val ?? '').trim();
+      if (strVal.startsWith('-') || (strVal !== '' && Number(strVal) < 0)) {
+        val = key === 'members' ? '1' : '0';
+        toast.error('Negative values are not allowed.');
+      } else if (typeof val === 'string' && val.includes('-')) {
+        val = val.replace(/-/g, '');
+      }
       if (key === 'members') setLargeGroupConfirmed(false);
     }
     setForm({ ...form, [key]: val });

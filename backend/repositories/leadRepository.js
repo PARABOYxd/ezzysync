@@ -1,6 +1,6 @@
 const { query } = require('../config/db');
 const { appendDepartureDateFilter } = require('../utils/departureFilterSql');
-const { escapeLike, buildTokenPredicate } = require('../utils/sqlSearch');
+const { escapeLike, buildTokenPredicate, canonicalPhone, phoneLast10 } = require('../utils/sqlSearch');
 
 // Deleted leads are soft-deleted, so without the filter a "deleted" lead kept
 // opening from its own URL, and could still be edited, converted, claimed or
@@ -334,24 +334,38 @@ async function insertInstagramLead(tenantId, leadId, customerName, phone, notes,
 /** Whether any (non-deleted) lead already exists for this phone - used to
  * guard auto-creating a duplicate lead from an inbound WhatsApp message. */
 async function existsByPhone(tenantId, phone) {
+  const canonical = canonicalPhone(phone);
+  const last10 = phoneLast10(phone);
+  if (!canonical) return false;
   const { rows } = await query(
-    `SELECT lead_id FROM leads WHERE tenant_id = $1 AND (phone = $2 OR phone LIKE $3) AND deleted = FALSE LIMIT 1`,
-    [tenantId, phone, `%${phone}`]
+    `SELECT lead_id FROM leads
+     WHERE tenant_id = $1 AND deleted = FALSE
+       AND (
+         phone = $2
+         OR ($3 <> '' AND length($3) >= 7 AND RIGHT(regexp_replace(COALESCE(phone, ''), '[^0-9]', '', 'g'), 10) = $3)
+       )
+     LIMIT 1`,
+    [tenantId, canonical, last10]
   );
   return rows.length > 0;
 }
 
-/** An open enquiry (not Won/Lost) for the same number, compared on the last 10
- * digits so "+91 98765 43210" and "9876543210" are recognised as one person. */
+/** An open enquiry (not Won/Lost) for the same number, compared on canonical
+ * +91XXXXXXXXXX phone as well as last 10 digits so "+91 98765 43210" and
+ * "9876543210" are recognised as one person. */
 async function findActiveByPhone(tenantId, phone) {
-  const digits = String(phone || '').replace(/\D/g, '').slice(-10);
-  if (digits.length < 7) return null;
+  const canonical = canonicalPhone(phone);
+  const last10 = phoneLast10(phone);
+  if (!canonical || last10.length < 7) return null;
   const { rows } = await query(
     `SELECT * FROM leads
      WHERE tenant_id = $1 AND deleted = FALSE AND stage NOT IN ('Won', 'Lost')
-       AND regexp_replace(phone, '\\D', '', 'g') LIKE $2
+       AND (
+         phone = $2
+         OR ($3 <> '' AND RIGHT(regexp_replace(COALESCE(phone, ''), '[^0-9]', '', 'g'), 10) = $3)
+       )
      ORDER BY created_at DESC LIMIT 1`,
-    [tenantId, `%${digits}`]
+    [tenantId, canonical, last10]
   );
   return rows[0] || null;
 }
@@ -360,21 +374,21 @@ async function findActiveByPhone(tenantId, phone) {
  * details an AI conversation confidently extracted. Same match rule as
  * existsByPhone, so it finds the same record that guard already found. */
 async function findByPhone(tenantId, phone) {
-  const rawDigits = String(phone || '').replace(/\D+/g, '');
-  const last10 = rawDigits.slice(-10);
+  const canonical = canonicalPhone(phone);
+  const last10 = phoneLast10(phone);
+  if (!canonical) return null;
   const { rows } = await query(
     `SELECT * FROM leads
      WHERE tenant_id = $1
        AND deleted = FALSE
        AND (
          phone = $2
-         OR phone LIKE '%' || $2
-         OR $2 LIKE '%' || phone
-         OR ($3 <> '' AND regexp_replace(phone, '\\D', '', 'g') LIKE '%' || $3)
+         OR phone = $4
+         OR ($3 <> '' AND length($3) >= 7 AND RIGHT(regexp_replace(COALESCE(phone, ''), '[^0-9]', '', 'g'), 10) = $3)
        )
      ORDER BY created_at DESC
      LIMIT 1`,
-    [tenantId, phone, last10]
+    [tenantId, canonical, last10, String(phone || '').trim()]
   );
   return rows[0] || null;
 }

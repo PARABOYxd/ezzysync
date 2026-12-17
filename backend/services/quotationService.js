@@ -7,6 +7,7 @@ const customerService = require('./customerService');
 const planService = require('./planService');
 const planRepository = require('../repositories/planRepository');
 const r2Service = require('./r2Service');
+const { canonicalPhone } = require('../utils/sqlSearch');
 
 const pdfSigningKey = crypto.createHash('sha256').update(`quotation-pdf:${env.jwtSecret}`).digest();
 const signedPdfCache = new Map(); // sig -> { buffer, fileName, expiresAt }
@@ -159,15 +160,17 @@ async function createQuotation(tenantId, data) {
   const brochurePdfUrl = String(data.brochurePdfUrl || '').trim();
   const brochurePdfName = brochurePdfUrl ? String(data.brochurePdfName || '').trim() : '';
   const sharePreference = normalizeSharePreference(data.sharePreference, brochurePdfUrl);
+  const phone = data.phone ? canonicalPhone(data.phone) : '';
 
   await enforceBrochurePdfQuota(tenantId, brochurePdfUrl, '');
 
   const quotationId = `QT-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
-  const customerId = data.phone
-    ? await customerService.upsertFromContact(tenantId, { name: data.customerName, email: data.email, phone: data.phone })
+  const customerId = phone
+    ? await customerService.upsertFromContact(tenantId, { name: data.customerName, email: data.email, phone })
     : null;
   const row = await quotationRepository.insertQuotation(tenantId, quotationId, {
     ...data,
+    phone,
     brochurePdfUrl,
     brochurePdfName,
     sharePreference,
@@ -186,6 +189,7 @@ async function updateQuotation(tenantId, quotationId, updates) {
   }
 
   const merged = { ...existing, ...updates };
+  merged.phone = merged.phone ? canonicalPhone(merged.phone) : '';
   merged.brochurePdfUrl = String(merged.brochurePdfUrl || '').trim();
   merged.brochurePdfName = merged.brochurePdfUrl ? String(merged.brochurePdfName || '').trim() : '';
   merged.sharePreference = normalizeSharePreference(merged.sharePreference, merged.brochurePdfUrl);

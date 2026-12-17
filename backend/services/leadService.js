@@ -5,16 +5,10 @@ const bookingRepository = require('../repositories/bookingRepository');
 const customerService = require('./customerService');
 const bookingService = require('./bookingService');
 const { rowToLead } = require('../models/leadSchema');
-const { cleanPhoneValue } = require('../utils/sqlSearch');
+const { cleanPhoneValue, canonicalPhone } = require('../utils/sqlSearch');
 
-// Deliberately does NOT add a country-code prefix - leads/bookings store
-// phone numbers exactly as entered everywhere else in the app (no forced
-// '91'), and existsByPhone's suffix match only works if a shorter digits-only
-// value here can genuinely be a suffix of whatever's already stored. Adding
-// a prefix here would make this value longer than a shorter existing record
-// and the match would silently fail.
 function normalizePhone(phone = '') {
-  return String(phone).replace(/\D/g, '');
+  return canonicalPhone(phone);
 }
 
 /**
@@ -159,12 +153,91 @@ async function updateLead(tenantId, leadId, updates, updatedByUser) {
   const merged = { ...existing, ...updates };
   const updatedAt = new Date().toISOString();
 
+  let linkedBookingSnapshot = null;
+  if (
+    existing.convertedBookingId &&
+    !updates.deleted &&
+    (
+      updates.customerName !== undefined ||
+      updates.email !== undefined ||
+      updates.phone !== undefined ||
+      updates.interest !== undefined ||
+      updates.departureDate !== undefined ||
+      updates.travelers !== undefined
+    )
+  ) {
+    const { rows: bkRows } = await query(
+      `SELECT booking_id, members, price_per_person, paid FROM bookings
+       WHERE tenant_id = $1 AND booking_id = $2 AND deleted IS NOT TRUE
+       LIMIT 1`,
+      [tenantId, existing.convertedBookingId]
+    );
+    linkedBookingSnapshot = bkRows[0] || null;
+    if (linkedBookingSnapshot && updates.travelers !== undefined) {
+      const nextMembers = merged.travelers ? Math.max(1, Number(merged.travelers)) : Number(linkedBookingSnapshot.members || 1);
+      const nextTotal = nextMembers * Number(linkedBookingSnapshot.price_per_person || 0);
+      const paid = Number(linkedBookingSnapshot.paid || 0);
+      if (paid > nextTotal) {
+        const err = new Error(`Cannot reduce travelers to ${nextMembers}: booking total (₹${nextTotal.toLocaleString('en-IN')}) would be less than already paid ₹${paid.toLocaleString('en-IN')}.`);
+        err.status = 400;
+        throw err;
+      }
+    }
+  }
+
   const contactChanged = updates.phone !== undefined || updates.email !== undefined || updates.customerName !== undefined;
   const customerId = contactChanged
     ? await customerService.upsertFromContact(tenantId, { name: merged.customerName, email: merged.email, phone: merged.phone })
     : null;
 
   const row = await leadRepository.updateLead(tenantId, leadId, merged, updatedAt, customerId);
+
+  // Two-way sync: if this lead is already linked to a booking and core details
+  // changed from the Leads screen or WhatsApp drawer, mirror them to the booking.
+  if (linkedBookingSnapshot) {
+    try {
+      const bk = linkedBookingSnapshot;
+      const nextMembers = merged.travelers ? Math.max(1, Number(merged.travelers)) : Number(bk.members || 1);
+      const pricePerPerson = Number(bk.price_per_person || 0);
+      const paid = Number(bk.paid || 0);
+      const nextTotal = nextMembers * pricePerPerson;
+      const nextRemaining = Math.max(nextTotal - paid, 0);
+      const nextPaymentStatus = nextRemaining <= 0 && nextTotal > 0 ? 'Paid' : paid > 0 ? 'Partial' : 'Pending';
+      await query(
+        `UPDATE bookings
+         SET customer_name = $3,
+             email = $4,
+             phone = $5,
+             trip = $6,
+             departure = $7,
+             members = $8,
+             total_amount = $9,
+             remaining = $10,
+             payment_status = $11,
+             updated_at = $12
+         WHERE tenant_id = $1 AND booking_id = $2 AND deleted IS NOT TRUE`,
+        [
+          tenantId,
+          bk.booking_id,
+          merged.customerName,
+          merged.email || '',
+          merged.phone,
+          merged.interest || '',
+          merged.departureDate || '',
+          nextMembers,
+          nextTotal,
+          nextRemaining,
+          nextPaymentStatus,
+          updatedAt,
+        ]
+      );
+      const websocketService = require('./websocketService');
+      websocketService.broadcastToTenant(tenantId, {
+        type: 'BOOKING_UPDATED',
+        bookingId: bk.booking_id,
+      });
+    } catch (syncErr) {}
+  }
 
   // Keep linked WhatsApp chats in sync whenever lead name, assignee, or
   // trip/stage details change from any page.
@@ -298,6 +371,7 @@ async function convertToBooking(tenantId, leadId, bookingExtras, actor) {
       ...lead,
       customerName: booking.customerName || lead.customerName,
       email: booking.email !== undefined ? booking.email : lead.email,
+      phone: booking.phone || lead.phone,
       interest: booking.trip || lead.interest,
       departureDate: booking.departure || lead.departureDate,
       travelers: Number(booking.members || lead.travelers || 1),

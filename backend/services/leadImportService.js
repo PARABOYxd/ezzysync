@@ -3,6 +3,7 @@ const { v4: uuidv4 } = require('uuid');
 const leadRepository = require('../repositories/leadRepository');
 const customerRepository = require('../repositories/customerRepository');
 const { LEAD_STAGES, LEAD_SOURCES, rowToLead } = require('../models/leadSchema');
+const { canonicalPhone } = require('../utils/sqlSearch');
 const logger = require('../utils/logger');
 
 /**
@@ -374,7 +375,7 @@ function normalizeRow(row, mapping, defaults) {
     phoneKey: key,
     lead: {
       customerName: name.slice(0, 200),
-      phone: phone.trim(),
+      phone: canonicalPhone(phone),
       email: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : '',
       interest: pick(row, mapping, 'interest').slice(0, 500),
       source: normalizeChoice(pick(row, mapping, 'source'), LEAD_SOURCES, defaults.source || 'Excel Import'),

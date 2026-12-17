@@ -4,6 +4,7 @@ const logRepository = require('../repositories/logRepository');
 const followUpRepository = require('../repositories/followUpRepository');
 const userRepository = require('../repositories/userRepository');
 const leadRepository = require('../repositories/leadRepository');
+const bookingRepository = require('../repositories/bookingRepository');
 const emailService = require('../services/emailService');
 const reminderService = require('../services/reminderService');
 const leadSheetService = require('../services/leadSheetService');
@@ -119,11 +120,29 @@ function initScheduler() {
     }
   });
 
+  // Job 4b: Mark past 'Booked' trips as 'Completed' right after midnight IST.
+  cron.schedule('5 0 * * *', async () => {
+    try {
+      const completed = await bookingRepository.autoCompletePastBookings();
+      if (completed.length > 0) {
+        logger.info({ completed: completed.length }, 'Auto-completed past bookings');
+      }
+    } catch (err) {
+      logger.error({ err }, 'Error running past bookings auto-complete job');
+    }
+  }, { timezone: 'Asia/Kolkata' });
+
   // Also run once at boot, so a freshly restarted server doesn't leave every
-  // lead showing yesterday's priority for up to an hour.
+  // lead showing yesterday's priority or past departures still marked Booked.
   leadRepository.recomputeAllPriorities()
     .then((updated) => logger.info({ updated }, 'Initial lead priority recompute complete'))
     .catch((err) => logger.error({ err }, 'Error running initial lead priority recompute'));
+
+  bookingRepository.autoCompletePastBookings()
+    .then((completed) => {
+      if (completed.length > 0) logger.info({ completed: completed.length }, 'Initial past bookings auto-complete complete');
+    })
+    .catch((err) => logger.error({ err }, 'Error running initial past bookings auto-complete'));
 
   // Job 7: Resume any interrupted queued/running broadcasts after boot or crash.
   const bootBroadcastTimer = setTimeout(() => {

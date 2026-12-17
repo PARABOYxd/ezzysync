@@ -1,5 +1,5 @@
 const { query } = require('../config/db');
-const { escapeLike } = require('../utils/sqlSearch');
+const { escapeLike, canonicalPhone } = require('../utils/sqlSearch');
 
 /**
  * Every database statement for the WhatsApp Web (Baileys) feature.
@@ -1014,6 +1014,7 @@ async function createLeadFromWhatsapp(tenantId, {
   customerName, phone, assignedTo = null,
   source = 'WhatsApp Inbound', interest = '', notes = 'Auto-created from WhatsApp chat',
 }) {
+  const formattedPhone = canonicalPhone(phone);
   for (let attempt = 0; attempt < 5; attempt++) {
     const seq = await query(`SELECT nextval('leads_seq') AS num`);
     const leadCode = `LEAD-${seq.rows[0].num}`;
@@ -1023,7 +1024,7 @@ async function createLeadFromWhatsapp(tenantId, {
         `INSERT INTO leads (tenant_id, lead_id, customer_name, phone, assigned_to, source, interest, stage, notes, created_at, updated_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7, 'New', $8, now(), now())
          RETURNING id`,
-        [tenantId, leadCode, customerName, phone, assignedTo || null, source, interest, notes]
+        [tenantId, leadCode, customerName, formattedPhone, assignedTo || null, source, interest, notes]
       );
       return { id: rows[0]?.id || null, leadCode };
     } catch (err) {
