@@ -5,6 +5,7 @@ const userRepository = require('../repositories/userRepository');
 const leadImportService = require('./leadImportService');
 const googleSheetsAuthService = require('./googleSheetsAuthService');
 const { LEAD_STAGES } = require('../models/leadSchema');
+const { canonicalPhone } = require('../utils/sqlSearch');
 const logger = require('../utils/logger').child({ module: 'leadSheets' });
 
 /**
@@ -238,14 +239,7 @@ function mappingAsHeaders(columns, mapping) {
 /* ------------------------------------------------------------- the lead */
 
 function cleanPhone(raw) {
-  const digits = String(raw || '').replace(/\D/g, '');
-  if (!digits) return '';
-  const key = leadImportService.phoneKey(raw);
-  const indian = digits.length === 10
-    || (digits.length === 11 && digits.startsWith('0'))
-    || (digits.length === 12 && digits.startsWith('91'));
-  if (indian) return key;
-  return digits.length > 10 ? `+${digits}` : digits;
+  return canonicalPhone(raw);
 }
 
 function cellAt(row, index) {

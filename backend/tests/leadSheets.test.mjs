@@ -277,7 +277,7 @@ describe('Google Sheet lead sync', () => {
 
       await sheetService.syncSheet(sheet.id, { fetchRows: rows });
 
-      expect((await leadsOf(tenant.tenantId))[0].phone).toBe('9876543210');
+      expect((await leadsOf(tenant.tenantId))[0].phone).toBe('+919876543210');
     });
   });
 

@@ -1,6 +1,6 @@
 const { query } = require('../config/db');
 const { appendDepartureDateFilter } = require('../utils/departureFilterSql');
-const { escapeLike, buildTokenPredicate } = require('../utils/sqlSearch');
+const { escapeLike, buildTokenPredicate, canonicalPhone, phoneLast10 } = require('../utils/sqlSearch');
 
 async function getBookingById(tenantId, bookingId) {
   const { rows } = await query(
@@ -111,9 +111,18 @@ async function listUpcomingBookingCandidates(tenantId, { teamMember = null, toda
 /** Whether any booking already exists for this phone - used to guard
  * auto-creating a duplicate lead from an inbound WhatsApp message. */
 async function existsByPhone(tenantId, phone) {
+  const canonical = canonicalPhone(phone);
+  const last10 = phoneLast10(phone);
+  if (!canonical) return false;
   const { rows } = await query(
-    `SELECT id FROM bookings WHERE tenant_id = $1 AND (phone = $2 OR phone LIKE $3) LIMIT 1`,
-    [tenantId, phone, `%${phone}`]
+    `SELECT id FROM bookings
+     WHERE tenant_id = $1 AND deleted = FALSE
+       AND (
+         phone = $2
+         OR ($3 <> '' AND length($3) >= 7 AND RIGHT(regexp_replace(COALESCE(phone, ''), '[^0-9]', '', 'g'), 10) = $3)
+       )
+     LIMIT 1`,
+    [tenantId, canonical, last10]
   );
   return rows.length > 0;
 }
@@ -718,6 +727,35 @@ async function finishReminder(tenantId, bookingId, claimId, record) {
   );
 }
 
+/**
+ * Transitions confirmed ('Booked') bookings whose departure date has passed
+ * (< today YYYY-MM-DD in IST) to 'Completed'. Never alters Confirming,
+ * Cancelled, or Refunded bookings.
+ */
+async function autoCompletePastBookings({ tenantId = null, today = null } = {}) {
+  const todayStr = today || new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  const nowIso = new Date().toISOString();
+  const params = [todayStr, nowIso];
+  let tenantClause = '';
+  if (tenantId) {
+    params.push(tenantId);
+    tenantClause = `AND tenant_id = $3`;
+  }
+  const { rows } = await query(
+    `UPDATE bookings
+     SET travel_status = 'Completed',
+         updated_at = $2
+     WHERE deleted = FALSE
+       AND travel_status = 'Booked'
+       AND departure ~ '^\\d{4}-\\d{2}-\\d{2}'
+       AND LEFT(departure, 10) < $1
+       ${tenantClause}
+     RETURNING id, tenant_id, booking_id`,
+    params
+  );
+  return rows;
+}
+
 module.exports = {
   getBookingById,
   listBookings,
@@ -740,4 +778,5 @@ module.exports = {
   getPendingPaymentBookings,
   claimReminder,
   finishReminder,
+  autoCompletePastBookings,
 };

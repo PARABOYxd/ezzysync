@@ -170,11 +170,17 @@ export default function BookingFormDrawer({ open, onClose, onSaved, booking }) {
 
   const set = (key) => (e) => {
     let val = e.target.value;
+    let negativeRejected = false;
     if (key === 'phone' || key === 'emergencyContact') {
       val = val.replace(/[^0-9+\-\s()]/g, '');
     } else if (NON_NEGATIVE_FIELDS.has(key)) {
-      if (typeof val === 'string' && val.includes('-')) val = val.replace(/-/g, '');
-      if (val !== '' && Number(val) < 0) val = '0';
+      const strVal = String(val ?? '').trim();
+      if (strVal.startsWith('-') || (strVal !== '' && Number(strVal) < 0)) {
+        val = key === 'members' ? '1' : '0';
+        negativeRejected = true;
+      } else if (typeof val === 'string' && val.includes('-')) {
+        val = val.replace(/-/g, '');
+      }
       if (key === 'members') setLargeGroupConfirmed(false);
     }
 
@@ -193,9 +199,9 @@ export default function BookingFormDrawer({ open, onClose, onSaved, booking }) {
 
       // Auto-calculate Payment Status
       if (key === 'paid' || key === 'pricePerPerson' || key === 'members') {
-        const membersCount = Number(key === 'members' ? val : updated.members || 1);
-        const priceVal = Number(key === 'pricePerPerson' ? val : updated.pricePerPerson || 0);
-        const paidVal = Number(key === 'paid' ? val : updated.paid || 0);
+        const membersCount = Math.max(0, Number(key === 'members' ? val : updated.members || 1));
+        const priceVal = Math.max(0, Number(key === 'pricePerPerson' ? val : updated.pricePerPerson || 0));
+        const paidVal = Math.max(0, Number(key === 'paid' ? val : updated.paid || 0));
         const calculatedTotal = priceVal * membersCount;
 
         if (paidVal <= 0) {
@@ -209,7 +215,11 @@ export default function BookingFormDrawer({ open, onClose, onSaved, booking }) {
       return updated;
     });
 
-    if (errors[key]) setErrors({ ...errors, [key]: '' });
+    if (negativeRejected) {
+      setErrors((prev) => ({ ...prev, [key]: 'Negative values are not allowed.' }));
+    } else if (errors[key]) {
+      setErrors({ ...errors, [key]: '' });
+    }
   };
 
   const handleKeyDown = (e) => {

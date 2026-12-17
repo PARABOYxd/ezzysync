@@ -21,6 +21,34 @@ const emailService = require('./emailService');
 const { cleanPhoneValue } = require('../utils/sqlSearch');
 const logger = require('../utils/logger').child({ module: 'bookingService' });
 
+const lastAutoCompletedIstDateByTenant = new Map();
+
+function istTodayStr() {
+  return new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+}
+
+async function ensurePastBookingsCompleted(tenantId) {
+  if (!tenantId) return 0;
+  const todayIst = istTodayStr();
+  if (lastAutoCompletedIstDateByTenant.get(tenantId) === todayIst) return 0;
+  lastAutoCompletedIstDateByTenant.set(tenantId, todayIst);
+  try {
+    const completed = await bookingRepository.autoCompletePastBookings({ tenantId, today: todayIst });
+    return completed.length;
+  } catch (err) {
+    lastAutoCompletedIstDateByTenant.delete(tenantId);
+    logger.warn({ err, tenantId }, 'Failed to auto-complete past bookings');
+    return 0;
+  }
+}
+
+async function autoCompletePastBookings({ tenantId = null, today = null } = {}) {
+  const todayStr = today || istTodayStr();
+  const completed = await bookingRepository.autoCompletePastBookings({ tenantId, today: todayStr });
+  if (tenantId) lastAutoCompletedIstDateByTenant.set(tenantId, todayStr);
+  return completed;
+}
+
 function computeAmounts({ members, pricePerPerson, paid }) {
   const totalAmount = Number(members || 0) * Number(pricePerPerson || 0);
   const remaining = Math.max(totalAmount - Number(paid || 0), 0);
@@ -28,6 +56,7 @@ function computeAmounts({ members, pricePerPerson, paid }) {
 }
 
 async function listBookings(tenantId, { includeDeleted = false } = {}) {
+  await ensurePastBookingsCompleted(tenantId);
   const rows = await bookingRepository.listBookings(tenantId, includeDeleted);
   return rows.map(rowToBooking);
 }
@@ -95,6 +124,9 @@ async function createBooking(tenantId, data, createdBy) {
 
   const bookingObj = rowToBooking(row);
   if (bookingObj.travelStatus === 'Booked') {
+    if (bookingObj.departure && bookingObj.departure.slice(0, 10) < istTodayStr()) {
+      lastAutoCompletedIstDateByTenant.delete(tenantId);
+    }
     await autoGenerateExpensesFromTemplate(tenantId, bookingObj, createdBy);
     if (data.sendConfirmation === true) {
       try {
@@ -207,6 +239,9 @@ async function updateBooking(tenantId, bookingId, updates, updatedByUser) {
 
   const updatedBooking = rowToBooking(row);
   if (updatedBooking.travelStatus === 'Booked') {
+    if (updatedBooking.departure && updatedBooking.departure.slice(0, 10) < istTodayStr()) {
+      lastAutoCompletedIstDateByTenant.delete(tenantId);
+    }
     await autoGenerateExpensesFromTemplate(tenantId, updatedBooking, updatedByUser);
   }
   // Keep linked leads and WhatsApp chat context in sync when booking details change
@@ -219,7 +254,7 @@ async function updateBooking(tenantId, bookingId, updates, updatedByUser) {
     updates.phone !== undefined
   ) {
     try {
-      await query(
+      const syncedLeads = await query(
         `UPDATE leads
          SET customer_name = $3,
              email = $4,
@@ -228,7 +263,8 @@ async function updateBooking(tenantId, bookingId, updates, updatedByUser) {
              departure_date = $7,
              travelers = $8,
              updated_at = $9
-         WHERE tenant_id = $1 AND converted_booking_id = $2 AND deleted IS NOT TRUE`,
+         WHERE tenant_id = $1 AND deleted IS NOT TRUE AND (converted_booking_id = $2 OR id = $10)
+         RETURNING id, lead_id`,
         [
           tenantId,
           updatedBooking.bookingId,
@@ -239,6 +275,7 @@ async function updateBooking(tenantId, bookingId, updates, updatedByUser) {
           updatedBooking.departure,
           Number(updatedBooking.members || 1),
           updatedAt,
+          row.lead_id || null,
         ]
       );
       if (updatedBooking.customerName && updatedBooking.customerName.trim()) {
@@ -252,6 +289,13 @@ async function updateBooking(tenantId, bookingId, updates, updatedByUser) {
         type: 'WHATSAPP_CHATS_UPDATED',
         bookingId: updatedBooking.id,
       });
+      for (const l of syncedLeads.rows || []) {
+        websocketService.broadcastToTenant(tenantId, {
+          type: 'LEAD_UPDATED',
+          leadId: l.id,
+          leadCode: l.lead_id,
+        });
+      }
     } catch (syncErr) {
       logger.warn({ err: syncErr, bookingId: updatedBooking.bookingId }, 'Failed to sync linked lead/chat on booking update');
     }
@@ -281,6 +325,7 @@ async function softDeleteBooking(tenantId, bookingId, updatedByUser) {
 }
 
 async function dashboardStats(tenantId, teamMemberName = null) {
+  await ensurePastBookingsCompleted(tenantId);
   const thirtyDaysAgo = new Date();
   thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
   const thirtyDaysAgoStr = thirtyDaysAgo.toISOString().slice(0, 10);
@@ -378,6 +423,7 @@ async function dashboardStats(tenantId, teamMemberName = null) {
 }
 
 async function listBookingsPaged(tenantId, params) {
+  await ensurePastBookingsCompleted(tenantId);
   const result = await bookingRepository.listBookingsPaged({ ...params, tenantId });
   return {
     bookings: result.bookings.map(rowToBooking),
@@ -911,4 +957,5 @@ module.exports = {
   billingAnalytics,
   generateVoucherPdf,
   sendVoucherToWhatsApp,
+  autoCompletePastBookings,
 };
