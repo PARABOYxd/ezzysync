@@ -43,7 +43,7 @@ function rowToLead(row) {
     customFields: row.custom_fields && typeof row.custom_fields === 'object' ? row.custom_fields : {},
     leadSheetId: row.lead_sheet_id || null,
     sourceRecordId: row.source_record_id || '',
-    priority: ['Won', 'Lost'].includes(row.stage) ? '' : (row.priority || 'Cold'),
+    priority: row.priority || 'Cold',
   };
 }
 
