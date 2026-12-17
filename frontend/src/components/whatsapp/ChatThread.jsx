@@ -126,9 +126,18 @@ export default function ChatThread({
   const toast = useToast();
   const { limits: planLimits, usage: planUsage, refresh: refreshPlan } = usePlanStatus();
   const scrollBoxRef = useRef(null);
+  const formRef = useRef(null);
+  const composerRef = useRef(null);
   // Height before an older page is prepended, so the view can stay on the
   // message the agent was reading instead of jumping.
   const heightBeforeLoadRef = useRef(null);
+
+  useLayoutEffect(() => {
+    const el = composerRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 128)}px`;
+  }, [inputText, selectedChat?.id]);
 
   useLayoutEffect(() => {
     const box = scrollBoxRef.current;
@@ -303,6 +312,7 @@ export default function ChatThread({
 
     setInputText(filled);
     setQuickReplyQuery(null);
+    composerRef.current?.focus();
   };
 
   const matchingQuickReplies =
@@ -313,6 +323,7 @@ export default function ChatThread({
   const insertEmoji = (emoji) => {
     setInputText((prev) => prev + emoji);
     setEmojiOpen(false);
+    composerRef.current?.focus();
   };
 
   /**
@@ -856,7 +867,7 @@ export default function ChatThread({
       ) : (
       <>
       {/* Message Input Box */}
-      <form onSubmit={onSendMessage} className={`shrink-0 px-2 sm:px-4 pb-2 sm:pb-3 ${attachments.length ? 'pt-2' : 'pt-2 sm:pt-3 border-t border-slate-200 dark:border-slate-800'} bg-white dark:bg-slate-900 flex items-center gap-1 sm:gap-2`}>
+      <form ref={formRef} onSubmit={onSendMessage} className={`shrink-0 px-2 sm:px-4 pb-2 sm:pb-3 ${attachments.length ? 'pt-2' : 'pt-2 sm:pt-3 border-t border-slate-200 dark:border-slate-800'} bg-white dark:bg-slate-900 flex items-end gap-1 sm:gap-2`}>
         <input
           type="file"
           ref={fileInputRef}
@@ -959,21 +970,40 @@ export default function ChatThread({
             </div>
           )}
 
-          <input
-            type="text"
+          <textarea
+            ref={composerRef}
+            rows={1}
+            enterKeyHint="enter"
             placeholder="Type a message, or / for a quick reply..."
             value={inputText}
             onChange={(e) => handleComposerChange(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Escape') setQuickReplyQuery(null);
+              if (e.key === 'Escape') {
+                setQuickReplyQuery(null);
+                return;
+              }
+              if (e.key !== 'Enter' || e.nativeEvent?.isComposing) return;
               // Enter picks the top match instead of sending "/price"
               // to the customer as literal text.
-              if (e.key === 'Enter' && matchingQuickReplies.length > 0) {
+              if (matchingQuickReplies.length > 0) {
                 e.preventDefault();
                 applyQuickReply(matchingQuickReplies[0]);
+                return;
+              }
+              // On mobile virtual keyboards, Return should insert a newline like native WhatsApp
+              // (users tap the Send button); on desktop/laptop, Enter sends and Shift+Enter adds a newline.
+              const isMobileTouch = typeof window !== 'undefined' && (
+                (window.matchMedia?.('(pointer: coarse)')?.matches && !window.matchMedia?.('(pointer: fine)')?.matches)
+                || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '')
+              );
+              if (!isMobileTouch && !e.shiftKey) {
+                e.preventDefault();
+                if (!sending && (session.canSend || selectedChat?.transport === 'cloud_api') && (inputText.trim() || attachments.length)) {
+                  formRef.current?.requestSubmit();
+                }
               }
             }}
-            className="w-full px-4 py-2.5 text-xs rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500 text-slate-800 dark:text-slate-200"
+            className="block w-full px-4 py-2.5 text-xs leading-relaxed rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500 text-slate-800 dark:text-slate-200 resize-none max-h-32 overflow-y-auto"
           />
         </div>
 
