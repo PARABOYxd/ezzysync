@@ -70,9 +70,9 @@ describe('Google Sheet lead sync', () => {
   });
 
   describe('phone numbers', () => {
-    it('stores every Indian spelling as the same ten digits', () => {
+    it('stores every Indian spelling as canonical +91XXXXXXXXXX', () => {
       for (const raw of ['p:+919876543210', '+91 98765 43210', '098765-43210', '9876543210', '919876543210']) {
-        expect(sheetService.cleanPhone(raw), raw).toBe('9876543210');
+        expect(sheetService.cleanPhone(raw), raw).toBe('+919876543210');
       }
     });
 
@@ -93,7 +93,7 @@ describe('Google Sheet lead sync', () => {
       expect(leads).toHaveLength(2);
       expect(leads[0]).toMatchObject({
         customer_name: 'Customer 1',
-        phone: '9876510001',
+        phone: '+919876510001',
         email: 'c1@example.com',
         interest: 'Chopta Tungnath',
         source: 'Google Sheets',

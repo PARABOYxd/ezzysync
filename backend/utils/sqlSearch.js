@@ -11,7 +11,7 @@ function escapeLike(str = '') {
  * (`+91XXXXXXXXXX` for Indian 10-digit / 0-prefixed / 91-prefixed numbers).
  */
 function canonicalPhone(phone = '') {
-  const raw = String(phone || '').trim();
+  const raw = String(phone || '').trim().replace(/^p:\s*/i, '');
   if (!raw) return '';
   const hasPlus = raw.startsWith('+');
   let digits = raw.replace(/\D/g, '');

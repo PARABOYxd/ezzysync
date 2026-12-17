@@ -148,7 +148,7 @@ describe('Meta Lead Ads', () => {
       expect(summary).toMatchObject({ received: 1, imported: 1 });
       const [lead] = await leadsOf(tenant.tenantId);
       expect(lead).toMatchObject({
-        customer_name: 'Customer 1', phone: '9876510001', email: 'c1@example.com',
+        customer_name: 'Customer 1', phone: '+919876510001', email: 'c1@example.com',
         source: 'Meta Ads', interest: 'Chopta Tungnath', stage: 'New',
       });
       expect(lead.notes).toContain('budget: 25000');
