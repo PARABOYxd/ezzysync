@@ -60,14 +60,14 @@ describe('Bookings', () => {
       expect(pending.paymentStatus).toBe('Pending');
     });
 
-    it('KNOWN GAP: accepts paid greater than the total with no rejection', async () => {
-      const booking = await bookingService.createBooking(
-        tenant.tenantId,
-        bookingData({ members: 1, pricePerPerson: 1000, paid: 999999 }),
-        'agent@test.com'
-      );
-      expect(booking.remaining).toBe(0);
-      expect(booking.paymentStatus).toBe('Paid');
+    it('rejects paid greater than the total booking amount', async () => {
+      await expect(
+        bookingService.createBooking(
+          tenant.tenantId,
+          bookingData({ members: 1, pricePerPerson: 1000, paid: 999999 }),
+          'agent@test.com'
+        )
+      ).rejects.toMatchObject({ status: 400 });
     });
 
     it('is isolated per tenant', async () => {

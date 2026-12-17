@@ -5,6 +5,7 @@ const bookingRepository = require('../repositories/bookingRepository');
 const customerService = require('./customerService');
 const bookingService = require('./bookingService');
 const { rowToLead } = require('../models/leadSchema');
+const { cleanPhoneValue } = require('../utils/sqlSearch');
 
 // Deliberately does NOT add a country-code prefix - leads/bookings store
 // phone numbers exactly as entered everywhere else in the app (no forced
@@ -43,7 +44,8 @@ async function createLead(tenantId, data, createdBy) {
   const now = new Date().toISOString();
 
   const customerName = data.customerName || 'New Inquiry';
-  data = { ...data, nextFollowUpDate: parseOptionalDate(data.nextFollowUpDate, 'Next follow-up date') };
+  const cleanedPhone = data.phone !== undefined ? cleanPhoneValue(data.phone) : data.phone;
+  data = { ...data, phone: cleanedPhone, nextFollowUpDate: parseOptionalDate(data.nextFollowUpDate, 'Next follow-up date') };
 
   // The form has always shown an "Active Enquiry Found" choice for this, but
   // nothing ever raised it, so the same customer piled up as parallel leads.
@@ -148,6 +150,9 @@ async function updateLead(tenantId, leadId, updates, updatedByUser) {
     throw err;
   }
 
+  if (updates.phone !== undefined) {
+    updates = { ...updates, phone: cleanPhoneValue(updates.phone) };
+  }
   if (updates.nextFollowUpDate !== undefined) {
     updates = { ...updates, nextFollowUpDate: parseOptionalDate(updates.nextFollowUpDate, 'Next follow-up date') };
   }
@@ -289,7 +294,16 @@ async function convertToBooking(tenantId, leadId, bookingExtras, actor) {
 
   await leadRepository.updateLead(
     tenantId, leadId,
-    { ...lead, stage: 'Won', convertedBookingId: booking.bookingId },
+    {
+      ...lead,
+      customerName: booking.customerName || lead.customerName,
+      email: booking.email !== undefined ? booking.email : lead.email,
+      interest: booking.trip || lead.interest,
+      departureDate: booking.departure || lead.departureDate,
+      travelers: Number(booking.members || lead.travelers || 1),
+      stage: 'Won',
+      convertedBookingId: booking.bookingId,
+    },
     new Date().toISOString(),
     null
   );

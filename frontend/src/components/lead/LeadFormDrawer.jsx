@@ -17,7 +17,7 @@ import { useToast } from '../../hooks/useToast.jsx';
 import { useAuth } from '../../hooks/useAuth.jsx';
 
 const LEAD_SOURCES = ['Manual', 'Landing Page', 'Referral', 'Website', 'WhatsApp', 'Excel Import', 'Google Sheet', 'Meta Ads'];
-const LEAD_STAGES = ['New', 'Contacted', 'Negotiating', 'Won', 'Lost'];
+const LEAD_STAGES = ['New', 'Contacted', 'Qualified', 'Negotiating', 'Won', 'Lost'];
 
 const emptyForm = {
   customerName: '', email: '', phone: '', interest: '', source: 'Manual',
@@ -25,13 +25,15 @@ const emptyForm = {
   departureDate: '', travelers: '',
 };
 
-export default function LeadFormDrawer({ open, onClose, onSaved, onConvert, lead }) {
+export default function LeadFormDrawer({ open, onClose, onSaved, onConvert, onOpenExistingLead, savedDraft, onRestoreDraft, lead }) {
   const { user } = useAuth();
   const isTeamMember = user?.role === 'TEAM_MEMBER';
   const isEdit = !!lead;
   const [form, setForm] = useState(emptyForm);
   const [errors, setErrors] = useState({});
   const [saving, setSaving] = useState(false);
+  const [loadingExisting, setLoadingExisting] = useState(false);
+  const [largeGroupConfirmed, setLargeGroupConfirmed] = useState(false);
   const [teamMembers, setTeamMembers] = useState([]);
   const [itineraries, setItineraries] = useState([]);
   const [interestOther, setInterestOther] = useState(false);
@@ -42,26 +44,40 @@ export default function LeadFormDrawer({ open, onClose, onSaved, onConvert, lead
 
   useEffect(() => {
     if (open) {
-      setForm(lead ? { ...emptyForm, ...lead } : { ...emptyForm, assignedTo: isTeamMember ? user.name : '' });
+      setForm(
+        lead
+          ? { ...emptyForm, ...lead }
+          : savedDraft
+            ? { ...emptyForm, ...savedDraft }
+            : { ...emptyForm, assignedTo: isTeamMember ? user.name : '' }
+      );
       setErrors({});
       setDuplicateWarning(null);
       setInterestOther(false);
+      setLargeGroupConfirmed(false);
       userService.getUsers().then((users) => setTeamMembers(users || [])).catch(() => { });
       quotationService.getQuotations({ limit: 100 }).then((data) => {
         const list = data.quotations || [];
         setItineraries(list);
-        if (lead?.interest) {
-          const found = list.find((q) => q.trip_name === lead.interest || q.tripName === lead.interest);
+        const currentInterest = lead?.interest || savedDraft?.interest;
+        if (currentInterest) {
+          const found = list.find((q) => q.trip_name === currentInterest || q.tripName === currentInterest);
           if (!found) setInterestOther(true);
         }
       }).catch(() => { });
       batchService.getBatches().then((data) => setBatches(data || [])).catch(() => { });
     }
-  }, [open, lead?.leadId, isTeamMember, user?.name]);
+  }, [open, lead?.leadId, savedDraft, isTeamMember, user?.name]);
 
   const set = (key) => (e) => {
     let val = e.target.value;
-    if (key === 'phone') val = val.replace(/[^0-9+\-\s()]/g, '');
+    if (key === 'phone') {
+      val = val.replace(/[^0-9+\-\s()]/g, '');
+    } else if (key === 'travelers') {
+      if (typeof val === 'string' && val.includes('-')) val = val.replace(/-/g, '');
+      if (val !== '' && Number(val) < 0) val = '0';
+      setLargeGroupConfirmed(false);
+    }
     setForm({ ...form, [key]: val });
     if (errors[key]) setErrors({ ...errors, [key]: '' });
   };
@@ -92,6 +108,14 @@ export default function LeadFormDrawer({ open, onClose, onSaved, onConvert, lead
       const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
       if (form.departureDate < today) {
         e.departureDate = 'Departure date must be today or a future date.';
+      }
+    }
+    if (form.travelers !== '' && form.travelers !== null && form.travelers !== undefined) {
+      const count = Number(form.travelers);
+      if (count < 1 || count > 500) {
+        e.travelers = 'Travelers must be between 1 and 500.';
+      } else if (count > 50 && !largeGroupConfirmed) {
+        e.travelers = `Please confirm the large group size (${count} travelers).`;
       }
     }
     setErrors(e);
@@ -155,9 +179,32 @@ export default function LeadFormDrawer({ open, onClose, onSaved, onConvert, lead
     }
   };
 
+  const handleViewExisting = async () => {
+    if (!duplicateWarning?.leadId || loadingExisting) return;
+    if (onOpenExistingLead) {
+      setLoadingExisting(true);
+      try {
+        const existingLead = await leadService.getLead(duplicateWarning.leadId);
+        if (existingLead) {
+          setDuplicateWarning(null);
+          onOpenExistingLead(existingLead, form);
+          return;
+        }
+        toast.error('Could not load existing lead.');
+      } catch {
+        toast.error('Could not load existing lead.');
+      } finally {
+        setLoadingExisting(false);
+      }
+      return;
+    }
+    onClose();
+    navigate(`/leads?search=${encodeURIComponent(duplicateWarning.leadId)}&edit=${encodeURIComponent(duplicateWarning.leadId)}`);
+  };
+
   if (duplicateWarning) {
     return (
-      <Modal open={open} onClose={onClose} title="Active Enquiry Found" size="md">
+      <Modal open={open} onClose={() => setDuplicateWarning(null)} title="Active Enquiry Found" size="md">
         <div className="space-y-5 py-2 text-[var(--text-main)]">
           <div className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/40 text-amber-800 dark:text-amber-400 text-xs leading-relaxed">
             <p className="font-bold text-sm mb-1 flex items-center gap-1.5"><AlertTriangle size={15} /> Active Lead Already Exists</p>
@@ -169,25 +216,35 @@ export default function LeadFormDrawer({ open, onClose, onSaved, onConvert, lead
             </ul>
           </div>
           <p className="text-xs text-slate-500 dark:text-zinc-400">
-            What would you like to do? You can view and update the existing active lead card, or bypass this check to create a new parallel enquiry.
+            Open the existing lead to review/update it (your typed draft stays saved), go back to edit your form, or create a separate parallel enquiry.
           </p>
-          <div className="flex flex-col sm:flex-row justify-end gap-3 pt-4 border-t border-slate-100 dark:border-zinc-800">
+          <div className="flex flex-col sm:flex-row justify-between gap-2.5 pt-4 border-t border-slate-100 dark:border-zinc-800">
             <button
-              onClick={() => {
-                onClose();
-                navigate(`/leads?search=${duplicateWarning.leadId}`);
-              }}
+              type="button"
+              onClick={() => setDuplicateWarning(null)}
+              disabled={saving || loadingExisting}
               className="btn-secondary text-xs"
             >
-              🔍 View & Update Existing
+              ← Back to Form
             </button>
-            <button
-              onClick={handleBypassDuplicate}
-              disabled={saving}
-              className="btn-primary text-xs"
-            >
-              {saving ? 'Creating...' : '➕ Create Parallel Enquiry'}
-            </button>
+            <div className="flex flex-col sm:flex-row gap-2.5">
+              <button
+                type="button"
+                onClick={handleViewExisting}
+                disabled={saving || loadingExisting}
+                className="btn-secondary text-xs"
+              >
+                {loadingExisting ? 'Opening...' : '🔍 View & Update Existing'}
+              </button>
+              <button
+                type="button"
+                onClick={handleBypassDuplicate}
+                disabled={saving || loadingExisting}
+                className="btn-primary text-xs"
+              >
+                {saving ? 'Creating...' : '➕ Create Parallel Enquiry'}
+              </button>
+            </div>
           </div>
         </div>
       </Modal>
@@ -196,6 +253,18 @@ export default function LeadFormDrawer({ open, onClose, onSaved, onConvert, lead
 
   return (
     <Drawer open={open} onClose={onClose} title={isEdit ? 'Edit Lead' : 'Create New Lead'}>
+      {isEdit && savedDraft && onRestoreDraft && (
+        <div className="mb-4 flex items-center justify-between gap-2 rounded-xl border border-amber-200 dark:border-amber-900/50 bg-amber-50/70 dark:bg-amber-950/30 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-300">
+          <span>Your unsaved new lead draft is preserved.</span>
+          <button
+            type="button"
+            onClick={onRestoreDraft}
+            className="font-bold underline hover:opacity-80 shrink-0 cursor-pointer"
+          >
+            ← Back to New Lead Draft
+          </button>
+        </div>
+      )}
       <form onSubmit={handleSubmit} noValidate className="space-y-6">
         <FormRow>
           <Input label="Customer Name (Optional)" icon={UserCheck} placeholder="e.g. Rahul Kumar" value={form.customerName} onChange={set('customerName')} />
@@ -281,16 +350,41 @@ export default function LeadFormDrawer({ open, onClose, onSaved, onConvert, lead
               }
             }}
           />
-          <Input
-            label="No. of Travelers (Optional)"
-            icon={Users}
-            type="number"
-            min={1}
-            max={100}
-            placeholder="e.g. 2"
-            value={form.travelers ?? ''}
-            onChange={set('travelers')}
-          />
+          <div className="w-full space-y-1.5">
+            <Input
+              label="No. of Travelers (Optional)"
+              icon={Users}
+              type="number"
+              min={1}
+              max={500}
+              error={errors.travelers}
+              placeholder="e.g. 2"
+              value={form.travelers ?? ''}
+              onKeyDown={(e) => {
+                if (e.key === '-' || e.key === 'e' || e.key === 'E') e.preventDefault();
+              }}
+              onChange={set('travelers')}
+            />
+            {Number(form.travelers || 0) > 20 && (
+              <div className="rounded-lg border border-amber-200 dark:border-amber-900/50 bg-amber-50/80 dark:bg-amber-950/30 px-2.5 py-2 text-[11px] text-amber-800 dark:text-amber-300 space-y-1.5">
+                <p className="font-semibold">⚠️ Large group ({form.travelers} travelers) — please verify.</p>
+                {Number(form.travelers || 0) > 50 && (
+                  <label className="flex items-center gap-2 cursor-pointer font-medium">
+                    <input
+                      type="checkbox"
+                      checked={largeGroupConfirmed}
+                      onChange={(e) => {
+                        setLargeGroupConfirmed(e.target.checked);
+                        if (e.target.checked && errors.travelers) setErrors((prev) => ({ ...prev, travelers: '' }));
+                      }}
+                      className="rounded text-amber-600 focus:ring-amber-500/20 border-amber-400"
+                    />
+                    <span>Confirm {form.travelers} travelers</span>
+                  </label>
+                )}
+              </div>
+            )}
+          </div>
         </FormRow>
 
         {/* Row 4: Lead Source */}

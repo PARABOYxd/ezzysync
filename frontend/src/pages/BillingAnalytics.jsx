@@ -225,24 +225,23 @@ export default function BillingAnalytics() {
   }
 
   return (
-    <div className="p-4 md:p-8 space-y-8 max-w-7xl mx-auto pb-20">
-
-      {/* Global Filter Dashboard Bar */}
-      <div className="bg-white dark:bg-zinc-900/50 p-6 rounded-2xl border border-slate-200/60 dark:border-zinc-800 shadow-sm space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100 tracking-tight flex items-center gap-2">
-              <IndianRupee className="text-brand-600 dark:text-brand-400" size={26} strokeWidth={2.5} />
-              Billing & Analytics
-            </h1>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Live updates on costing, revenue, and net profit performance metrics.
-            </p>
-          </div>
+    <div className="space-y-5 pb-12">
+      {/* Page Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 dark:border-zinc-800 pb-4">
+        <div>
+          <h1 className="text-xl font-bold text-slate-800 dark:text-zinc-100 flex items-center gap-2">
+            <span>Billing &amp; Analytics</span>
+          </h1>
+          <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+            Live updates on costing, revenue, and net profit performance metrics.
+          </p>
         </div>
+      </div>
 
+      {/* Global Filter Bar */}
+      <div className="bg-white dark:bg-zinc-900/50 p-4 sm:p-5 rounded-2xl border border-slate-200/60 dark:border-zinc-800 shadow-sm space-y-4">
         {/* Filters Matrix */}
-        <div className="grid grid-cols-2 md:grid-cols-5 gap-4 pt-2">
+        <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
           
           {/* Date Range Preset */}
           <div className="flex flex-col gap-1.5">

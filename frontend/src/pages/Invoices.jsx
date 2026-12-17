@@ -20,6 +20,7 @@ export default function Invoices() {
   const [loading, setLoading] = useState(true);
   const [searchInput, setSearchInput] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [scopeFilter, setScopeFilter] = useState('all'); // 'all' | 'upcoming'
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ totalCount: 0, totalPages: 1, currentPage: 1, limit: 15 });
   const [viewingBookingId, setViewingBookingId] = useState(null);
@@ -38,7 +39,13 @@ export default function Invoices() {
   useEffect(() => {
     setLoading(true);
     bookingService
-      .getBookings({ search: debouncedSearch, departureFrom: todayStr, sort: 'newest', page, limit: 15 })
+      .getBookings({
+        search: debouncedSearch,
+        departureFrom: scopeFilter === 'upcoming' ? todayStr : '',
+        sort: 'newest',
+        page,
+        limit: 15,
+      })
       .then((res) => {
         setBookings(res.bookings || []);
         if (res.pagination) {
@@ -48,7 +55,7 @@ export default function Invoices() {
       .catch(() => toast.error('Could not load bookings.'))
       .finally(() => setLoading(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [debouncedSearch, page]);
+  }, [debouncedSearch, scopeFilter, page]);
 
   const handleDownload = async (b) => {
     try {
@@ -75,68 +82,122 @@ export default function Invoices() {
 
   return (
     <div className="space-y-5">
-      <div className="w-full sm:max-w-xs">
-        <Input icon={Search} placeholder="Search invoices…" value={searchInput} onChange={(e) => setSearchInput(e.target.value)} />
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 dark:border-zinc-800 pb-4">
+        <div>
+          <h1 className="text-xl font-bold text-slate-800 dark:text-zinc-100 flex items-center gap-2">
+            <span>Invoices</span>
+            {!loading && (
+              <span className="text-xs bg-slate-100 dark:bg-zinc-800 text-slate-500 dark:text-zinc-400 font-semibold px-2 py-0.5 rounded-full">
+                {pagination.totalCount ?? bookings.length}
+              </span>
+            )}
+          </h1>
+          <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+            Download PDFs, email receipts, and track pending dues across all bookings.
+          </p>
+        </div>
+      </div>
+
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="w-full sm:max-w-xs">
+          <Input icon={Search} placeholder="Search invoices, customer, phone…" value={searchInput} onChange={(e) => setSearchInput(e.target.value)} />
+        </div>
+        <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-zinc-800 border border-slate-200/70 dark:border-zinc-700/70 self-start">
+          {[
+            { id: 'all', label: 'All Bookings' },
+            { id: 'upcoming', label: 'Upcoming Departures' },
+          ].map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => {
+                setScopeFilter(opt.id);
+                setPage(1);
+              }}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                scopeFilter === opt.id
+                  ? 'bg-white dark:bg-zinc-900 text-slate-800 dark:text-zinc-100 shadow-xs'
+                  : 'text-slate-500 dark:text-zinc-400 hover:text-slate-700'
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       <div className="card p-0 overflow-hidden">
-        {/* Desktop Table View */}
+        {/* Desktop Table View — compact 7 columns so Invoice #, Date, Status, and Actions fit at 1080px */}
         <div className="hidden md:block">
           <Table>
             <Thead>
-              <Th>Customer Name</Th>
-              <Th>Phone Number</Th>
-              <Th>Trip Name</Th>
-              <Th>Pax</Th>
-              <Th>Price / Person</Th>
-              <Th>Total</Th>
-              <Th>Paid</Th>
-              <Th>Payment Status</Th>
-              <Th className="text-right">Actions</Th>
+              <Th className="px-2.5 py-2.5">Invoice # / Date</Th>
+              <Th className="px-2.5 py-2.5">Customer</Th>
+              <Th className="px-2.5 py-2.5">Trip &amp; Departure</Th>
+              <Th className="px-2.5 py-2.5">Total</Th>
+              <Th className="px-2.5 py-2.5">Paid / Due</Th>
+              <Th className="px-2.5 py-2.5">Status</Th>
+              <Th className="px-2.5 py-2.5 text-right">Actions</Th>
             </Thead>
             <Tbody>
-                {loading && <SkeletonTableRows rows={6} cols={9} />}
-                {!loading && bookings.map((b) => (
+                {loading && <SkeletonTableRows rows={6} cols={7} />}
+                {!loading && bookings.map((b) => {
+                  const invNo = `INV-${String(b.bookingId || '').replace(/^BK-/, '')}`;
+                  return (
                   <Tr key={b.bookingId}>
-                    <Td>
+                    <Td className="px-2.5 py-2.5">
+                      <span className="font-mono font-semibold text-xs text-slate-800 dark:text-zinc-200 block">
+                        {invNo}
+                      </span>
+                      <span className="text-[11px] text-slate-400 block">
+                        {formatDate(b.bookingTimestamp)}
+                      </span>
+                    </Td>
+                    <Td className="px-2.5 py-2.5 max-w-[165px]">
                       <button
                         onClick={() => setViewingBookingId(b.bookingId)}
-                        className="font-medium text-slate-800 dark:text-zinc-200 hover:text-brand-600 dark:hover:text-brand-400 hover:underline text-left cursor-pointer"
+                        className="font-medium text-slate-800 dark:text-zinc-200 hover:text-brand-600 dark:hover:text-brand-400 hover:underline text-left cursor-pointer block truncate max-w-full"
                       >
                         {b.customerName}
                       </button>
+                      <span className="text-[11px] text-slate-400 font-mono block truncate">
+                        {b.phone || '-'}
+                      </span>
                     </Td>
-                    <Td className="text-slate-500 dark:text-zinc-400 font-mono text-xs">
-                      {b.phone || '-'}
+                    <Td className="px-2.5 py-2.5 max-w-[175px]">
+                      <span className="text-slate-700 dark:text-zinc-200 font-medium block truncate" title={b.trip}>
+                        {b.trip}
+                      </span>
+                      <span className="text-[11px] text-slate-400 block">
+                        {b.members || 1} pax · {formatDate(b.departure)}
+                      </span>
                     </Td>
-                    <Td className="text-slate-600 dark:text-zinc-300 font-medium">
-                      {b.trip}
-                    </Td>
-                    <Td className="text-slate-600 dark:text-zinc-400">
-                      {b.members || 1}
-                    </Td>
-                    <Td className="text-slate-600 dark:text-zinc-400 font-mono">
-                      {formatCurrency(b.pricePerPerson)}
-                    </Td>
-                    <Td className="text-slate-800 dark:text-zinc-100 font-semibold font-mono">
+                    <Td className="px-2.5 py-2.5 text-slate-800 dark:text-zinc-100 font-semibold font-mono text-xs">
                       {formatCurrency(b.totalAmount)}
                     </Td>
-                    <Td className="text-emerald-600 dark:text-emerald-400 font-semibold font-mono">
-                      {formatCurrency(b.paid)}
+                    <Td className="px-2.5 py-2.5 font-mono text-xs">
+                      <span className="text-emerald-600 dark:text-emerald-400 font-semibold block">
+                        {formatCurrency(b.paid)}
+                      </span>
+                      {Number(b.remaining || 0) > 0 && (
+                        <span className="text-[10px] text-rose-500 font-semibold block">
+                          Due: {formatCurrency(b.remaining)}
+                        </span>
+                      )}
                     </Td>
-                    <Td>
+                    <Td className="px-2.5 py-2.5">
                       <PaymentStatusBadge status={b.paymentStatus} />
                     </Td>
-                    <Td>
-                      <div className="flex justify-end gap-1">
+                    <Td className="px-2.5 py-2.5">
+                      <div className="flex justify-end gap-0.5">
                         {canDownload && (
-                          <button title="Download PDF" onClick={() => handleDownload(b)} className="p-2 rounded-lg hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-500 dark:text-zinc-400 cursor-pointer">
-                            <Download size={16} />
+                          <button title="Download PDF" onClick={() => handleDownload(b)} className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-500 dark:text-zinc-400 cursor-pointer">
+                            <Download size={15} />
                           </button>
                         )}
                         {canEmail && (
-                          <button title="Email Invoice" onClick={() => handleEmail(b)} className="p-2 rounded-lg hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-500 dark:text-zinc-400 cursor-pointer">
-                            <Mail size={16} />
+                          <button title="Email Invoice" onClick={() => handleEmail(b)} className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-500 dark:text-zinc-400 cursor-pointer">
+                            <Mail size={15} />
                           </button>
                         )}
                         {!canDownload && !canEmail && (
@@ -145,7 +206,8 @@ export default function Invoices() {
                       </div>
                     </Td>
                   </Tr>
-                ))}
+                  );
+                })}
             </Tbody>
           </Table>
         </div>
@@ -217,7 +279,7 @@ export default function Invoices() {
         </div>
 
         {!loading && bookings.length === 0 && (
-          <EmptyState title="No active invoices found" message="Showing today's and upcoming bookings. Past bookings are excluded." />
+          <EmptyState title="No invoices found" message="Try adjusting your search or filter to see bookings." />
         )}
       </div>
 

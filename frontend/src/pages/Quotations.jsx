@@ -164,6 +164,33 @@ export default function Quotations() {
 
   return (
     <div className="space-y-5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 dark:border-zinc-800 pb-4">
+        <div>
+          <h1 className="text-xl font-bold text-slate-800 dark:text-zinc-100 flex items-center gap-2">
+            <span>Quotations &amp; Itineraries</span>
+            {!loading && (
+              <span className="text-xs bg-slate-100 dark:bg-zinc-800 text-slate-500 dark:text-zinc-400 font-semibold px-2 py-0.5 rounded-full">
+                {pagination.totalCount ?? quotations.length}
+              </span>
+            )}
+          </h1>
+          <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+            Create day-by-day travel itineraries, copy customer preview links, and export branded PDFs.
+          </p>
+        </div>
+        {canCreate && (
+          <button
+            className="btn-primary self-start sm:self-auto"
+            onClick={() => {
+              setEditingQuotation(null);
+              setFormOpen(true);
+            }}
+          >
+            <Plus size={16} /> Create Quotation / Itinerary
+          </button>
+        )}
+      </div>
+
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
         <div className="w-full sm:max-w-xs">
           <Input
@@ -193,17 +220,6 @@ export default function Quotations() {
                   : `PDF Exports: ${pdfUsed} / ${pdfLimit === -1 ? '∞' : pdfLimit}`}
             </span>
           )}
-          {canCreate && (
-            <button
-              className="btn-primary"
-              onClick={() => {
-                setEditingQuotation(null);
-                setFormOpen(true);
-              }}
-            >
-              <Plus size={16} /> Create Quotation / Itinerary
-            </button>
-          )}
         </div>
       </div>
 
@@ -231,11 +247,13 @@ export default function Quotations() {
             {quotations.map((q) => {
               const nights = q.itineraryDays?.length > 1 ? q.itineraryDays.length - 1 : 0;
               const durationText = `${q.itineraryDays?.length || 1}D${nights > 0 ? ` / ${nights}N` : ''}`;
-              const iconBtn = 'h-9 flex-1 flex items-center justify-center rounded-lg text-slate-500 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-800 hover:text-slate-800 dark:hover:text-zinc-100 transition disabled:opacity-50 cursor-pointer';
+              const isCopied = copiedId === q.quotationId;
+              const iconBtn = 'group/tip relative h-9 flex-1 flex items-center justify-center gap-1 rounded-lg text-slate-500 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-800 hover:text-slate-800 dark:hover:text-zinc-100 transition disabled:opacity-50 cursor-pointer';
+              const tipCls = 'pointer-events-none absolute bottom-full mb-1.5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-md bg-slate-900 dark:bg-zinc-700 px-2 py-1 text-[10px] font-semibold text-white opacity-0 group-hover/tip:opacity-100 group-focus-visible/tip:opacity-100 transition-opacity shadow-md z-20';
               return (
-                <div key={q.quotationId} className="group flex flex-col bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl overflow-hidden shadow-sm hover:shadow-md transition-shadow">
+                <div key={q.quotationId} className="group flex flex-col bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl shadow-sm hover:shadow-md transition-shadow">
                   {/* Cover, with how long the trip is and where the quote stands */}
-                  <div className="relative w-full aspect-[16/10] overflow-hidden bg-slate-100 dark:bg-zinc-800">
+                  <div className="relative w-full aspect-[16/10] overflow-hidden rounded-t-2xl bg-slate-100 dark:bg-zinc-800">
                     <img
                       src={getItineraryImage(q.bannerUrl)}
                       alt=""
@@ -289,11 +307,19 @@ export default function Quotations() {
                     <button
                       type="button"
                       onClick={() => copyPreviewLink(q.id, q.quotationId)}
-                      className={iconBtn}
-                      title="Copy the customer link"
+                      className={`${iconBtn} ${isCopied ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 font-semibold' : ''}`}
+                      title="Copy customer link"
                       aria-label={`Copy the customer link for ${q.tripName}`}
                     >
-                      {copiedId === q.quotationId ? <Check size={15} className="text-emerald-600" /> : <Link2 size={15} />}
+                      {isCopied ? (
+                        <>
+                          <Check size={14} className="text-emerald-600 shrink-0" />
+                          <span className="text-[10px] font-bold">Copied!</span>
+                        </>
+                      ) : (
+                        <Link2 size={15} />
+                      )}
+                      <span className={tipCls}>{isCopied ? 'Link Copied!' : 'Copy Link'}</span>
                     </button>
                     <button
                       type="button"
@@ -310,16 +336,18 @@ export default function Quotations() {
                       aria-label={`Download PDF for ${q.tripName}`}
                     >
                       {pdfLocked ? <Lock size={14} /> : <Download size={15} className={downloadingId === q.quotationId ? 'animate-bounce text-brand-600' : ''} />}
+                      <span className={tipCls}>{pdfLocked ? 'Upgrade for PDF' : 'Download PDF'}</span>
                     </button>
                     {canCreate && (
                       <button
                         type="button"
                         onClick={() => handleDuplicate(q.quotationId)}
                         className={iconBtn}
-                        title="Duplicate"
+                        title="Duplicate itinerary"
                         aria-label={`Duplicate ${q.tripName}`}
                       >
                         <CopyPlus size={15} />
+                        <span className={tipCls}>Duplicate</span>
                       </button>
                     )}
                     {canEdit && (
@@ -330,21 +358,23 @@ export default function Quotations() {
                           setFormOpen(true);
                         }}
                         className={iconBtn}
-                        title="Edit"
+                        title="Edit itinerary"
                         aria-label={`Edit ${q.tripName}`}
                       >
                         <Edit size={15} />
+                        <span className={tipCls}>Edit</span>
                       </button>
                     )}
                     {canDelete && (
                       <button
                         type="button"
                         onClick={() => setDeleteTarget(q)}
-                        className="h-9 flex-1 flex items-center justify-center rounded-lg text-slate-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 hover:text-rose-600 transition cursor-pointer"
-                        title="Delete"
+                        className="group/tip relative h-9 px-2.5 ml-1 border-l border-slate-100 dark:border-zinc-800 flex items-center justify-center rounded-r-lg text-slate-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 hover:text-rose-600 transition cursor-pointer"
+                        title="Delete quotation"
                         aria-label={`Delete ${q.tripName}`}
                       >
                         <Trash2 size={15} />
+                        <span className={tipCls}>Delete</span>
                       </button>
                     )}
                   </div>

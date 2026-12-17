@@ -1,5 +1,6 @@
 const { query } = require('../config/db');
 const { appendDepartureDateFilter } = require('../utils/departureFilterSql');
+const { escapeLike, buildTokenPredicate } = require('../utils/sqlSearch');
 
 // Deleted leads are soft-deleted, so without the filter a "deleted" lead kept
 // opening from its own URL, and could still be edited, converted, claimed or
@@ -89,16 +90,16 @@ function buildLeadFilterClause({
   });
   paramIndex += values.length - prevLen;
   if (tripName && tripName.trim()) {
-    whereClauses.push(`interest ILIKE $${paramIndex++}`);
-    values.push(`%${tripName.trim()}%`);
+    whereClauses.push(`interest ILIKE $${paramIndex++} ESCAPE '\\'`);
+    values.push(`%${escapeLike(tripName.trim())}%`);
   }
   if (priority) {
     whereClauses.push(`priority = $${paramIndex++}`);
     values.push(priority);
   }
   if (assignedTo) {
-    whereClauses.push(`assigned_to ILIKE $${paramIndex++}`);
-    values.push(`%${assignedTo}%`);
+    whereClauses.push(`assigned_to ILIKE $${paramIndex++} ESCAPE '\\'`);
+    values.push(`%${escapeLike(assignedTo)}%`);
   }
   if (createdFrom) {
     whereClauses.push(`created_at::date >= $${paramIndex++}::date`);
@@ -111,10 +112,15 @@ function buildLeadFilterClause({
   if (search && search.trim()) {
     const tokens = search.trim().split(/\s+/).filter(Boolean);
     const searchTarget = "CONCAT_WS(' ', customer_name, lead_id, email, phone, interest, notes, assigned_to)";
-    const searchConditions = tokens.map((token) => {
-      values.push(`%${token}%`);
-      return `${searchTarget} ILIKE $${paramIndex++}`;
-    });
+    const searchConditions = tokens.map((token) =>
+      buildTokenPredicate({
+        token,
+        searchTarget,
+        phoneExpr: 'phone',
+        values,
+        nextParamIndex: () => paramIndex++,
+      })
+    );
     whereClauses.push(`(${searchConditions.join(' AND ')})`);
   }
 
@@ -203,8 +209,8 @@ async function listLeadsForPipeline(tenantId, assignedTo) {
   let queryStr = `SELECT * FROM leads WHERE tenant_id = $1 AND deleted = FALSE`;
   const params = [tenantId];
   if (assignedTo) {
-    queryStr += ` AND assigned_to ILIKE $2`;
-    params.push(`%${assignedTo}%`);
+    queryStr += ` AND assigned_to ILIKE $2 ESCAPE '\\'`;
+    params.push(`%${escapeLike(assignedTo)}%`);
   }
   queryStr += ` ORDER BY created_at DESC`;
   const { rows } = await query(queryStr, params);

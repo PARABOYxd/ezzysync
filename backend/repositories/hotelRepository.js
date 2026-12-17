@@ -1,4 +1,5 @@
 const { query } = require('../config/db');
+const { buildTokenPredicate } = require('../utils/sqlSearch');
 
 async function createHotel(tenantId, { name, city, rating, address, contactPerson, contactPhone, roomsAndRates, contacts }) {
   const { rows } = await query(
@@ -28,10 +29,15 @@ async function listHotels(tenantId, search = '') {
     const tokens = search.trim().split(/\s+/).filter(Boolean);
     const searchTarget = "CONCAT_WS(' ', name, city, address, rating, contact_person, contact_phone)";
     let paramIndex = params.length + 1;
-    const searchConditions = tokens.map((token) => {
-      params.push(`%${token}%`);
-      return `${searchTarget} ILIKE $${paramIndex++}`;
-    });
+    const searchConditions = tokens.map((token) =>
+      buildTokenPredicate({
+        token,
+        searchTarget,
+        phoneExpr: 'contact_phone',
+        values: params,
+        nextParamIndex: () => paramIndex++,
+      })
+    );
     text += ` AND (${searchConditions.join(' AND ')})`;
   }
 

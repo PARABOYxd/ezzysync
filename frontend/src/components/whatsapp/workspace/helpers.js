@@ -1,6 +1,6 @@
 // Shared bits for the chat's Customer 360 workspace.
 
-export const LEAD_STAGES = ['New', 'Contacted', 'Negotiating', 'Won', 'Lost'];
+export const LEAD_STAGES = ['New', 'Contacted', 'Qualified', 'Negotiating', 'Won', 'Lost'];
 
 export const ACTIVITY_TYPES = [
   { value: 'call', label: '📞 Call' },
@@ -14,6 +14,7 @@ export const PAYMENT_METHODS = ['UPI', 'Cash', 'Bank Transfer', 'Card', 'Cheque'
 export const STAGE_STYLES = {
   New: 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800',
   Contacted: 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800',
+  Qualified: 'bg-teal-50 text-teal-700 border-teal-200 dark:bg-teal-950/40 dark:text-teal-300 dark:border-teal-800',
   Negotiating: 'bg-violet-50 text-violet-700 border-violet-200 dark:bg-violet-950/40 dark:text-violet-300 dark:border-violet-800',
   Won: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800',
   Lost: 'bg-slate-100 text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700',

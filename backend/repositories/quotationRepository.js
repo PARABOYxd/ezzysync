@@ -1,4 +1,5 @@
 const { query } = require('../config/db');
+const { buildTokenPredicate } = require('../utils/sqlSearch');
 
 async function getQuotationById(tenantId, quotationId) {
   const { rows } = await query(
@@ -177,10 +178,15 @@ async function listQuotationsPaged(params) {
   if (search && search.trim()) {
     const tokens = search.trim().split(/\s+/).filter(Boolean);
     const searchTarget = "CONCAT_WS(' ', customer_name, quotation_id, email, phone, trip_name)";
-    const searchConditions = tokens.map((token) => {
-      values.push(`%${token}%`);
-      return `${searchTarget} ILIKE $${paramIndex++}`;
-    });
+    const searchConditions = tokens.map((token) =>
+      buildTokenPredicate({
+        token,
+        searchTarget,
+        phoneExpr: 'phone',
+        values,
+        nextParamIndex: () => paramIndex++,
+      })
+    );
     whereClauses.push(`(${searchConditions.join(' AND ')})`);
   }
 

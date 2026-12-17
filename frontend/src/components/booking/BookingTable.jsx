@@ -29,50 +29,55 @@ export default function BookingTable({ bookings, loading, onView, onEdit, onDele
       <div className="hidden md:block">
         <Table>
           <Thead>
-            <Th>Customer</Th>
-            <Th>Trip</Th>
-            <Th>Departure</Th>
-            <Th>Pax</Th>
-            <Th>Pending (₹)</Th>
-            <Th>Follow-up</Th>
-            <Th>Booked On</Th>
-            <Th>Status</Th>
-            <Th className="text-right">Actions</Th>
+            <Th className="px-2.5 py-2.5">Customer</Th>
+            <Th className="px-2.5 py-2.5">Trip &amp; Pax</Th>
+            <Th className="px-2.5 py-2.5">Departure</Th>
+            <Th className="px-2.5 py-2.5">Pending</Th>
+            <Th className="px-2.5 py-2.5">Follow-up</Th>
+            <Th className="px-2.5 py-2.5">Status</Th>
+            <Th className="px-2.5 py-2.5 text-right">Actions</Th>
           </Thead>
           <Tbody>
-            {loading && <SkeletonTableRows rows={6} cols={9} />}
+            {loading && <SkeletonTableRows rows={6} cols={7} />}
             {!loading && bookings.map((b) => (
               <Tr key={b.bookingId}>
-                <Td>
+                <Td className="px-2.5 py-2.5 max-w-[165px]">
                   <button
                     type="button"
                     onClick={() => onView(b)}
-                    className="font-medium text-slate-700 dark:text-zinc-200 hover:text-brand-600 dark:hover:text-brand-400 hover:underline text-left cursor-pointer block"
+                    className="font-medium text-slate-700 dark:text-zinc-200 hover:text-brand-600 dark:hover:text-brand-400 hover:underline text-left cursor-pointer block truncate max-w-full"
                     title={`View ${b.customerName}'s booking`}
                   >
                     {b.customerName}
                   </button>
-                  {b.phone ? (
-                    <a
-                      href={`tel:${b.phone}`}
-                      className="text-xs text-brand-600 dark:text-brand-400 hover:underline inline-block"
-                      title={`Call ${b.phone}`}
-                    >
-                      {b.phone}
-                    </a>
-                  ) : (
-                    <span className="text-xs text-slate-400">-</span>
-                  )}
+                  <div className="flex items-center gap-1.5 text-[11px] text-slate-400 truncate">
+                    {b.phone ? (
+                      <a
+                        href={`tel:${b.phone}`}
+                        className="text-brand-600 dark:text-brand-400 hover:underline"
+                        title={`Call ${b.phone}`}
+                      >
+                        {b.phone}
+                      </a>
+                    ) : (
+                      <span>-</span>
+                    )}
+                    <span>·</span>
+                    <span>{formatRelativeDate(b.bookingTimestamp)}</span>
+                  </div>
                 </Td>
-                <Td className="text-slate-500 dark:text-zinc-400">{b.trip}</Td>
-                <Td className="text-slate-500 dark:text-zinc-400">{formatDate(b.departure)}</Td>
-                <Td className="text-slate-500 dark:text-zinc-400">{b.members}</Td>
-                <Td className="text-slate-500 dark:text-zinc-400">{formatCurrency(b.remaining)}</Td>
-                <Td>{getFollowUpDisplay(b.nextFollowUpDate)}</Td>
-                <Td className="text-slate-500 dark:text-zinc-400 text-xs">{formatRelativeDate(b.bookingTimestamp)}</Td>
-                <Td><TravelStatusBadge status={b.travelStatus} /></Td>
-                <Td>
-                  <div className="flex justify-end gap-1">
+                <Td className="px-2.5 py-2.5 text-slate-500 dark:text-zinc-400 max-w-[160px]">
+                  <span className="block truncate font-medium text-slate-700 dark:text-zinc-200" title={b.trip}>
+                    {b.trip}
+                  </span>
+                  <span className="text-[11px] text-slate-400">{b.members || 1} pax</span>
+                </Td>
+                <Td className="px-2.5 py-2.5 text-slate-500 dark:text-zinc-400 text-xs">{formatDate(b.departure)}</Td>
+                <Td className="px-2.5 py-2.5 text-slate-700 dark:text-zinc-200 font-semibold text-xs">{formatCurrency(b.remaining)}</Td>
+                <Td className="px-2.5 py-2.5">{getFollowUpDisplay(b.nextFollowUpDate)}</Td>
+                <Td className="px-2.5 py-2.5"><TravelStatusBadge status={b.travelStatus} /></Td>
+                <Td className="px-2.5 py-2.5">
+                  <div className="flex justify-end gap-0.5">
                     <button onClick={() => onView(b)} className="btn-icon text-slate-400 dark:text-zinc-500 hover:text-slate-700 dark:hover:text-zinc-300" title="View Booking"><Eye size={14} /></button>
                     {b.phone && onOpenChat && (
                       <button
@@ -145,12 +150,24 @@ export default function BookingTable({ bookings, loading, onView, onEdit, onDele
               <span>{b.members} Traveler{b.members > 1 ? 's' : ''}</span>
             </div>
 
-            {/* Actions Toolbar */}
-            <div className="flex items-center justify-between pt-2 border-t border-slate-50 dark:border-zinc-800/60">
-              <div className="text-[10px] text-slate-400">
-                {b.nextFollowUpDate && <span>Follow-up: {getFollowUpDisplay(b.nextFollowUpDate)}</span>}
+            {/* Actions Toolbar — Delete isolated on the left so mobile taps never hit it accidentally */}
+            <div className="flex items-center justify-between pt-2 border-t border-slate-50 dark:border-zinc-800/60 gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                {canDelete && (
+                  <button
+                    onClick={() => onDelete(b)}
+                    className="p-1.5 rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 transition min-h-[36px] min-w-[36px] flex items-center justify-center shrink-0 cursor-pointer"
+                    title="Delete Booking"
+                    aria-label="Delete Booking"
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                )}
+                {b.nextFollowUpDate && (
+                  <span className="text-[10px] text-slate-400 truncate">Follow-up: {getFollowUpDisplay(b.nextFollowUpDate)}</span>
+                )}
               </div>
-              <div className="flex items-center gap-1">
+              <div className="flex items-center gap-1.5 shrink-0">
                 <button onClick={() => onView(b)} className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-zinc-800 transition min-h-[36px] min-w-[36px] flex items-center justify-center cursor-pointer" title="View">
                   <Eye size={15} />
                 </button>
@@ -177,11 +194,6 @@ export default function BookingTable({ bookings, loading, onView, onEdit, onDele
                 <button onClick={() => onSendWhatsApp(b)} className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-zinc-800 transition min-h-[36px] min-w-[36px] flex items-center justify-center cursor-pointer" title="Send Invoice PDF on WhatsApp">
                   <Send size={15} />
                 </button>
-                {canDelete && (
-                  <button onClick={() => onDelete(b)} className="p-1.5 rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 transition min-h-[36px] min-w-[36px] flex items-center justify-center cursor-pointer" title="Delete">
-                    <Trash2 size={15} />
-                  </button>
-                )}
               </div>
             </div>
           </div>

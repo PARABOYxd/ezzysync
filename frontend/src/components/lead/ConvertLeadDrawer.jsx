@@ -20,12 +20,14 @@ export default function ConvertLeadDrawer({ open, onClose, lead, onConverted }) 
     customerName: '',
     paid: 0,
     sourceQuotationId: '',
-    pickup: ''
+    pickup: '',
+    sendConfirmation: false,
   });
   const [itineraries, setItineraries] = useState([]);
   const [loadingItineraries, setLoadingItineraries] = useState(false);
   const [tripOther, setTripOther] = useState(false);
   const [pickupOther, setPickupOther] = useState(false);
+  const [largeGroupConfirmed, setLargeGroupConfirmed] = useState(false);
   const [saving, setSaving] = useState(false);
   const toast = useToast();
 
@@ -33,15 +35,17 @@ export default function ConvertLeadDrawer({ open, onClose, lead, onConverted }) 
     if (open && lead) {
       setForm({
         departure: lead.departureDate || '',
-        members: lead.travelers ? Number(lead.travelers) : 1,
+        members: lead.travelers ? Math.max(1, Number(lead.travelers)) : 1,
         pricePerPerson: '',
         email: lead.email || '',
         interest: lead.interest || '',
         customerName: lead.customerName || '',
         paid: 0,
         sourceQuotationId: '',
-        pickup: ''
+        pickup: '',
+        sendConfirmation: false,
       });
+      setLargeGroupConfirmed(false);
       setTripOther(false);
       setPickupOther(false);
       setLoadingItineraries(true);
@@ -78,7 +82,15 @@ export default function ConvertLeadDrawer({ open, onClose, lead, onConverted }) 
     }
   }, [open, lead?.leadId]);
 
-  const set = (key) => (e) => setForm({ ...form, [key]: e.target.value });
+  const set = (key) => (e) => {
+    let val = e.target.value;
+    if (key === 'members' || key === 'pricePerPerson' || key === 'paid') {
+      if (typeof val === 'string' && val.includes('-')) val = val.replace(/-/g, '');
+      if (val !== '' && Number(val) < 0) val = '0';
+      if (key === 'members') setLargeGroupConfirmed(false);
+    }
+    setForm({ ...form, [key]: val });
+  };
 
   const handleTripChange = (e) => {
     const val = e.target.value;
@@ -144,7 +156,7 @@ export default function ConvertLeadDrawer({ open, onClose, lead, onConverted }) 
     }
   };
 
-  const totalAmount = Number(form.members || 1) * Number(form.pricePerPerson || 0);
+  const totalAmount = Math.max(0, Number(form.members || 1)) * Math.max(0, Number(form.pricePerPerson || 0));
 
   const handleSubmit = async (ev) => {
     ev.preventDefault();
@@ -167,16 +179,28 @@ export default function ConvertLeadDrawer({ open, onClose, lead, onConverted }) 
       toast.error('Departure date must be in the future.');
       return;
     }
-    if (form.members > 100) {
-      toast.error('Maximum 100 travelers allowed.');
+    if (Number(form.members || 0) < 1) {
+      toast.error('At least 1 traveler is required.');
+      return;
+    }
+    if (Number(form.members || 0) > 500) {
+      toast.error('Maximum 500 travelers allowed per booking.');
+      return;
+    }
+    if (Number(form.members || 0) > 50 && !largeGroupConfirmed) {
+      toast.error(`Please confirm the large group size (${form.members} travelers).`);
       return;
     }
     if (form.pricePerPerson < 0) {
       toast.error('Price cannot be negative.');
       return;
     }
-    if (form.paid < 0) {
+    if (Number(form.paid || 0) < 0) {
       toast.error('Advance paid cannot be negative.');
+      return;
+    }
+    if (Number(form.paid || 0) > totalAmount) {
+      toast.error(`Advance paid (₹${Number(form.paid).toLocaleString('en-IN')}) cannot exceed total amount (₹${totalAmount.toLocaleString('en-IN')}).`);
       return;
     }
 
@@ -193,7 +217,8 @@ export default function ConvertLeadDrawer({ open, onClose, lead, onConverted }) 
         trip: form.interest,
         sourceQuotationId: form.sourceQuotationId || null,
         customerName: form.customerName,
-        paid: Number(form.paid || 0)
+        paid: Number(form.paid || 0),
+        sendConfirmation: Boolean(form.sendConfirmation),
       });
       toast.success('Lead converted to booking!');
       onConverted?.();
@@ -313,13 +338,82 @@ export default function ConvertLeadDrawer({ open, onClose, lead, onConverted }) 
             }}
             onChange={set('departure')}
           />
-          <Input label="Number of Travelers" icon={Users} type="number" min={1} max={100} value={form.members} onChange={set('members')} />
+          <div className="w-full space-y-1.5">
+            <Input
+              label="Number of Travelers"
+              icon={Users}
+              type="number"
+              min={1}
+              max={500}
+              value={form.members}
+              onKeyDown={(e) => {
+                if (e.key === '-' || e.key === 'e' || e.key === 'E') e.preventDefault();
+              }}
+              onChange={set('members')}
+            />
+            {Number(form.members || 0) > 20 && (
+              <div className="rounded-lg border border-amber-200 dark:border-amber-900/50 bg-amber-50/80 dark:bg-amber-950/30 px-2.5 py-2 text-[11px] text-amber-800 dark:text-amber-300 space-y-1.5">
+                <p className="font-semibold">⚠️ Large group ({form.members} travelers) — please verify.</p>
+                {Number(form.members || 0) > 50 && (
+                  <label className="flex items-center gap-2 cursor-pointer font-medium">
+                    <input
+                      type="checkbox"
+                      checked={largeGroupConfirmed}
+                      onChange={(e) => setLargeGroupConfirmed(e.target.checked)}
+                      className="rounded text-amber-600 focus:ring-amber-500/20 border-amber-400"
+                    />
+                    <span>Confirm {form.members} travelers</span>
+                  </label>
+                )}
+              </div>
+            )}
+          </div>
         </FormRow>
         
         <FormRow>
-          <Input label="Price Per Person (₹)" icon={IndianRupee} type="number" min={0} placeholder="e.g. 15000" value={form.pricePerPerson} onChange={set('pricePerPerson')} />
-          <Input label="Advance Paid (₹)" icon={IndianRupee} type="number" min={0} placeholder="e.g. 5000" value={form.paid} onChange={set('paid')} />
+          <Input
+            label="Price Per Person (₹)"
+            icon={IndianRupee}
+            type="number"
+            min={0}
+            placeholder="e.g. 15000"
+            value={form.pricePerPerson}
+            onKeyDown={(e) => {
+              if (e.key === '-' || e.key === 'e' || e.key === 'E') e.preventDefault();
+            }}
+            onChange={set('pricePerPerson')}
+          />
+          <Input
+            label="Advance Paid (₹)"
+            icon={IndianRupee}
+            type="number"
+            min={0}
+            max={totalAmount > 0 ? totalAmount : undefined}
+            placeholder="e.g. 5000"
+            value={form.paid}
+            onKeyDown={(e) => {
+              if (e.key === '-' || e.key === 'e' || e.key === 'E') e.preventDefault();
+            }}
+            onChange={set('paid')}
+          />
         </FormRow>
+
+        <label className="flex items-start gap-2.5 p-3 rounded-xl bg-slate-50 dark:bg-zinc-900/60 border border-slate-200 dark:border-zinc-800 cursor-pointer text-xs">
+          <input
+            type="checkbox"
+            checked={!!form.sendConfirmation}
+            onChange={(e) => setForm((prev) => ({ ...prev, sendConfirmation: e.target.checked }))}
+            className="mt-0.5 rounded text-brand-600 focus:ring-brand-500/20 border-slate-300"
+          />
+          <div>
+            <span className="font-semibold text-slate-700 dark:text-zinc-200">
+              Send booking confirmation (WhatsApp / Email)
+            </span>
+            <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
+              Confirmation message is only sent to the customer if you check this box.
+            </p>
+          </div>
+        </label>
 
         <div className="text-right text-sm font-semibold text-slate-700 dark:text-zinc-300">
           Total: ₹{totalAmount.toLocaleString('en-IN')}

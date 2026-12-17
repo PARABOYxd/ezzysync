@@ -1,4 +1,4 @@
-const LEAD_STAGES = ['New', 'Contacted', 'Negotiating', 'Won', 'Lost'];
+const LEAD_STAGES = ['New', 'Contacted', 'Qualified', 'Negotiating', 'Won', 'Lost'];
 const LEAD_SOURCES = ['Manual', 'Landing Page', 'Referral', 'Website', 'WhatsApp', 'Excel Import', 'Google Sheet', 'Google Sheets', 'Meta Ads'];
 
 /**

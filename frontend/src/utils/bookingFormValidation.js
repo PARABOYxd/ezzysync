@@ -38,5 +38,16 @@ export function validateBookingForm(form, { isEdit, previousStatus } = {}) {
     }
   }
 
+  // Validate advance / collected amount does not exceed total booking amount
+  const totalAmount = Number(form.members || 0) * Number(form.pricePerPerson || 0);
+  const paidAmount = Number(form.paid || 0);
+  if (paidAmount < 0) {
+    e.paid = 'Amount paid cannot be negative.';
+  } else if (!isEdit && paidAmount > totalAmount) {
+    e.paid = `Advance paid cannot exceed total amount (₹${totalAmount.toLocaleString('en-IN')}).`;
+  } else if (isEdit && paidAmount > totalAmount) {
+    e.pricePerPerson = `Total amount (₹${totalAmount.toLocaleString('en-IN')}) cannot be less than already paid ₹${paidAmount.toLocaleString('en-IN')}.`;
+  }
+
   return e;
 }

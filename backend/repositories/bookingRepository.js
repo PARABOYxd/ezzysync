@@ -1,5 +1,6 @@
 const { query } = require('../config/db');
 const { appendDepartureDateFilter } = require('../utils/departureFilterSql');
+const { escapeLike, buildTokenPredicate } = require('../utils/sqlSearch');
 
 async function getBookingById(tenantId, bookingId) {
   const { rows } = await query(
@@ -376,13 +377,13 @@ async function listBookingsPaged(params) {
   }
 
   if (trip) {
-    whereClauses.push(`b.trip ILIKE $${paramIndex++}`);
-    values.push(`%${trip}%`);
+    whereClauses.push(`b.trip ILIKE $${paramIndex++} ESCAPE '\\'`);
+    values.push(`%${escapeLike(trip)}%`);
   }
 
   if (teamMember) {
-    whereClauses.push(`b.team_member ILIKE $${paramIndex++}`);
-    values.push(`%${teamMember}%`);
+    whereClauses.push(`b.team_member ILIKE $${paramIndex++} ESCAPE '\\'`);
+    values.push(`%${escapeLike(teamMember)}%`);
   }
 
   const prevDepLen = values.length;
@@ -409,10 +410,15 @@ async function listBookingsPaged(params) {
   if (search && search.trim()) {
     const tokens = search.trim().split(/\s+/).filter(Boolean);
     const searchTarget = "CONCAT_WS(' ', b.customer_name, b.booking_id, b.email, b.phone, b.trip, b.team_member, b.travel_status, b.notes)";
-    const searchConditions = tokens.map((token) => {
-      values.push(`%${token}%`);
-      return `${searchTarget} ILIKE $${paramIndex++}`;
-    });
+    const searchConditions = tokens.map((token) =>
+      buildTokenPredicate({
+        token,
+        searchTarget,
+        phoneExpr: 'b.phone',
+        values,
+        nextParamIndex: () => paramIndex++,
+      })
+    );
     whereClauses.push(`(${searchConditions.join(' AND ')})`);
   }
 
@@ -562,7 +568,19 @@ async function insertPayment(tenantId, bookingIdText, { amount, method, referenc
       return null;
     }
     const booking = bRows[0];
-    const newPaid = Number(booking.paid || 0) + Number(amount);
+    const totalAmt = Number(booking.total_amount || 0);
+    const currentPaid = Number(booking.paid || 0);
+    const newPaid = currentPaid + Number(amount);
+    if (newPaid > totalAmt) {
+      const remainingAllowed = Math.max(totalAmt - currentPaid, 0);
+      const err = new Error(
+        remainingAllowed > 0
+          ? `Payment of ₹${Number(amount).toLocaleString('en-IN')} exceeds remaining balance of ₹${remainingAllowed.toLocaleString('en-IN')}.`
+          : 'This booking is already fully paid.'
+      );
+      err.status = 400;
+      throw err;
+    }
     const { remaining: newRemaining, paymentStatus } = totalsAfter(booking.total_amount, newPaid);
 
     const { rows: pRows } = await client.query(
