@@ -192,6 +192,30 @@ async function checkAvailability(tenantId, {
   };
 }
 
+function extractBookingStays(data = {}) {
+  let list = Array.isArray(data.hotelsStay) ? data.hotelsStay.map((h) => ({ ...h })) : [];
+  if (list.length === 0 && data.hotelId) {
+    list = [{
+      hotelId: data.hotelId,
+      roomCategory: data.roomCategory || '',
+      roomUnit: data.roomUnit || '',
+      roomsCount: Math.max(1, Number.parseInt(data.roomsCount || 1, 10) || 1),
+      hotelCheckIn: data.hotelCheckIn || null,
+      hotelCheckOut: data.hotelCheckOut || null,
+      hotelBookingStatus: data.hotelBookingStatus || 'Pending',
+    }];
+  } else if (list.length > 0) {
+    if (data.hotelId !== undefined) list[0].hotelId = data.hotelId;
+    if (data.roomCategory !== undefined) list[0].roomCategory = data.roomCategory;
+    if (data.roomUnit !== undefined) list[0].roomUnit = data.roomUnit;
+    if (data.roomsCount !== undefined) list[0].roomsCount = Math.max(1, Number.parseInt(data.roomsCount || 1, 10) || 1);
+    if (data.hotelCheckIn !== undefined) list[0].hotelCheckIn = data.hotelCheckIn;
+    if (data.hotelCheckOut !== undefined) list[0].hotelCheckOut = data.hotelCheckOut;
+    if (data.hotelBookingStatus !== undefined) list[0].hotelBookingStatus = data.hotelBookingStatus;
+  }
+  return list;
+}
+
 /**
  * Validates hotel stay dates and prevents overbooking Own Properties from CRM
  * bookings / lead conversions before writing the booking row.
@@ -201,8 +225,7 @@ async function validateBookingHotels(tenantId, bookingData = {}, { excludeBookin
     return;
   }
 
-  const bookingRepository = require('../repositories/bookingRepository');
-  const stays = bookingRepository.normalizeHotelsStay(bookingData);
+  const stays = extractBookingStays(bookingData);
 
   for (let i = 0; i < stays.length; i++) {
     const s = stays[i];
