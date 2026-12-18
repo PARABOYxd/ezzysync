@@ -29,6 +29,7 @@ export default function ChatListPanel({
   onStartNewChat,
   typingChats = {},
   customerTypingChats = {},
+  chatDrafts = {},
   currentUserName = '',
   hasMore = false,
   loadingMore = false,
@@ -195,6 +196,11 @@ export default function ChatListPanel({
                     ) : customerTypingChats && customerTypingChats[chat.id] ? (
                       <p className="flex-1 text-[11px] font-semibold italic text-[#128C7E] dark:text-[#25D366] truncate animate-pulse">
                         {customerTypingChats[chat.id] === 'recording' ? 'recording audio…' : 'typing…'}
+                      </p>
+                    ) : chatDrafts && chatDrafts[String(chat.id)] ? (
+                      <p className="flex-1 text-[11px] truncate text-slate-600 dark:text-slate-300">
+                        <span className="font-semibold text-emerald-600 dark:text-emerald-400">Draft: </span>
+                        <span>{chatDrafts[String(chat.id)]}</span>
                       </p>
                     ) : (
                       <p className={`flex-1 text-[11px] truncate ${chat.unread_count > 0 ? 'text-slate-800 dark:text-slate-200 font-semibold' : 'text-slate-500 dark:text-slate-400'}`}>

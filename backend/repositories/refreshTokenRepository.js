@@ -23,4 +23,12 @@ async function revokeRefreshToken(tokenHash) {
   await query(`UPDATE refresh_tokens SET revoked_at = now() WHERE token_hash = $1`, [tokenHash]);
 }
 
-module.exports = { insertRefreshToken, findValidRefreshToken, revokeRefreshToken };
+async function revokeUserRefreshTokens(userId, tenantId) {
+  await query(
+    `UPDATE refresh_tokens SET revoked_at = now()
+      WHERE user_id = $1 AND tenant_id = $2 AND revoked_at IS NULL`,
+    [userId, tenantId]
+  );
+}
+
+module.exports = { insertRefreshToken, findValidRefreshToken, revokeRefreshToken, revokeUserRefreshTokens };

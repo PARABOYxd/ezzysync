@@ -544,7 +544,7 @@ export default function Leads() {
                                   className={`bg-white dark:bg-zinc-900 rounded-xl border border-slate-200 dark:border-zinc-800 p-3 shadow-sm cursor-pointer hover:shadow-md transition select-none ${dragSnapshot.isDragging ? 'shadow-lg rotate-1' : ''}`}
                                 >
                                   <div className="flex items-start justify-between gap-2">
-                                    <p className="font-semibold text-slate-800 dark:text-zinc-100 text-sm truncate">{lead.customerName}</p>
+                                    <p className="font-semibold text-slate-800 dark:text-zinc-100 text-[13px] sm:text-sm truncate">{lead.customerName || 'New Inquiry'}</p>
                                     <LeadPriorityBadge priority={lead.priority} stage={lead.stage} />
                                   </div>
                                   <p className="text-xs text-slate-500 dark:text-zinc-400 truncate mt-0.5">{lead.interest || 'General inquiry'}</p>

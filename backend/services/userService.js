@@ -1,5 +1,6 @@
 const bcrypt = require('bcryptjs');
 const userRepository = require('../repositories/userRepository');
+const refreshTokenRepository = require('../repositories/refreshTokenRepository');
 const settingsRepository = require('../repositories/settingsRepository');
 const { rowToUser } = require('../models/userSchema');
 const { sanitizePermissions } = require('../config/permissions');
@@ -186,6 +187,9 @@ async function listUsersByTenant(tenantId) {
     role: r.role,
     permissions: r.permissions || {},
     createdAt: r.created_at,
+    isRestricted: Boolean(r.is_restricted),
+    restrictedAt: r.restricted_at ? new Date(r.restricted_at).toISOString() : null,
+    restrictedReason: r.restricted_reason || null,
     totalLeads: parseInt(r.total_leads || 0, 10),
     wonLeads: parseInt(r.won_leads || 0, 10),
   }));
@@ -231,6 +235,19 @@ async function updateTeamMember(tenantId, userId, updates) {
     fields.push(`password_hash = $${idx++}`);
     values.push(passwordHash);
   }
+  if (typeof updates.isRestricted === 'boolean') {
+    fields.push(`is_restricted = $${idx++}`);
+    values.push(updates.isRestricted);
+    fields.push(`restricted_at = $${idx++}`);
+    values.push(updates.isRestricted ? new Date() : null);
+    if (!updates.isRestricted) {
+      fields.push(`restricted_reason = $${idx++}`);
+      values.push(null);
+    } else if (updates.restrictedReason !== undefined) {
+      fields.push(`restricted_reason = $${idx++}`);
+      values.push(updates.restrictedReason ? String(updates.restrictedReason).trim() : null);
+    }
+  }
 
   // Scoped to this tenant even when there is nothing to change: an empty (or
   // all-falsy) body used to fall through to the global findUserById, which
@@ -254,6 +271,9 @@ async function updateTeamMember(tenantId, userId, updates) {
   }
   if (previousName && previousName !== row.name) {
     await userRepository.reassignTeamMemberName(tenantId, previousName, row.name);
+  }
+  if (updates.isRestricted === true) {
+    await refreshTokenRepository.revokeUserRefreshTokens(userId, tenantId);
   }
   return stripSecrets(rowToUser(row));
 }

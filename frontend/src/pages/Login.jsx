@@ -33,6 +33,8 @@ export default function Login() {
   useEffect(() => {
     if (signInError === 'signup_disabled') {
       toast.info('Google sign-in is not available. Log in with the email and password our team gave you.');
+    } else if (signInError) {
+      toast.error(signInError);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [signInError]);

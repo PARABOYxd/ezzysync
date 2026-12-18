@@ -10,7 +10,7 @@ function Detail({ icon: Icon, label, value }) {
   return (
     <div className="flex items-start gap-2 text-xs">
       <Icon className="w-3.5 h-3.5 mt-0.5 text-slate-400 shrink-0" />
-      <span className="text-slate-500 w-16 shrink-0">{label}</span>
+      <span className="text-slate-500 w-20 shrink-0">{label}</span>
       <span className={`font-medium min-w-0 break-words ${value ? 'text-slate-800 dark:text-slate-100' : 'text-slate-400 italic'}`}>
         {value || 'Not set'}
       </span>

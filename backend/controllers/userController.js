@@ -45,17 +45,25 @@ async function update(req, res, next) {
       return res.status(403).json({ message: 'Access denied. Administrator role required.' });
     }
     const { id } = req.params;
-    const { name, role, permissions, password } = req.body;
+    const { name, role, permissions, password, isRestricted, restrictedReason } = req.body;
+    if (isRestricted === true && id === req.user.userId) {
+      return res.status(400).json({ message: 'You cannot restrict your own admin account.' });
+    }
     const user = await userService.updateTeamMember(req.user.tenantId, id, {
       name,
       role,
       permissions,
       password,
+      isRestricted,
+      restrictedReason,
     });
     
     // Log audit trail (excluding passwords for safety)
     const updates = Object.keys(req.body).filter((key) => key !== 'password');
-    await auditService.logAction(req, 'UPDATE_TEAM_MEMBER', { memberId: id, updates });
+    const action = typeof isRestricted === 'boolean'
+      ? (isRestricted ? 'RESTRICT_TEAM_MEMBER' : 'UNRESTRICT_TEAM_MEMBER')
+      : 'UPDATE_TEAM_MEMBER';
+    await auditService.logAction(req, action, { memberId: id, updates });
     
     res.json({ user });
   } catch (err) {

@@ -11,6 +11,8 @@ const updateUserValidators = [
   body('name').optional().isString().withMessage('Name cannot be empty.').bail().trim().notEmpty().withMessage('Name cannot be empty.'),
   body('role').optional().isIn(['ADMIN', 'TEAM_MEMBER']).withMessage('Role must be ADMIN or TEAM_MEMBER.'),
   body('password').optional().isString().withMessage('Password must be at least 6 characters.').bail().isLength({ min: 6 }).withMessage('Password must be at least 6 characters.'),
+  body('isRestricted').optional().isBoolean().withMessage('isRestricted must be true or false.'),
+  body('restrictedReason').optional({ nullable: true }).isString().trim().isLength({ max: 250 }).withMessage('Reason must be under 250 characters.'),
 ];
 
 module.exports = { createUserValidators, updateUserValidators };
