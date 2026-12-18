@@ -1005,7 +1005,7 @@ export default function ChatThread({
                 }
               }
             }}
-            className="block w-full px-3 sm:px-4 py-2 sm:py-2.5 text-xs leading-snug rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500 text-slate-800 dark:text-slate-200 resize-none max-h-32 overflow-y-hidden"
+            className="block w-full px-3 sm:px-4 py-1.5 md:py-2.5 text-base md:text-xs leading-snug rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500 text-slate-800 dark:text-slate-200 resize-none max-h-32 overflow-y-hidden"
           />
         </div>
 

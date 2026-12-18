@@ -4,6 +4,7 @@ import { Outlet, useLocation, Link } from 'react-router-dom';
 import Sidebar from '../components/layout/Sidebar.jsx';
 import Topbar from '../components/layout/Topbar.jsx';
 import NotificationBell from '../components/layout/NotificationBell.jsx';
+import LeadPoolButton from '../components/layout/LeadPoolButton.jsx';
 import InstallAppButton from '../components/layout/InstallAppButton.jsx';
 import ThemeToggle from '../components/layout/ThemeToggle.jsx';
 import ProductTour from '../components/common/ProductTour.jsx';
@@ -140,7 +141,8 @@ export default function DashboardLayout() {
                 <Compass size={13} className="text-brand-600 dark:text-brand-400" />
                 <span>Tour</span>
               </button>
-              <button 
+              <LeadPoolButton />
+              <button
                 id="tour-quick-add"
                 className="btn-primary flex items-center gap-1.5 h-8 px-3 text-xs shrink-0" 
                 onClick={() => setAddOpen(true)}
