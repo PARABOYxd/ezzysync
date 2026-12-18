@@ -7,6 +7,7 @@ import Input from '../ui/Input.jsx';
 import Select from '../ui/Select.jsx';
 import FormRow from '../ui/FormRow.jsx';
 import RoomAvailabilityStrip from '../hotel/RoomAvailabilityStrip.jsx';
+import { MEAL_PLAN_OPTIONS } from '../../services/hotelService';
 import { quotationRef } from '../../utils/quotationRef';
 
 const TRAVEL_STATUSES = ['Confirming', 'Booked', 'Completed', 'Cancelled', 'Refunded'];
@@ -474,12 +475,7 @@ export default function TripDetailsTab({
                     label="Meal Plan"
                     value={stay.mealPlan || 'CP'}
                     onChange={(e) => updateHotelStay(idx, 'mealPlan', e.target.value)}
-                    options={[
-                      { value: 'EP', label: 'EP (European Plan - Room Only)' },
-                      { value: 'CP', label: 'CP (Continental Plan - Breakfast Included)' },
-                      { value: 'MAP', label: 'MAP (Modified American - Breakfast + Dinner)' },
-                      { value: 'AP', label: 'AP (American Plan - All Meals Included)' },
-                    ]}
+                    options={MEAL_PLAN_OPTIONS}
                   />
                   <div className="grid grid-cols-2 gap-2">
                     <Input
