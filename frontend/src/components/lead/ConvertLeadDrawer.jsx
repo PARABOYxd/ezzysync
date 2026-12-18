@@ -8,7 +8,7 @@ import { Calendar, Users, IndianRupee, MapPin, User, Mail, Navigation, Home } fr
 import * as leadService from '../../services/leadService';
 import * as quotationService from '../../services/quotationService';
 import * as hotelService from '../../services/hotelService';
-import { MEAL_PLAN_OPTIONS } from '../../services/hotelService';
+import { MEAL_PLAN_OPTIONS, nextDayIso } from '../../services/hotelService';
 import RoomAvailabilityStrip from '../hotel/RoomAvailabilityStrip.jsx';
 import { useToast } from '../../hooks/useToast.jsx';
 import { quotationRef } from '../../utils/quotationRef';
@@ -33,6 +33,7 @@ export default function ConvertLeadDrawer({ open, onClose, lead, onConverted }) 
   const [pickupOther, setPickupOther] = useState(false);
   const [largeGroupConfirmed, setLargeGroupConfirmed] = useState(false);
   const [assignHotel, setAssignHotel] = useState(false);
+  const [hotelAvail, setHotelAvail] = useState(null);
   const [hotelStay, setHotelStay] = useState({
     hotelId: '',
     roomCategory: '',
@@ -63,13 +64,14 @@ export default function ConvertLeadDrawer({ open, onClose, lead, onConverted }) 
       setTripOther(false);
       setPickupOther(false);
       setAssignHotel(false);
+      setHotelAvail(null);
       setHotelStay({
         hotelId: '',
         roomCategory: '',
         roomsCount: 1,
         roomUnit: '',
         hotelCheckIn: lead.departureDate || '',
-        hotelCheckOut: '',
+        hotelCheckOut: lead.departureDate ? nextDayIso(lead.departureDate) : '',
         mealPlan: 'CP',
       });
       setLoadingItineraries(true);
@@ -240,8 +242,18 @@ export default function ConvertLeadDrawer({ open, onClose, lead, onConverted }) 
         return;
       }
       if (!hotelStay.hotelCheckIn || !hotelStay.hotelCheckOut || hotelStay.hotelCheckOut <= hotelStay.hotelCheckIn) {
-        toast.error('Hotel check-out date must be after check-in date.');
+        toast.error('Hotel check-out date must be after check-in date (at least 1 night).');
         return;
+      }
+      if (hotelAvail?.propertyType === 'own') {
+        if (!hotelAvail.isAvailable) {
+          toast.error(`${hotelAvail.hotelName} (${hotelAvail.roomType}) is full for ${hotelStay.hotelCheckIn} to ${hotelStay.hotelCheckOut}.`);
+          return;
+        }
+        if (hotelStay.roomUnit && Array.isArray(hotelAvail.unitLabels) && hotelAvail.unitLabels.length > 0 && !hotelAvail.availableUnits?.includes(hotelStay.roomUnit)) {
+          toast.error(`Room ${hotelStay.roomUnit} is already occupied for ${hotelStay.hotelCheckIn} to ${hotelStay.hotelCheckOut}.`);
+          return;
+        }
       }
     }
 
@@ -524,12 +536,19 @@ export default function ConvertLeadDrawer({ open, onClose, lead, onConverted }) 
                       label="Check-In"
                       type="date"
                       value={hotelStay.hotelCheckIn}
-                      onChange={(e) => setHotelStay((p) => ({ ...p, hotelCheckIn: e.target.value }))}
+                      onChange={(e) => {
+                        const nextIn = e.target.value;
+                        setHotelStay((p) => ({
+                          ...p,
+                          hotelCheckIn: nextIn,
+                          hotelCheckOut: (!p.hotelCheckOut || p.hotelCheckOut <= nextIn) ? nextDayIso(nextIn) : p.hotelCheckOut,
+                        }));
+                      }}
                     />
                     <Input
                       label="Check-Out"
                       type="date"
-                      min={hotelStay.hotelCheckIn || undefined}
+                      min={nextDayIso(hotelStay.hotelCheckIn) || hotelStay.hotelCheckIn || undefined}
                       value={hotelStay.hotelCheckOut}
                       onChange={(e) => setHotelStay((p) => ({ ...p, hotelCheckOut: e.target.value }))}
                     />
@@ -549,9 +568,11 @@ export default function ConvertLeadDrawer({ open, onClose, lead, onConverted }) 
                 <RoomAvailabilityStrip
                   hotel={selectedHotel}
                   roomCategory={hotelStay.roomCategory}
+                  roomUnit={hotelStay.roomUnit}
                   checkIn={hotelStay.hotelCheckIn}
                   checkOut={hotelStay.hotelCheckOut}
                   roomsCount={hotelStay.roomsCount || 1}
+                  onAvailabilityChange={setHotelAvail}
                 />
               </div>
             );

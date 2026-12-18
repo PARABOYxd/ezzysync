@@ -120,6 +120,25 @@ describe('Hotel PMS Phase 1 (Own/Vendor, Seasonal Rates, Availability & Booking 
     expect(availAfter.occupiedRooms).toBe(0);
     expect(availAfter.availableRooms).toBe(2);
 
+    // Overlapping booking exceeding Own Property capacity rejects with 409
+    const overbooked = await bookingService.createBooking(tenant.tenantId, {
+      customerName: 'Overbook Guest',
+      phone: '9876500302',
+      trip: 'Shimla',
+      departure: '2027-12-24',
+      members: 2,
+      pricePerPerson: 10000,
+      travelStatus: 'Booked',
+      hotelsStay: [{
+        hotelId: hotel.id,
+        roomCategory: 'Double Sharing',
+        roomsCount: 2,
+        hotelCheckIn: '2027-12-24',
+        hotelCheckOut: '2027-12-25',
+      }],
+    }, 'test').catch((e) => e);
+    expect(overbooked.status).toBe(409);
+
     // Cancelling booking frees the room immediately
     await bookingService.updateBooking(tenant.tenantId, b1.bookingId, { travelStatus: 'Cancelled' }, 'test');
     const afterCancel = await hotelRepository.listAllocations(tenant.tenantId, hotel.id);

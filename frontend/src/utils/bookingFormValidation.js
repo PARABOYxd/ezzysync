@@ -4,7 +4,7 @@ import { isValidEmail, isValidPhone } from './validators';
  * Booked+ statuses require the full customer/trip/pricing picture; earlier
  * stages (still "Confirming") don't, since the deal may not be final yet.
  */
-export function validateBookingForm(form, { isEdit, previousStatus } = {}) {
+export function validateBookingForm(form, { isEdit, previousStatus, stayAvailability = {} } = {}) {
   const e = {};
   const status = form.travelStatus;
   const isBookedOrBeyond = ['Booked', 'Completed', 'Refunded'].includes(status);
@@ -47,6 +47,43 @@ export function validateBookingForm(form, { isEdit, previousStatus } = {}) {
     e.paid = `Advance paid cannot exceed total amount (₹${totalAmount.toLocaleString('en-IN')}).`;
   } else if (isEdit && paidAmount > totalAmount) {
     e.pricePerPerson = `Total amount (₹${totalAmount.toLocaleString('en-IN')}) cannot be less than already paid ₹${paidAmount.toLocaleString('en-IN')}.`;
+  }
+
+  // Validate linked hotel stays & prevent Own-Property overbooking
+  if (!['Cancelled', 'Refunded'].includes(status)) {
+    const stays = Array.isArray(form.hotelsStay) ? form.hotelsStay : [];
+    for (let i = 0; i < stays.length; i++) {
+      const s = stays[i];
+      if (!s?.hotelId || s.hotelBookingStatus === 'Cancelled') continue;
+
+      const label = `Stay #${i + 1}`;
+      if (!String(s.roomCategory || '').trim()) {
+        e.hotelsStay = `${label}: Please select a Room Category.`;
+        break;
+      }
+      const checkIn = String(s.hotelCheckIn || '').slice(0, 10);
+      const checkOut = String(s.hotelCheckOut || '').slice(0, 10);
+      if (!checkIn || !checkOut) {
+        e.hotelsStay = `${label}: Please select both Hotel Check-In and Check-Out dates.`;
+        break;
+      }
+      if (checkOut <= checkIn) {
+        e.hotelsStay = `${label}: Hotel Check-Out date must be after Check-In date (at least 1 night).`;
+        break;
+      }
+
+      const avail = stayAvailability?.[i];
+      if (avail?.propertyType === 'own') {
+        if (!avail.isAvailable) {
+          e.hotelsStay = `${avail.hotelName} (${avail.roomType}) is full for ${checkIn} to ${checkOut} (${avail.availableRooms} of ${avail.totalRooms} free).`;
+          break;
+        }
+        if (s.roomUnit && Array.isArray(avail.unitLabels) && avail.unitLabels.length > 0 && !avail.availableUnits?.includes(s.roomUnit)) {
+          e.hotelsStay = `Room ${s.roomUnit} at ${avail.hotelName} is already occupied for ${checkIn} to ${checkOut}.`;
+          break;
+        }
+      }
+    }
   }
 
   return e;

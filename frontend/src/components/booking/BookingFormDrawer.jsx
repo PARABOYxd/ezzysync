@@ -57,6 +57,7 @@ export default function BookingFormDrawer({ open, onClose, onSaved, booking }) {
   const [batches, setBatches] = useState([]);
   const [templates, setTemplates] = useState([]);
   const [showCosting, setShowCosting] = useState(false);
+  const [stayAvailability, setStayAvailability] = useState({});
 
   useEffect(() => {
     if (open) {
@@ -131,6 +132,7 @@ export default function BookingFormDrawer({ open, onClose, onSaved, booking }) {
 
       setForm(initialForm);
       setErrors({});
+      setStayAvailability({});
       setLargeGroupConfirmed(false);
       setActiveTab('customer');
       setTripOther(false);
@@ -244,7 +246,11 @@ export default function BookingFormDrawer({ open, onClose, onSaved, booking }) {
       }
       return;
     }
-    const validationErrors = validateBookingForm(form, { isEdit, previousStatus: booking?.travelStatus });
+    const validationErrors = validateBookingForm(form, {
+      isEdit,
+      previousStatus: booking?.travelStatus,
+      stayAvailability,
+    });
     if (Number(form.members || 0) > 50 && !largeGroupConfirmed) {
       validationErrors.members = `Confirm large group size (${form.members} travelers) below before saving.`;
     }
@@ -253,7 +259,7 @@ export default function BookingFormDrawer({ open, onClose, onSaved, booking }) {
       // Direct user to the first tab with an error
       if (validationErrors.customerName || validationErrors.email || validationErrors.phone) {
         setActiveTab('customer');
-      } else if (validationErrors.trip || validationErrors.departure || validationErrors.members) {
+      } else if (validationErrors.trip || validationErrors.departure || validationErrors.members || validationErrors.hotelsStay) {
         setActiveTab('trip');
       } else {
         setActiveTab('financials');
@@ -283,13 +289,15 @@ export default function BookingFormDrawer({ open, onClose, onSaved, booking }) {
         pickupLocation: validTransports[0]?.pickupLocation || form.pickupLocation || form.pickup || '',
         dropLocation: validTransports[0]?.dropLocation || form.dropLocation || '',
         voucherNotes: validTransports[0]?.voucherNotes || form.voucherNotes || '',
-        hotelId: validHotelsStay[0]?.hotelId || form.hotelId || null,
-        roomCategory: validHotelsStay[0]?.roomCategory || form.roomCategory || '',
-        mealPlan: validHotelsStay[0]?.mealPlan || form.mealPlan || 'CP',
-        hotelCheckIn: validHotelsStay[0]?.hotelCheckIn || form.hotelCheckIn || null,
-        hotelCheckOut: validHotelsStay[0]?.hotelCheckOut || form.hotelCheckOut || null,
-        hotelBookingStatus: validHotelsStay[0]?.hotelBookingStatus || form.hotelBookingStatus || 'Pending',
-        hotelConfirmationNo: validHotelsStay[0]?.hotelConfirmationNo || form.hotelConfirmationNo || '',
+        hotelId: validHotelsStay[0]?.hotelId || null,
+        roomCategory: validHotelsStay[0]?.roomCategory || '',
+        roomUnit: validHotelsStay[0]?.roomUnit || '',
+        roomsCount: validHotelsStay[0]?.roomsCount || 1,
+        mealPlan: validHotelsStay[0]?.mealPlan || 'CP',
+        hotelCheckIn: validHotelsStay[0]?.hotelCheckIn || null,
+        hotelCheckOut: validHotelsStay[0]?.hotelCheckOut || null,
+        hotelBookingStatus: validHotelsStay[0]?.hotelBookingStatus || 'Pending',
+        hotelConfirmationNo: validHotelsStay[0]?.hotelConfirmationNo || '',
         members: Number(form.members),
         pricePerPerson: Number(form.pricePerPerson),
         paid: Number(form.paid || 0),
@@ -422,6 +430,7 @@ export default function BookingFormDrawer({ open, onClose, onSaved, booking }) {
               batches={batches}
               teamMembers={teamMembers}
               bookingId={booking?.id || null}
+              onStayAvailabilityChange={(idx, info) => setStayAvailability((prev) => ({ ...prev, [idx]: info }))}
               largeGroupConfirmed={largeGroupConfirmed}
               setLargeGroupConfirmed={setLargeGroupConfirmed}
             />

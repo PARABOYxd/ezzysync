@@ -7,6 +7,15 @@ export const MEAL_PLAN_OPTIONS = [
   { value: 'AP', label: 'All Meals — B/L/D (AP)' },
 ];
 
+export function nextDayIso(dateStr) {
+  const clean = String(dateStr || '').slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(clean)) return '';
+  const d = new Date(`${clean}T00:00:00Z`);
+  if (!Number.isFinite(d.getTime())) return '';
+  d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
+}
+
 export const getHotels = (search = '', propertyType = '') =>
   api.get('/hotels', { params: { search, ...(propertyType ? { propertyType } : {}) } }).then((r) => r.data.hotels);
 
