@@ -372,6 +372,29 @@ async function clearUnread(tenantId, chatId) {
   );
 }
 
+async function setChatUnread(tenantId, chatId, unreadCount = 1) {
+  const safeCount = Math.max(0, Math.min(Number.parseInt(unreadCount, 10) || 0, 99));
+  const { rows } = await query(
+    `UPDATE whatsapp_chats SET unread_count = $3, updated_at = now() WHERE id = $1 AND tenant_id = $2 RETURNING *`,
+    [chatId, tenantId, safeCount]
+  );
+  return rows[0] || null;
+}
+
+async function setChatPinned(tenantId, chatId, pinned = true) {
+  const flag = Boolean(pinned);
+  const { rows } = await query(
+    `UPDATE whatsapp_chats
+     SET is_pinned = $3,
+         pinned_at = CASE WHEN $3 THEN now() ELSE NULL END,
+         updated_at = now()
+     WHERE id = $1 AND tenant_id = $2
+     RETURNING *`,
+    [chatId, tenantId, flag]
+  );
+  return rows[0] || null;
+}
+
 /**
  * Chat list for the inbox, enriched with the linked lead and booking.
  *
@@ -484,7 +507,7 @@ async function listChats(tenantId, search, user = null, { limit = 100, offset = 
   params.push(safeLimit, safeOffset);
   const limitIdx = params.length - 1;
   const offsetIdx = params.length;
-  sql += ` ORDER BY c.last_message_timestamp DESC LIMIT $${limitIdx} OFFSET $${offsetIdx}`;
+  sql += ` ORDER BY COALESCE(c.is_pinned, FALSE) DESC, c.pinned_at DESC NULLS LAST, c.last_message_timestamp DESC LIMIT $${limitIdx} OFFSET $${offsetIdx}`;
 
   const { rows } = await query(sql, params);
   return rows;
@@ -630,7 +653,22 @@ async function getChatWithContext(tenantId, chatId) {
 
 async function insertMessage(
   tenantId,
-  { chatId, messageId, direction, sender, messageText, status, messageType = 'text', mediaUrl = null, sentAt = null, userId = null }
+  {
+    chatId,
+    messageId,
+    direction,
+    sender,
+    messageText,
+    status,
+    messageType = 'text',
+    mediaUrl = null,
+    sentAt = null,
+    userId = null,
+    replyToMessageId = null,
+    quotedSender = null,
+    quotedText = null,
+    isForwarded = false,
+  }
 ) {
   const safeMessageId = (messageId && String(messageId).trim())
     ? String(messageId).trim()
@@ -645,15 +683,79 @@ async function insertMessage(
 
   const { rows, rowCount } = await query(
     `INSERT INTO whatsapp_messages
-       (tenant_id, chat_id, message_id, direction, sender, message_text, status, message_type, media_url, message_timestamp, user_id)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, COALESCE($10::timestamptz, now()), $11)
+       (tenant_id, chat_id, message_id, direction, sender, message_text, status, message_type, media_url, message_timestamp, user_id,
+        reply_to_message_id, quoted_sender, quoted_text, is_forwarded)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, COALESCE($10::timestamptz, now()), $11, $12, $13, $14, $15)
      ON CONFLICT (message_id) DO NOTHING
-     RETURNING id`,
-    [tenantId, chatId, safeMessageId, direction, sender, messageText, status, messageType, mediaUrl, timestamp, userId]
+     RETURNING *`,
+    [
+      tenantId,
+      chatId,
+      safeMessageId,
+      direction,
+      sender,
+      messageText,
+      status,
+      messageType,
+      mediaUrl,
+      timestamp,
+      userId,
+      replyToMessageId || null,
+      quotedSender || null,
+      quotedText || null,
+      Boolean(isForwarded),
+    ]
   );
   // rowCount 0 means this id is already stored - the echo of a message this
   // server sent, which WhatsApp also delivers back over the socket.
-  return { inserted: rowCount > 0, id: rows[0]?.id || null };
+  return { inserted: rowCount > 0, id: rows[0]?.id || null, message: rows[0] || null };
+}
+
+async function findMessageByRef(tenantId, chatId, refId) {
+  if (!refId) return null;
+  const { rows } = await query(
+    `SELECT * FROM whatsapp_messages
+     WHERE tenant_id = $1 AND chat_id = $2 AND (id::text = $3 OR message_id = $3)
+     LIMIT 1`,
+    [tenantId, chatId, String(refId)]
+  );
+  return rows[0] || null;
+}
+
+async function findMessagesByIds(tenantId, messageIds = []) {
+  const clean = (Array.isArray(messageIds) ? messageIds : []).map(String).filter(Boolean);
+  if (clean.length === 0) return [];
+  const { rows } = await query(
+    `SELECT * FROM whatsapp_messages
+     WHERE tenant_id = $1 AND id::text = ANY($2::text[]) AND deleted_at IS NULL
+     ORDER BY message_timestamp ASC, seq ASC`,
+    [tenantId, clean]
+  );
+  return rows;
+}
+
+async function findChatMessagesByIds(tenantId, chatId, messageIds = []) {
+  const clean = (Array.isArray(messageIds) ? messageIds : []).map(String).filter(Boolean);
+  if (clean.length === 0) return [];
+  const { rows } = await query(
+    `SELECT * FROM whatsapp_messages
+     WHERE tenant_id = $1 AND chat_id = $2 AND id::text = ANY($3::text[]) AND deleted_at IS NULL
+     ORDER BY message_timestamp ASC, seq ASC`,
+    [tenantId, chatId, clean]
+  );
+  return rows;
+}
+
+async function softDeleteMessages(tenantId, chatId, messageIds = []) {
+  const clean = (Array.isArray(messageIds) ? messageIds : []).map(String).filter(Boolean);
+  if (clean.length === 0) return 0;
+  const { rowCount } = await query(
+    `UPDATE whatsapp_messages
+     SET deleted_at = now(), message_text = '', media_url = NULL
+     WHERE tenant_id = $1 AND chat_id = $2 AND id::text = ANY($3::text[]) AND deleted_at IS NULL`,
+    [tenantId, chatId, clean]
+  );
+  return rowCount;
 }
 
 /**
@@ -744,7 +846,7 @@ async function setChatOptedOut(tenantId, chatId, optedOut) {
 async function getLastMessage(tenantId, chatId) {
   const { rows } = await query(
     `SELECT direction, sender, message_text FROM whatsapp_messages
-     WHERE tenant_id = $1 AND chat_id = $2
+     WHERE tenant_id = $1 AND chat_id = $2 AND direction <> 'internal' AND deleted_at IS NULL
      ORDER BY message_timestamp DESC LIMIT 1`,
     [tenantId, chatId]
   );
@@ -754,7 +856,7 @@ async function getLastMessage(tenantId, chatId) {
 async function getLastInboundMessage(tenantId, chatId) {
   const { rows } = await query(
     `SELECT message_text FROM whatsapp_messages
-     WHERE tenant_id = $1 AND chat_id = $2 AND direction = 'inbound'
+     WHERE tenant_id = $1 AND chat_id = $2 AND direction = 'inbound' AND deleted_at IS NULL
      ORDER BY message_timestamp DESC LIMIT 1`,
     [tenantId, chatId]
   );
@@ -775,9 +877,12 @@ async function getRecentHistory(tenantId, phone, limit = 10) {
   const { rows } = await query(
     `SELECT direction, sender, message_text, message_timestamp
      FROM whatsapp_messages
-     WHERE tenant_id = $1 AND chat_id = (
-       SELECT id FROM whatsapp_chats WHERE tenant_id = $1 AND phone = $2 LIMIT 1
-     )
+     WHERE tenant_id = $1
+       AND direction <> 'internal'
+       AND deleted_at IS NULL
+       AND chat_id = (
+         SELECT id FROM whatsapp_chats WHERE tenant_id = $1 AND phone = $2 LIMIT 1
+       )
      ORDER BY message_timestamp DESC
      LIMIT $3`,
     [tenantId, phone, limit]
@@ -1104,9 +1209,15 @@ module.exports = {
   flagChatForHuman,
   setChatAiEnabled,
   clearUnread,
+  setChatUnread,
+  setChatPinned,
   listChats,
   getChatWithContext,
   insertMessage,
+  findMessageByRef,
+  findMessagesByIds,
+  findChatMessagesByIds,
+  softDeleteMessages,
   listMessages,
   getLastMessage,
   getLastInboundMessage,

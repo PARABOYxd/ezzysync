@@ -69,7 +69,7 @@ export const whatsappWebService = {
   },
 
   // `files` accepts a single File or an array - the backend takes up to 8.
-  sendMessage: async (chatId, messageText, files = null, { isVoiceNote = false } = {}) => {
+  sendMessage: async (chatId, messageText, files = null, { isVoiceNote = false, replyToMessageId = null } = {}) => {
     const list = files ? (Array.isArray(files) ? files : [files]) : [];
 
     if (list.length) {
@@ -77,13 +77,42 @@ export const whatsappWebService = {
       list.forEach((f) => formData.append('files', f));
       if (messageText) formData.append('messageText', messageText);
       if (isVoiceNote) formData.append('isVoiceNote', 'true');
+      if (replyToMessageId) formData.append('replyToMessageId', replyToMessageId);
       const res = await api.post(`/whatsapp-web/chats/${chatId}/send`, formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
       });
       return res.data;
     }
 
-    const res = await api.post(`/whatsapp-web/chats/${chatId}/send`, { messageText });
+    const res = await api.post(`/whatsapp-web/chats/${chatId}/send`, {
+      messageText,
+      ...(replyToMessageId ? { replyToMessageId } : {}),
+    });
+    return res.data;
+  },
+
+  forwardMessages: async (messageIds, targetChatIds) => {
+    const res = await api.post('/whatsapp-web/messages/forward', { messageIds, targetChatIds });
+    return res.data;
+  },
+
+  deleteMessages: async (chatId, messageIds, { forEveryone = true } = {}) => {
+    const res = await api.post(`/whatsapp-web/chats/${chatId}/messages/delete`, { messageIds, forEveryone });
+    return res.data;
+  },
+
+  pinChat: async (chatId, pinned = true) => {
+    const res = await api.patch(`/whatsapp-web/chats/${chatId}/pin`, { pinned });
+    return res.data;
+  },
+
+  markChatUnread: async (chatId, unreadCount = 1) => {
+    const res = await api.patch(`/whatsapp-web/chats/${chatId}/unread`, { unreadCount });
+    return res.data;
+  },
+
+  addInternalNote: async (chatId, noteText) => {
+    const res = await api.post(`/whatsapp-web/chats/${chatId}/internal-note`, { noteText });
     return res.data;
   },
 

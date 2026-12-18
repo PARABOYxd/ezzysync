@@ -264,6 +264,43 @@ function extractMessageText(msg) {
   );
 }
 
+function extractQuotedContext(msg) {
+  const m = getRawMessage(msg);
+  const ctx =
+    m.extendedTextMessage?.contextInfo ||
+    m.imageMessage?.contextInfo ||
+    m.videoMessage?.contextInfo ||
+    m.documentMessage?.contextInfo ||
+    m.audioMessage?.contextInfo ||
+    null;
+
+  const isForwarded = Boolean(ctx?.isForwarded || (Number(ctx?.forwardingScore || 0) > 0));
+  const stanzaId = ctx?.stanzaId ? String(ctx.stanzaId).trim() : null;
+  if (!stanzaId) {
+    return { replyToMessageId: null, quotedSender: null, quotedText: null, isForwarded };
+  }
+
+  const qm = ctx.quotedMessage || {};
+  const rawText =
+    qm.conversation ||
+    qm.extendedTextMessage?.text ||
+    qm.imageMessage?.caption ||
+    qm.videoMessage?.caption ||
+    qm.documentMessage?.caption ||
+    (qm.imageMessage ? '📷 Photo'
+      : qm.videoMessage ? '🎥 Video'
+      : qm.audioMessage ? '🎤 Voice Note'
+      : qm.documentMessage ? `📄 ${qm.documentMessage.fileName || 'Document'}`
+      : '');
+
+  return {
+    replyToMessageId: stanzaId,
+    quotedSender: ctx.participant ? String(ctx.participant).split('@')[0] : null,
+    quotedText: String(rawText || '').trim().slice(0, 180) || 'Quoted message',
+    isForwarded,
+  };
+}
+
 
 /**
  * Describes any media on an inbound message.
@@ -630,6 +667,7 @@ async function initWhatsAppSession(tenantId, forceNew = false, { resetAuth = fal
           ? String(msg.key.id).trim()
           : `in_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
         const media = extractMediaInfo(msg);
+        const quotedCtx = extractQuotedContext(msg);
 
         if (!messageText && !media) {
           logger.debug(
@@ -651,6 +689,7 @@ async function initWhatsAppSession(tenantId, forceNew = false, { resetAuth = fal
               messageType: media ? media.type : 'text',
               mediaUrl,
               sentAt: msg.messageTimestamp ? Number(msg.messageTimestamp) : null,
+              ...quotedCtx,
             });
           } catch (err) {
             logger.error({ err, tenantId, senderPhone }, 'Error recording message sent from the phone');
@@ -686,6 +725,7 @@ async function initWhatsAppSession(tenantId, forceNew = false, { resetAuth = fal
             allowAiReply,
             sentAt: msg.messageTimestamp ? Number(msg.messageTimestamp) : null,
             ad: adReferral.fromBaileys(getRawMessage(msg)),
+            ...quotedCtx,
           });
         } catch (err) {
           logger.error({ err, tenantId, senderPhone }, 'Error processing inbound WhatsApp message');
@@ -703,11 +743,38 @@ async function initWhatsAppSession(tenantId, forceNew = false, { resetAuth = fal
 
           try {
             await whatsappWebRepository.updateMessageStatus(tenantId, update.key.id, statusStr);
+            try {
+              const websocketService = require('./websocketService');
+              websocketService.broadcastToTenant(tenantId, {
+                type: 'WHATSAPP_MESSAGE_STATUS',
+                messageId: update.key.id,
+                status: statusStr,
+              });
+            } catch {}
           } catch (err) {
             logger.warn({ err, messageId: update.key.id }, 'Error updating message status');
           }
         }
       }
+    });
+
+    // Live customer "typing..." / "recording audio..." presence indicator
+    sock.ev.on('presence.update', async ({ id: remoteJid, presences }) => {
+      if (!remoteJid || isJidGroup(remoteJid) || isJidBroadcast(remoteJid) || isJidNewsletter(remoteJid)) return;
+      const entry = presences?.[remoteJid] || Object.values(presences || {})[0];
+      const rawPresence = entry?.lastKnownPresence;
+      if (!rawPresence) return;
+      try {
+        const phone = await resolvePhoneFromJid(sock, remoteJid);
+        const chat = await whatsappWebRepository.findChatByPhone(tenantId, phone, remoteJid);
+        if (!chat) return;
+        const websocketService = require('./websocketService');
+        websocketService.broadcastToTenant(tenantId, {
+          type: 'WHATSAPP_CUSTOMER_TYPING',
+          chatId: chat.id,
+          presence: (rawPresence === 'composing' || rawPresence === 'recording') ? rawPresence : 'paused',
+        });
+      } catch {}
     });
 
     // The agent's address book, so a message from family is not mistaken for an enquiry.
@@ -740,7 +807,7 @@ async function initWhatsAppSession(tenantId, forceNew = false, { resetAuth = fal
  * for every number they message from their phone would fill the CRM with
  * people who are not customers.
  */
-async function recordOwnOutgoingMessage(tenantId, { senderPhone, senderJid = null, altJid = null, messageText, messageId, messageType = 'text', mediaUrl = null, sentAt = null }) {
+async function recordOwnOutgoingMessage(tenantId, { senderPhone, senderJid = null, altJid = null, messageText, messageId, messageType = 'text', mediaUrl = null, sentAt = null, replyToMessageId = null, quotedSender = null, quotedText = null, isForwarded = false }) {
   const chat = await whatsappWebRepository.findChatByPhone(tenantId, senderPhone, senderJid, altJid);
   if (!chat) return;
 
@@ -754,6 +821,10 @@ async function recordOwnOutgoingMessage(tenantId, { senderPhone, senderJid = nul
     messageType,
     mediaUrl,
     sentAt,
+    replyToMessageId,
+    quotedSender,
+    quotedText,
+    isForwarded,
   });
 
   // Nothing inserted means this was the echo of a message the server sent, so
@@ -763,6 +834,16 @@ async function recordOwnOutgoingMessage(tenantId, { senderPhone, senderJid = nul
   // A human answering from their phone is a human takeover, same as replying
   // in the app - so autopilot stands down and any escalation is cleared.
   await whatsappWebRepository.recordHumanReplyOnChat(chat.id, messageText || mediaPreview(messageType));
+
+  try {
+    const websocketService = require('./websocketService');
+    websocketService.broadcastToTenant(tenantId, {
+      type: 'WHATSAPP_MESSAGE_RECEIVED',
+      chatId: chat.id,
+      phone: senderPhone,
+      message: inserted.message || null,
+    });
+  } catch {}
 
   logger.info({ tenantId, chatId: chat.id }, 'Recorded a reply sent from the linked phone');
 
@@ -816,7 +897,7 @@ async function isPersonalContact(tenantId, phone) {
   return whatsappWebRepository.isSavedContact(tenantId, phone);
 }
 
-async function processInboundMessage(tenantId, { senderJid, altJid = null, senderPhone, pushName, messageText, messageId, sock, messageType = 'text', mediaUrl = null, allowAiReply = true, sentAt = null, ad = null }) {
+async function processInboundMessage(tenantId, { senderJid, altJid = null, senderPhone, pushName, messageText, messageId, sock, messageType = 'text', mediaUrl = null, allowAiReply = true, sentAt = null, ad = null, replyToMessageId = null, quotedSender = null, quotedText = null, isForwarded = false }) {
   // What the chat list shows. A caption when there is one, otherwise a short
   // stand-in so an attachment-only message is not a blank row.
   const preview = messageText || mediaPreview(messageType);
@@ -908,6 +989,10 @@ async function processInboundMessage(tenantId, { senderJid, altJid = null, sende
     messageType,
     mediaUrl,
     sentAt,
+    replyToMessageId,
+    quotedSender,
+    quotedText,
+    isForwarded,
   });
 
   // WhatsApp redelivers: the same message id arrives again after a reconnect,
@@ -1231,7 +1316,24 @@ async function hasLiveOrResumableSocket(tenantId) {
  * storage as well, because the socket only hands back a WhatsApp media
  * reference and the CRM has to be able to render the thread later.
  */
-async function sendManualMessage(tenantId, { chatId, phone, jid: storedJid, messageText, mediaBuffer, fileName, mimeType, userId = null, storedMediaRef = null, isVoiceNote = false, sender = 'agent' }) {
+async function sendManualMessage(tenantId, {
+  chatId,
+  phone,
+  jid: storedJid,
+  messageText,
+  mediaBuffer,
+  fileName,
+  mimeType,
+  userId = null,
+  storedMediaRef = null,
+  isVoiceNote = false,
+  sender = 'agent',
+  replyToMessageId = null,
+  quotedSender = null,
+  quotedText = null,
+  quotedDirection = null,
+  isForwarded = false,
+}) {
   // Paced so a linked number never sends faster than a person could type.
   // This is not an official API, so there is no published limit to respect -
   // which is precisely why the behaviour has to look human. See
@@ -1285,6 +1387,19 @@ async function sendManualMessage(tenantId, { chatId, phone, jid: storedJid, mess
     phoneDigits !== cleanPhone(normalizedStored.split('@')[0])
   );
   const jid = (normalizedStored && !storedIsLidForKnownPhone) ? normalizedStored : getJidFromPhone(phone);
+  const sendOpts = replyToMessageId
+    ? {
+        quoted: {
+          key: {
+            remoteJid: jid,
+            fromMe: quotedDirection === 'outbound',
+            id: replyToMessageId,
+          },
+          message: { conversation: quotedText || '' },
+        },
+      }
+    : undefined;
+  const fwdCtx = isForwarded ? { contextInfo: { isForwarded: true, forwardingScore: 1 } } : {};
 
   let sentResult;
   let messageType = 'text';
@@ -1311,7 +1426,7 @@ async function sendManualMessage(tenantId, { chatId, phone, jid: storedJid, mess
     }
 
     if (isImage) {
-      sentResult = await sock.sendMessage(jid, { image: mediaBuffer, caption });
+      sentResult = await sock.sendMessage(jid, { image: mediaBuffer, caption, ...fwdCtx }, sendOpts);
     } else if (isAudio) {
       // WhatsApp mobile requires OGG Opus for push-to-talk (ptt) voice notes;
       // non-OGG audio (MP3, M4A, AAC) must go as standard audio (ptt: false).
@@ -1321,13 +1436,15 @@ async function sendManualMessage(tenantId, { chatId, phone, jid: storedJid, mess
         audio: mediaBuffer,
         mimetype: isOgg ? 'audio/ogg; codecs=opus' : cleanMime,
         ptt,
-      });
+        ...fwdCtx,
+      }, sendOpts);
     } else if (isVideo) {
       sentResult = await sock.sendMessage(jid, {
         video: mediaBuffer,
         mimetype: cleanMime || 'video/mp4',
         caption,
-      });
+        ...fwdCtx,
+      }, sendOpts);
     } else {
       // Everything else goes as a document, which is what WhatsApp does for arbitrary files.
       sentResult = await sock.sendMessage(jid, {
@@ -1335,10 +1452,11 @@ async function sendManualMessage(tenantId, { chatId, phone, jid: storedJid, mess
         mimetype: mimeType,
         fileName: fileName || 'Attachment',
         caption,
-      });
+        ...fwdCtx,
+      }, sendOpts);
     }
   } else {
-    sentResult = await sock.sendMessage(jid, { text: caption });
+    sentResult = await sock.sendMessage(jid, { text: caption, ...fwdCtx }, sendOpts);
   }
 
   const messageId = sentResult?.key?.id || `out_${Date.now()}`;
@@ -1356,6 +1474,10 @@ async function sendManualMessage(tenantId, { chatId, phone, jid: storedJid, mess
     // Which team member sent it. A shared inbox that cannot answer that
     // question is not much use to whoever runs the agency.
     userId: isAiBot ? null : userId,
+    replyToMessageId,
+    quotedSender,
+    quotedText,
+    isForwarded,
   });
 
   // An agent replying is the escalation being handled, so the flag clears here
@@ -1368,14 +1490,72 @@ async function sendManualMessage(tenantId, { chatId, phone, jid: storedJid, mess
     await whatsappWebRepository.recordHumanReplyOnChat(chatId, preview);
   }
 
+  const resolvedMessage = inserted?.message
+    ? { ...inserted.message, media_url: r2Service.resolveMediaUrl(inserted.message.media_url) }
+    : inserted;
+
+  try {
+    const websocketService = require('./websocketService');
+    websocketService.broadcastToTenant(tenantId, {
+      type: 'WHATSAPP_MESSAGE_RECEIVED',
+      chatId,
+      phone,
+      message: resolvedMessage,
+    });
+  } catch {}
+
   // The stored value is a private reference; callers pass this on to browsers.
   return {
     messageId,
     status: 'sent',
     mediaUrl: r2Service.resolveMediaUrl(mediaUrl),
     messageType,
-    message: inserted?.message || inserted,
+    message: resolvedMessage,
   };
+}
+
+/**
+ * Best-effort WhatsApp "Delete for Everyone" over the connected QR socket.
+ */
+async function deleteMessageForEveryone(tenantId, { phone, jid: storedJid, whatsappMessageId, fromMe = true }) {
+  if (!whatsappMessageId) return false;
+  let socketData = activeSockets.get(tenantId);
+  if (!socketData?.sock?.user) {
+    const stored = await whatsappWebRepository.getSession(tenantId);
+    if (stored?.status === 'connected' || stored?.status === 'connecting') {
+      try {
+        await initWhatsAppSession(tenantId);
+      } catch {}
+      socketData = activeSockets.get(tenantId);
+    }
+  }
+  const sock = socketData?.sock;
+  if (!sock?.user) return false;
+
+  const phoneDigits = cleanPhone(phone);
+  const normalizedStored = storedJid ? jidNormalizedUser(storedJid) : '';
+  const storedIsLidForKnownPhone = Boolean(
+    normalizedStored &&
+    isLidUser(normalizedStored) &&
+    phoneDigits.length >= 10 &&
+    phoneDigits.length <= 13 &&
+    phoneDigits !== cleanPhone(normalizedStored.split('@')[0])
+  );
+  const jid = (normalizedStored && !storedIsLidForKnownPhone) ? normalizedStored : getJidFromPhone(phone);
+
+  try {
+    await sock.sendMessage(jid, {
+      delete: {
+        remoteJid: jid,
+        fromMe: Boolean(fromMe),
+        id: String(whatsappMessageId),
+      },
+    });
+    return true;
+  } catch (err) {
+    logger.warn({ err, tenantId, whatsappMessageId }, 'Failed to revoke WhatsApp message for everyone');
+    return false;
+  }
 }
 
 async function disconnectSession(tenantId) {
@@ -1770,6 +1950,7 @@ module.exports = {
   hasLiveOrResumableSocket,
   disconnectSession,
   sendManualMessage,
+  deleteMessageForEveryone,
   sendAiCatchUpMessage,
   catchUpWaitingChats,
   autoInitConnectedSessions,

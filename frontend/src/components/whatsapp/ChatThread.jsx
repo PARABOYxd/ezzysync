@@ -22,7 +22,21 @@ import {
   Mic,
   Square,
   Volume2,
+  ChevronDown,
+  Reply,
+  Forward,
+  Copy,
+  Trash2,
+  CheckSquare,
+  Ban,
+  Upload,
+  Search,
+  ChevronUp,
+  ArrowDown,
+  Lock,
 } from 'lucide-react';
+import Modal from '../common/Modal.jsx';
+import Button from '../ui/Button.jsx';
 import { whatsappWebService } from '../../services/whatsappWebService';
 import { usePlanStatus } from '../../hooks/usePlanStatus.js';
 import AiUsageMeter from '../common/AiUsageMeter.jsx';
@@ -90,6 +104,7 @@ export default function ChatThread({
   selectedChat,
   messages,
   isAiTyping = false,
+  customerTyping = null,
   user,
   isSelectedIg,
   selectedIgHandle,
@@ -122,6 +137,11 @@ export default function ChatThread({
   hasMore = false,
   loadingEarlier = false,
   onLoadEarlier,
+  replyingTo = null,
+  onSetReplyingTo,
+  onForwardMessages,
+  onDeleteMessages,
+  onAddInternalNote,
 }) {
   const toast = useToast();
   const { limits: planLimits, usage: planUsage, refresh: refreshPlan } = usePlanStatus();
@@ -153,6 +173,286 @@ export default function ChatThread({
   const [isRecording, setIsRecording] = useState(false);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
   const recorderRef = useRef(null);
+
+  // Message context actions, multi-select, reply highlight, delete modal & drag-drop
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedMsgIds, setSelectedMsgIds] = useState(() => new Set());
+  const [actionMenu, setActionMenu] = useState(null); // { msg, x, y, isMobileSheet }
+  const [deleteTargetMsgs, setDeleteTargetMsgs] = useState([]);
+  const [deleteForEveryone, setDeleteForEveryone] = useState(true);
+  const [deletingMsgs, setDeletingMsgs] = useState(false);
+  const [highlightedMsgId, setHighlightedMsgId] = useState(null);
+  const [isDraggingFile, setIsDraggingFile] = useState(false);
+  const [chatSearchOpen, setChatSearchOpen] = useState(false);
+  const [chatSearchQuery, setChatSearchQuery] = useState('');
+  const [activeMatchIdx, setActiveMatchIdx] = useState(0);
+  const [showScrollBottom, setShowScrollBottom] = useState(false);
+  const [internalNoteMode, setInternalNoteMode] = useState(false);
+  const [savingNote, setSavingNote] = useState(false);
+  const dragDepthRef = useRef(0);
+  const touchStateRef = useRef({ timer: null, startX: 0, startY: 0, msgId: null, swipingMsgId: null });
+  const msgNodeMapRef = useRef(new Map());
+
+  useEffect(() => {
+    setSelectMode(false);
+    setSelectedMsgIds(new Set());
+    setActionMenu(null);
+    setDeleteTargetMsgs([]);
+    setChatSearchOpen(false);
+    setChatSearchQuery('');
+    setActiveMatchIdx(0);
+    setShowScrollBottom(false);
+    setInternalNoteMode(false);
+    dragDepthRef.current = 0;
+    setIsDraggingFile(false);
+  }, [selectedChat?.id]);
+
+  useEffect(() => {
+    if (!actionMenu) return undefined;
+    const onKey = (e) => {
+      if (e.key === 'Escape') setActionMenu(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [actionMenu]);
+
+  const toggleSelectMsg = (msg) => {
+    if (!msg || msg.deleted_at) return;
+    setSelectedMsgIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(msg.id)) next.delete(msg.id);
+      else next.add(msg.id);
+      return next;
+    });
+  };
+
+  const exitSelectMode = () => {
+    setSelectMode(false);
+    setSelectedMsgIds(new Set());
+  };
+
+  const openBubbleMenu = (e, msg, isMobileSheet = false) => {
+    if (!msg || msg.deleted_at) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const rect = e.currentTarget?.getBoundingClientRect?.();
+    const vw = typeof window !== 'undefined' ? window.innerWidth : 1024;
+    const vh = typeof window !== 'undefined' ? window.innerHeight : 768;
+    const rawX = e.clientX || (rect ? rect.right - 160 : vw / 2 - 90);
+    const rawY = e.clientY || (rect ? rect.bottom + 4 : vh / 2);
+    setActionMenu({
+      msg,
+      x: Math.max(12, Math.min(rawX, vw - 205)),
+      y: Math.max(12, Math.min(rawY, vh - 240)),
+      isMobileSheet: isMobileSheet || vw < 640,
+    });
+  };
+
+  const handleCopyMessages = async (msgsToCopy) => {
+    const text = (Array.isArray(msgsToCopy) ? msgsToCopy : [msgsToCopy])
+      .map((m) => String(m?.message_text || '').trim())
+      .filter(Boolean)
+      .join('\n\n');
+    if (!text) {
+      toast.info('Selected message has no text to copy.');
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success('Copied to clipboard.');
+    } catch {
+      toast.error('Could not copy to clipboard.');
+    }
+  };
+
+  const triggerReplyTo = (msg) => {
+    if (!msg || msg.deleted_at || msg.direction === 'internal' || msg.sender === 'internal_note') return;
+    onSetReplyingTo?.(msg);
+    setActionMenu(null);
+    setTimeout(() => composerRef.current?.focus(), 40);
+  };
+
+  const scrollToMessageRef = (whatsappMsgId) => {
+    if (!whatsappMsgId) return;
+    const target = messages.find((m) => m.message_id === whatsappMsgId || m.id === whatsappMsgId);
+    if (!target) {
+      toast.info('Original message is older — load earlier messages to view it.');
+      return;
+    }
+    const el = msgNodeMapRef.current.get(target.id);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      setHighlightedMsgId(target.id);
+      setTimeout(() => setHighlightedMsgId((cur) => (cur === target.id ? null : cur)), 1600);
+    }
+  };
+
+  const selectedMessagesList = messages.filter((m) => selectedMsgIds.has(m.id) && !m.deleted_at);
+  const forwardableSelectedMessages = selectedMessagesList.filter(
+    (m) => m.direction !== 'internal' && m.sender !== 'internal_note'
+  );
+  const canDeleteForEveryone = deleteTargetMsgs.some((m) => m.direction === 'outbound' && !isSelectedIg && selectedChat?.transport !== 'cloud_api');
+
+  const handleComposerSubmit = async (e) => {
+    e?.preventDefault();
+    if (internalNoteMode) {
+      if (savingNote || !inputText.trim() || !onAddInternalNote) return;
+      setSavingNote(true);
+      try {
+        await onAddInternalNote(inputText.trim());
+      } finally {
+        setSavingNote(false);
+      }
+      return;
+    }
+    onSendMessage?.(e);
+  };
+
+  const searchMatches = React.useMemo(() => {
+    const q = chatSearchQuery.trim().toLowerCase();
+    if (!q) return [];
+    return messages.filter((m) => !m.deleted_at && String(m.message_text || '').toLowerCase().includes(q));
+  }, [messages, chatSearchQuery]);
+
+  const jumpToSearchMatch = (idx) => {
+    if (!searchMatches.length) return;
+    const wrapped = ((idx % searchMatches.length) + searchMatches.length) % searchMatches.length;
+    setActiveMatchIdx(wrapped);
+    const target = searchMatches[wrapped];
+    const el = msgNodeMapRef.current.get(target.id);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      setHighlightedMsgId(target.id);
+      setTimeout(() => setHighlightedMsgId((cur) => (cur === target.id ? null : cur)), 1400);
+    }
+  };
+
+  useEffect(() => {
+    if (searchMatches.length > 0) {
+      setActiveMatchIdx(searchMatches.length - 1);
+      const target = searchMatches[searchMatches.length - 1];
+      const el = msgNodeMapRef.current.get(target.id);
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    } else {
+      setActiveMatchIdx(0);
+    }
+  }, [chatSearchQuery, searchMatches.length]);
+
+  const renderHighlightedText = (text) => {
+    const q = chatSearchQuery.trim();
+    if (!q || !chatSearchOpen) return text;
+    const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const parts = String(text).split(new RegExp(`(${escaped})`, 'gi'));
+    return parts.map((part, i) =>
+      part.toLowerCase() === q.toLowerCase() ? (
+        <mark key={i} className="bg-amber-200 dark:bg-amber-500/40 text-inherit rounded px-0.5">
+          {part}
+        </mark>
+      ) : (
+        <React.Fragment key={i}>{part}</React.Fragment>
+      )
+    );
+  };
+
+  const handleThreadScroll = () => {
+    const box = scrollBoxRef.current;
+    if (!box) return;
+    const distFromBottom = box.scrollHeight - box.scrollTop - box.clientHeight;
+    setShowScrollBottom(distFromBottom > 180);
+  };
+
+  const scrollToLatest = () => {
+    messagesEndRef?.current?.scrollIntoView({ behavior: 'smooth' });
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTargetMsgs.length || !onDeleteMessages) return;
+    setDeletingMsgs(true);
+    try {
+      await onDeleteMessages(deleteTargetMsgs, canDeleteForEveryone ? deleteForEveryone : false);
+      setDeleteTargetMsgs([]);
+      exitSelectMode();
+    } finally {
+      setDeletingMsgs(false);
+    }
+  };
+
+  const handleTouchStartBubble = (e, msg) => {
+    if (selectMode || msg.deleted_at) return;
+    const touch = e.touches?.[0];
+    if (!touch) return;
+    clearTimeout(touchStateRef.current.timer);
+    touchStateRef.current = {
+      startX: touch.clientX,
+      startY: touch.clientY,
+      msgId: msg.id,
+      timer: setTimeout(() => {
+        if (navigator.vibrate) navigator.vibrate(15);
+        setSelectMode(true);
+        setSelectedMsgIds(new Set([msg.id]));
+      }, 430),
+    };
+  };
+
+  const handleTouchMoveBubble = (e) => {
+    const touch = e.touches?.[0];
+    if (!touch) return;
+    const dx = Math.abs(touch.clientX - touchStateRef.current.startX);
+    const dy = Math.abs(touch.clientY - touchStateRef.current.startY);
+    if (dx > 10 || dy > 10) {
+      clearTimeout(touchStateRef.current.timer);
+    }
+  };
+
+  const handleTouchEndBubble = (e, msg) => {
+    clearTimeout(touchStateRef.current.timer);
+    if (selectMode || msg.deleted_at) return;
+    const touch = e.changedTouches?.[0];
+    if (!touch) return;
+    const dx = touch.clientX - touchStateRef.current.startX;
+    const dy = Math.abs(touch.clientY - touchStateRef.current.startY);
+    // Swipe right > 55px with minimal vertical drift -> quick WhatsApp Reply
+    if (dx > 55 && dy < 28) {
+      triggerReplyTo(msg);
+    }
+  };
+
+  const handleComposerPaste = (e) => {
+    const items = Array.from(e.clipboardData?.items || []);
+    const pastedFiles = items
+      .filter((item) => item.kind === 'file')
+      .map((item) => item.getAsFile())
+      .filter(Boolean);
+    const directFiles = pastedFiles.length ? pastedFiles : Array.from(e.clipboardData?.files || []);
+    if (directFiles.length > 0 && addFiles) {
+      e.preventDefault();
+      addFiles(directFiles, { openPreview: true });
+    }
+  };
+
+  const handleContainerDragEnter = (e) => {
+    if (!e.dataTransfer?.types?.includes('Files')) return;
+    e.preventDefault();
+    dragDepthRef.current += 1;
+    setIsDraggingFile(true);
+  };
+
+  const handleContainerDragLeave = (e) => {
+    if (!e.dataTransfer?.types?.includes('Files')) return;
+    e.preventDefault();
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+    if (dragDepthRef.current === 0) setIsDraggingFile(false);
+  };
+
+  const handleContainerDrop = (e) => {
+    e.preventDefault();
+    dragDepthRef.current = 0;
+    setIsDraggingFile(false);
+    const dropped = Array.from(e.dataTransfer?.files || []);
+    if (dropped.length > 0 && addFiles) {
+      addFiles(dropped, { openPreview: true });
+    }
+  };
   const recorderChunksRef = useRef([]);
   const recorderStreamRef = useRef(null);
   const recorderTimerRef = useRef(null);
@@ -371,7 +671,24 @@ export default function ChatThread({
   const displayName = resolveChatDisplayName(selectedChat);
 
   return (
-    <div className="flex-1 min-h-0 min-w-0 flex flex-col h-full w-full overflow-hidden relative">
+    <div
+      className="flex-1 min-h-0 min-w-0 flex flex-col h-full w-full overflow-hidden relative"
+      onDragEnter={handleContainerDragEnter}
+      onDragOver={(e) => {
+        if (e.dataTransfer?.types?.includes('Files')) e.preventDefault();
+      }}
+      onDragLeave={handleContainerDragLeave}
+      onDrop={handleContainerDrop}
+    >
+      {isDraggingFile && (
+        <div className="absolute inset-0 z-40 bg-emerald-950/35 backdrop-blur-[2px] border-2 border-dashed border-emerald-400 m-2 rounded-2xl flex flex-col items-center justify-center pointer-events-none">
+          <div className="px-5 py-4 rounded-2xl bg-white dark:bg-slate-900 shadow-xl border border-emerald-200 dark:border-emerald-800 text-center space-y-1.5">
+            <Upload className="w-7 h-7 text-emerald-600 mx-auto" />
+            <p className="text-sm font-bold text-slate-800 dark:text-slate-100">Drop photos, PDFs or videos here</p>
+            <p className="text-xs text-slate-500">Preview opens before sending</p>
+          </div>
+        </div>
+      )}
       {/* Chat Thread Header */}
       <div className="px-2.5 sm:px-6 py-2 sm:py-3 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-1.5 sm:gap-4 shadow-xs shrink-0">
         <div className="flex items-center gap-1.5 sm:gap-3 min-w-0 flex-1">
@@ -420,13 +737,17 @@ export default function ChatThread({
             </h3>
             {/* Stage and owner sit on the name's second line, not beside it:
                 beside it they squeezed a long name out of the header entirely. */}
-            {headerExtra && !isAiTyping && (
+            {headerExtra && !isAiTyping && !customerTyping && (
               <div className="hidden lg:flex mt-1" onClick={(e) => e.stopPropagation()}>{headerExtra}</div>
             )}
             {isAiTyping ? (
               <p className="text-[10px] sm:text-[11px] font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1 truncate animate-pulse">
                 <Sparkles size={11} className="shrink-0 animate-spin" />
                 <span>AI Auto-Pilot is replying...</span>
+              </p>
+            ) : customerTyping ? (
+              <p className="text-[10px] sm:text-[11px] font-bold text-[#128C7E] dark:text-[#25D366] truncate animate-pulse">
+                {customerTyping === 'recording' ? 'recording audio…' : 'typing…'}
               </p>
             ) : (
               <p className={`text-[10px] sm:text-[11px] text-slate-400 truncate ${headerExtra ? 'lg:hidden' : ''}`}>
@@ -444,6 +765,26 @@ export default function ChatThread({
 
         {/* Per-Chat Actions */}
         <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+          {/* Search inside current chat */}
+          <button
+            type="button"
+            onClick={() => {
+              setChatSearchOpen((prev) => {
+                if (prev) setChatSearchQuery('');
+                return !prev;
+              });
+            }}
+            className={`p-1.5 rounded-lg transition cursor-pointer flex items-center justify-center shrink-0 ${
+              chatSearchOpen
+                ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
+                : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+            title="Search messages in this chat"
+            aria-label="Search in chat"
+          >
+            <Search size={16} />
+          </button>
+
           {/* Mobile Info / Customer 360° Button */}
           {onOpenInfo && (
             <button
@@ -483,6 +824,66 @@ export default function ChatThread({
         </div>
       </div>
 
+      {/* Inline In-Chat Search Bar */}
+      {chatSearchOpen && (
+        <div className="shrink-0 px-3 sm:px-5 py-2 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center gap-2">
+          <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+          <input
+            type="text"
+            autoFocus
+            placeholder="Search in conversation..."
+            value={chatSearchQuery}
+            onChange={(e) => setChatSearchQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && searchMatches.length > 0) {
+                e.preventDefault();
+                jumpToSearchMatch(e.shiftKey ? activeMatchIdx - 1 : activeMatchIdx + 1);
+              } else if (e.key === 'Escape') {
+                setChatSearchOpen(false);
+                setChatSearchQuery('');
+              }
+            }}
+            className="flex-1 min-w-0 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1 text-base md:text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+          />
+          {chatSearchQuery.trim() && (
+            <span className="text-[11px] font-semibold text-slate-500 tabular-nums shrink-0">
+              {searchMatches.length === 0 ? '0 / 0' : `${activeMatchIdx + 1} / ${searchMatches.length}`}
+            </span>
+          )}
+          <div className="flex items-center gap-0.5 shrink-0">
+            <button
+              type="button"
+              disabled={searchMatches.length === 0}
+              onClick={() => jumpToSearchMatch(activeMatchIdx - 1)}
+              className="p-1 rounded hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-35 text-slate-600 dark:text-slate-300 cursor-pointer"
+              title="Previous match"
+            >
+              <ChevronUp className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              disabled={searchMatches.length === 0}
+              onClick={() => jumpToSearchMatch(activeMatchIdx + 1)}
+              className="p-1 rounded hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-35 text-slate-600 dark:text-slate-300 cursor-pointer"
+              title="Next match"
+            >
+              <ChevronDown className="w-4 h-4" />
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setChatSearchOpen(false);
+              setChatSearchQuery('');
+            }}
+            className="p-1 rounded hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-500 cursor-pointer"
+            title="Close search"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
       {/* Messages Stream */}
       {getAiState(selectedChat) === 'escalated' && (
         <div className="mx-6 mt-4 px-4 py-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 flex items-start gap-2.5">
@@ -496,7 +897,15 @@ export default function ChatThread({
         </div>
       )}
 
-      <div ref={scrollBoxRef} className="flex-1 min-h-0 px-3 sm:px-6 py-3 sm:py-5 overflow-y-auto space-y-2 [transform:translateZ(0)]">
+      <div
+        ref={scrollBoxRef}
+        onScroll={handleThreadScroll}
+        style={{
+          backgroundImage: 'radial-gradient(rgba(15, 23, 42, 0.045) 1px, transparent 1px)',
+          backgroundSize: '18px 18px',
+        }}
+        className="flex-1 min-h-0 px-3 sm:px-6 py-3 sm:py-5 overflow-y-auto space-y-2 bg-[#EFEAE2] dark:bg-[#0B141A] [transform:translateZ(0)]"
+      >
         {selectedChat?.isDraft && messages.length === 0 && (
           <div className="flex justify-center pt-4 pb-2">
             <span className="px-3.5 py-1.5 rounded-full bg-white/90 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 text-[11px] text-slate-500 dark:text-slate-400 shadow-xs text-center">
@@ -518,8 +927,13 @@ export default function ChatThread({
           </div>
         )}
         {messages.map((msg, index) => {
+          const isInternalNote = msg.direction === 'internal' || msg.sender === 'internal_note';
           const isOutbound = msg.direction === 'outbound';
           const newDay = startsNewDay(msg, messages[index - 1]);
+          const isSelected = selectedMsgIds.has(msg.id);
+          const isDeleted = Boolean(msg.deleted_at);
+          const isHighlighted = highlightedMsgId === msg.id;
+
           return (
             <React.Fragment key={msg.id}>
               {newDay && (
@@ -529,23 +943,97 @@ export default function ChatThread({
                   </span>
                 </div>
               )}
-            <div className={`flex ${isOutbound ? 'justify-end' : 'justify-start'}`}>
+            <div
+              ref={(el) => {
+                if (el) msgNodeMapRef.current.set(msg.id, el);
+                else msgNodeMapRef.current.delete(msg.id);
+              }}
+              onClick={() => {
+                if (selectMode && !isDeleted) toggleSelectMsg(msg);
+              }}
+              className={`flex items-center gap-2 rounded-xl transition-colors ${
+                selectMode ? 'cursor-pointer py-0.5 px-1' : ''
+              } ${
+                isSelected ? 'bg-emerald-500/12 dark:bg-emerald-500/15' : ''
+              } ${
+                isHighlighted ? 'ring-2 ring-emerald-400 bg-emerald-50/70 dark:bg-emerald-950/40' : ''
+              } ${isInternalNote ? 'justify-center' : isOutbound ? 'justify-end' : 'justify-start'}`}
+            >
+              {selectMode && (
+                <div
+                  className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 transition mr-auto ${
+                    isDeleted
+                      ? 'opacity-30 border-slate-300 dark:border-slate-700'
+                      : isSelected
+                        ? 'bg-emerald-600 border-emerald-600 text-white'
+                        : 'border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900'
+                  }`}
+                >
+                  {isSelected && <Check className="w-3 h-3" strokeWidth={3} />}
+                </div>
+              )}
+
               <div
-                className={`max-w-[75%] sm:max-w-md min-w-[88px] rounded-2xl px-3.5 py-2 shadow-sm text-xs leading-relaxed break-words ${
-                  isOutbound
-                    ? 'bg-emerald-600 text-white rounded-br-none'
-                    : 'bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 border border-slate-200/80 dark:border-slate-800 rounded-bl-none'
+                onContextMenu={(e) => {
+                  if (!selectMode && !isDeleted) openBubbleMenu(e, msg, false);
+                }}
+                onTouchStart={(e) => handleTouchStartBubble(e, msg)}
+                onTouchMove={handleTouchMoveBubble}
+                onTouchEnd={(e) => handleTouchEndBubble(e, msg)}
+                className={`group relative max-w-[80%] sm:max-w-md min-w-[96px] rounded-2xl px-3.5 py-2 shadow-sm text-xs leading-relaxed break-words ${
+                  isDeleted
+                    ? 'bg-white/80 dark:bg-[#202C33]/70 text-slate-500 dark:text-slate-400 border border-slate-200/70 dark:border-slate-700 italic'
+                    : isInternalNote
+                      ? 'bg-amber-50/95 dark:bg-amber-950/55 text-amber-950 dark:text-amber-100 border border-amber-300/90 dark:border-amber-700/70'
+                      : isOutbound
+                        ? 'bg-[#D9FDD3] text-slate-900 dark:bg-[#005C4B] dark:text-white border border-emerald-200/70 dark:border-transparent rounded-br-xs'
+                        : 'bg-white dark:bg-[#202C33] text-slate-900 dark:text-slate-100 border border-slate-200/70 dark:border-slate-700/60 rounded-bl-xs'
                 }`}
               >
+                {/* WhatsApp-style Hover Dropdown Arrow (Desktop + touch tap) */}
+                {!selectMode && !isDeleted && (
+                  <button
+                    type="button"
+                    onClick={(e) => openBubbleMenu(e, msg)}
+                    aria-label="Message options"
+                    className={`absolute top-1.5 right-1.5 z-10 w-6 h-6 rounded-full flex items-center justify-center opacity-80 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 transition cursor-pointer ${
+                      isInternalNote
+                        ? 'bg-amber-100/90 hover:bg-amber-200 text-amber-800 dark:bg-amber-900/80 dark:hover:bg-amber-800 dark:text-amber-100'
+                        : isOutbound
+                          ? 'bg-[#c5f3bd]/90 hover:bg-[#b5ebac] text-emerald-900 dark:bg-[#02473a]/90 dark:hover:bg-[#02382e] dark:text-emerald-100'
+                          : 'bg-slate-100/90 dark:bg-slate-800/90 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-500 dark:text-slate-300'
+                    }`}
+                  >
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  </button>
+                )}
+
+                {isDeleted ? (
+                  <div className="flex items-center gap-1.5 py-0.5 pr-1 text-[11px]">
+                    <Ban className="w-3.5 h-3.5 shrink-0 opacity-70" />
+                    <span>{isOutbound ? 'You deleted this message' : isInternalNote ? 'Internal note deleted' : 'This message was deleted'}</span>
+                  </div>
+                ) : (
+                  <>
+                {/* Internal Whisper Note Header Tag */}
+                {isInternalNote && (
+                  <div className="flex items-center gap-1 text-[10px] font-bold text-amber-800 dark:text-amber-300 mb-0.5 pr-6">
+                    <Lock className="w-3 h-3 shrink-0" />
+                    <span>
+                      Internal Note ·{' '}
+                      {msg.agent_name
+                        ? msg.user_id === user?.userId
+                          ? `${msg.agent_name} (You)`
+                          : msg.agent_name
+                        : 'Team'}
+                    </span>
+                  </div>
+                )}
+
                 {/* Sender tag for outbound */}
-                {isOutbound && (
-                  <div className="flex items-center gap-1 text-[10px] font-semibold text-emerald-100/90 mb-0.5">
+                {isOutbound && !isInternalNote && (
+                  <div className="flex items-center gap-1 text-[10px] font-semibold text-emerald-800/80 dark:text-emerald-200/90 mb-0.5 pr-6">
                     {msg.sender === 'ai_bot' ? <Bot className="w-3 h-3" /> : <User className="w-3 h-3" />}
-                    {/* Name the person, not the seat. On a shared
-                        inbox every outbound message used to read
-                        "Agent (You)" whoever had actually sent it, so
-                        an owner could not tell which of their staff
-                        replied to a customer. */}
                     <span>
                       {msg.sender === 'ai_bot'
                         ? 'Gemini AI Auto-Pilot'
@@ -556,6 +1044,38 @@ export default function ChatThread({
                         : 'Agent'}
                     </span>
                   </div>
+                )}
+
+                {/* Forwarded Tag */}
+                {msg.is_forwarded && (
+                  <div className={`flex items-center gap-1 text-[10px] italic mb-1 ${isOutbound ? 'text-emerald-800/75 dark:text-emerald-200/80' : 'text-slate-400'}`}>
+                    <Forward className="w-3 h-3" />
+                    <span>Forwarded</span>
+                  </div>
+                )}
+
+                {/* Quoted Reply Block */}
+                {(msg.reply_to_message_id || msg.quoted_text) && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      if (selectMode) return;
+                      e.stopPropagation();
+                      scrollToMessageRef(msg.reply_to_message_id);
+                    }}
+                    className={`w-full text-left mb-1.5 px-2.5 py-1.5 rounded-xl border-l-4 transition cursor-pointer ${
+                      isOutbound
+                        ? 'bg-black/5 hover:bg-black/10 border-emerald-600 text-slate-800 dark:bg-black/25 dark:hover:bg-black/30 dark:border-emerald-300 dark:text-emerald-50'
+                        : 'bg-slate-100 dark:bg-slate-800/80 border-emerald-500 text-slate-700 dark:text-slate-200 hover:bg-slate-200/70'
+                    }`}
+                  >
+                    <div className={`text-[10px] font-bold truncate ${isOutbound ? 'text-emerald-700 dark:text-emerald-300' : 'text-emerald-600 dark:text-emerald-400'}`}>
+                      {msg.quoted_sender || 'Replied message'}
+                    </div>
+                    <div className="text-[11px] opacity-90 line-clamp-2 break-words">
+                      {msg.quoted_text || 'Message'}
+                    </div>
+                  </button>
                 )}
 
                 {msg.media_url && (
@@ -592,7 +1112,11 @@ export default function ChatThread({
                     ) : (
                       <button
                         type="button"
-                        onClick={() => onViewMedia(msg)}
+                        onClick={(e) => {
+                          if (selectMode) return;
+                          e.stopPropagation();
+                          onViewMedia(msg);
+                        }}
                         className="block w-full text-left"
                         title="Open attachment"
                       >
@@ -607,7 +1131,7 @@ export default function ChatThread({
                           <span
                             className={`flex items-center gap-2 px-2.5 py-2 rounded-xl border transition-colors ${
                               isOutbound
-                                ? 'bg-white/15 border-white/20 text-white'
+                                ? 'bg-white/70 border-emerald-300/70 text-slate-800 hover:bg-white dark:bg-white/15 dark:border-white/20 dark:text-white dark:hover:bg-white/20'
                                 : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700/60'
                             }`}
                           >
@@ -624,28 +1148,34 @@ export default function ChatThread({
                 )}
 
                 {msg.message_text && (
-                  <div className="whitespace-pre-wrap break-words">{msg.message_text}</div>
+                  <div className="whitespace-pre-wrap break-words">{renderHighlightedText(msg.message_text)}</div>
                 )}
 
                 {/* Status & Timestamp */}
                 <div
                   className={`flex items-center justify-end gap-1 text-[10px] mt-0.5 ${
-                    isOutbound ? 'text-emerald-100/80' : 'text-slate-400'
+                    isInternalNote
+                      ? 'text-amber-700/80 dark:text-amber-300/80'
+                      : isOutbound
+                        ? 'text-slate-500 dark:text-emerald-100/80'
+                        : 'text-slate-400'
                   }`}
                 >
-                  <span>{formatTime(msg.message_timestamp)}</span>
-                  {isOutbound && (
+                  <span>{isInternalNote ? `Private · ${formatTime(msg.message_timestamp)}` : formatTime(msg.message_timestamp)}</span>
+                  {isOutbound && !isInternalNote && (
                     <span>
                       {msg.status === 'read' ? (
-                        <CheckCheck className="w-3.5 h-3.5 text-sky-300" /> // Blue ticks!
+                        <CheckCheck className="w-3.5 h-3.5 text-[#0095F6] dark:text-[#53BDEB]" /> // WhatsApp Blue Ticks
                       ) : msg.status === 'delivered' ? (
-                        <CheckCheck className="w-3.5 h-3.5 text-emerald-200" />
+                        <CheckCheck className="w-3.5 h-3.5 text-slate-500 dark:text-emerald-200/80" />
                       ) : (
-                        <Check className="w-3.5 h-3.5 text-emerald-200" />
+                        <Check className="w-3.5 h-3.5 text-slate-500 dark:text-emerald-200/80" />
                       )}
                     </span>
                   )}
                 </div>
+                  </>
+                )}
               </div>
             </div>
             </React.Fragment>
@@ -672,6 +1202,19 @@ export default function ChatThread({
         )}
         <div ref={messagesEndRef} />
       </div>
+
+      {/* Floating Scroll-to-Bottom Button */}
+      {showScrollBottom && (
+        <button
+          type="button"
+          onClick={scrollToLatest}
+          title="Scroll to latest message"
+          aria-label="Scroll to latest message"
+          className="absolute right-4 sm:right-6 bottom-20 z-20 w-9 h-9 rounded-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-200 shadow-lg hover:bg-slate-50 dark:hover:bg-slate-700 flex items-center justify-center transition cursor-pointer"
+        >
+          <ArrowDown className="w-4 h-4" />
+        </button>
+      )}
 
       {/* Attachment bar. The full-screen preview is the real check -
           this row just shows what is staged and opens it. */}
@@ -866,79 +1409,215 @@ export default function ChatThread({
             </div>
           )}
         </div>
-      ) : (
-      <>
-      {/* Message Input Box */}
-      <form ref={formRef} onSubmit={onSendMessage} className={`shrink-0 px-2 sm:px-4 pb-2 sm:pb-3 ${attachments.length ? 'pt-2' : 'pt-2 sm:pt-3 border-t border-slate-200 dark:border-slate-800'} bg-white dark:bg-slate-900 flex items-end gap-1 sm:gap-2`}>
-        <input
-          type="file"
-          ref={fileInputRef}
-          multiple
-          onChange={(e) => addFiles(e.target.files)}
-          className="hidden"
-        />
-
-        <button
-          type="button"
-          onClick={() => fileInputRef.current?.click()}
-          className={`p-2 sm:p-2.5 rounded-xl border transition-colors shrink-0 ${
-            attachments.length
-              ? 'bg-emerald-50 text-emerald-600 border-emerald-300'
-              : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-100'
-          }`}
-          title="Attach Image / PDF / Audio / Video"
-        >
-          <Paperclip className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-        </button>
-
-        {!isSelectedIg && (
-          isRecording ? (
-            <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 shrink-0">
-              <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
-              <span className="text-[11px] font-bold text-rose-700 dark:text-rose-300 tabular-nums">
-                {formatTimer(recordingSeconds)}
-              </span>
-              <button
-                type="button"
-                onClick={() => stopVoiceRecording(false)}
-                title="Stop recording & preview"
-                className="p-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white transition-colors cursor-pointer"
-              >
-                <Square className="w-3 h-3 fill-current" />
-              </button>
-              <button
-                type="button"
-                onClick={() => stopVoiceRecording(true)}
-                title="Cancel recording"
-                className="p-1 rounded-lg text-rose-500 hover:bg-rose-100 dark:hover:bg-rose-900/50 transition-colors cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={startVoiceRecording}
-              disabled={sending || (!session.canSend && selectedChat?.transport !== 'cloud_api')}
-              title="Record Voice Note"
-              className="p-2 sm:p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-400 hover:text-emerald-600 hover:border-emerald-300 hover:bg-emerald-50/50 dark:hover:bg-emerald-950/30 disabled:opacity-40 transition-colors shrink-0 cursor-pointer"
-            >
-              <Mic className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-            </button>
-          )
-        )}
-
-        {/* Mobile Quick Details button (replaces bottom Itinerary button; hidden on web/desktop) */}
-        {onOpenQuickDetails && (
+      ) : selectMode ? (
+      <div className="shrink-0 px-3 sm:px-5 py-2.5 sm:py-3 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-between gap-2 shadow-xs">
+        <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
-            onClick={onOpenQuickDetails}
-            className="md:hidden p-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 hover:border-emerald-300 dark:hover:border-emerald-700 hover:bg-emerald-50/50 dark:hover:bg-emerald-950/30 transition-colors shrink-0 cursor-pointer"
-            title="Quick Lead Details"
-            aria-label="Open quick lead details"
+            onClick={exitSelectMode}
+            className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+            title="Cancel selection"
           >
-            <Info className="w-3.5 h-3.5" />
+            <X className="w-4 h-4" />
           </button>
+          <span className="text-xs font-bold text-slate-800 dark:text-slate-100 tabular-nums">
+            {selectedMessagesList.length} selected
+          </span>
+        </div>
+
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <button
+            type="button"
+            disabled={selectedMessagesList.length === 0 || !selectedMessagesList.some((m) => m.message_text)}
+            onClick={() => handleCopyMessages(selectedMessagesList)}
+            className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 transition cursor-pointer"
+          >
+            <Copy className="w-3.5 h-3.5" />
+            <span className="hidden xs:inline">Copy</span>
+          </button>
+          {!isSelectedIg && (
+            <button
+              type="button"
+              disabled={forwardableSelectedMessages.length === 0}
+              onClick={() => {
+                if (forwardableSelectedMessages.length > 0) {
+                  onForwardMessages?.(forwardableSelectedMessages);
+                  exitSelectMode();
+                }
+              }}
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white text-xs font-semibold transition cursor-pointer shadow-xs"
+            >
+              <Forward className="w-3.5 h-3.5" />
+              <span>Forward</span>
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={selectedMessagesList.length === 0}
+            onClick={() => {
+              setDeleteForEveryone(true);
+              setDeleteTargetMsgs(selectedMessagesList);
+            }}
+            className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-600 dark:text-rose-400 hover:bg-rose-100 disabled:opacity-40 text-xs font-semibold transition cursor-pointer"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            <span className="hidden xs:inline">Delete</span>
+          </button>
+        </div>
+      </div>
+      ) : (
+      <>
+      {/* Quoted Reply Preview Bar above Composer */}
+      {replyingTo && (
+        <div className="shrink-0 px-3 sm:px-4 pt-2 pb-1 bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800">
+          <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800/80 border-l-4 border-emerald-500">
+            <div className="min-w-0 flex-1">
+              <div className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400 truncate">
+                Replying to{' '}
+                {replyingTo.direction === 'outbound'
+                  ? (replyingTo.sender === 'ai_bot' ? 'AI Auto-Pilot' : 'You')
+                  : (resolveChatDisplayName(selectedChat) || `+${selectedChat?.phone}`)}
+              </div>
+              <div className="text-[11px] text-slate-600 dark:text-slate-300 truncate">
+                {replyingTo.message_text ||
+                  (replyingTo.message_type === 'image'
+                    ? '📷 Photo'
+                    : replyingTo.message_type === 'video'
+                      ? '🎥 Video'
+                      : replyingTo.message_type === 'audio'
+                        ? '🎤 Voice Note'
+                        : '📄 Document')}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => onSetReplyingTo?.(null)}
+              aria-label="Cancel reply"
+              className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-slate-700 cursor-pointer shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Composer Mode Toggle: Public WhatsApp vs Private Team Note */}
+      {onAddInternalNote && (
+        <div className={`shrink-0 px-2 sm:px-4 pt-1.5 pb-1 bg-white dark:bg-slate-900 ${(attachments.length || replyingTo) ? '' : 'border-t border-slate-200 dark:border-slate-800'} flex items-center justify-between gap-2`}>
+          <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200/70 dark:border-slate-700">
+            <button
+              type="button"
+              onClick={() => setInternalNoteMode(false)}
+              className={`px-2.5 py-0.5 rounded-md text-[11px] font-semibold transition cursor-pointer ${
+                !internalNoteMode
+                  ? 'bg-white dark:bg-slate-700 text-emerald-700 dark:text-emerald-300 shadow-xs'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
+              }`}
+            >
+              WhatsApp
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setInternalNoteMode(true);
+                setQuickReplyQuery(null);
+                setEmojiOpen(false);
+                setAiMenuOpen(false);
+                if (replyingTo) onSetReplyingTo?.(null);
+              }}
+              className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-semibold transition cursor-pointer ${
+                internalNoteMode
+                  ? 'bg-amber-500 text-white shadow-xs'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-amber-700 dark:hover:text-amber-300'
+              }`}
+            >
+              <Lock className="w-3 h-3" />
+              <span>Internal Note</span>
+            </button>
+          </div>
+          {internalNoteMode && (
+            <span className="text-[10px] font-medium text-amber-700 dark:text-amber-300 truncate">
+              Team-only · Never sent to customer
+            </span>
+          )}
+        </div>
+      )}
+
+      {/* Message Input Box */}
+      <form ref={formRef} onSubmit={handleComposerSubmit} className={`shrink-0 px-2 sm:px-4 pb-2 sm:pb-3 ${(attachments.length || replyingTo || onAddInternalNote) ? 'pt-1' : 'pt-2 sm:pt-3 border-t border-slate-200 dark:border-slate-800'} bg-white dark:bg-slate-900 flex items-end gap-1 sm:gap-2`}>
+        {!internalNoteMode && (
+          <>
+            <input
+              type="file"
+              ref={fileInputRef}
+              multiple
+              onChange={(e) => addFiles(e.target.files)}
+              className="hidden"
+            />
+
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className={`p-2 sm:p-2.5 rounded-xl border transition-colors shrink-0 ${
+                attachments.length
+                  ? 'bg-emerald-50 text-emerald-600 border-emerald-300'
+                  : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-100'
+              }`}
+              title="Attach Image / PDF / Audio / Video"
+            >
+              <Paperclip className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+            </button>
+
+            {!isSelectedIg && (
+              isRecording ? (
+                <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 shrink-0">
+                  <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
+                  <span className="text-[11px] font-bold text-rose-700 dark:text-rose-300 tabular-nums">
+                    {formatTimer(recordingSeconds)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => stopVoiceRecording(false)}
+                    title="Stop recording & preview"
+                    className="p-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white transition-colors cursor-pointer"
+                  >
+                    <Square className="w-3 h-3 fill-current" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => stopVoiceRecording(true)}
+                    title="Cancel recording"
+                    className="p-1 rounded-lg text-rose-500 hover:bg-rose-100 dark:hover:bg-rose-900/50 transition-colors cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={startVoiceRecording}
+                  disabled={sending || (!session.canSend && selectedChat?.transport !== 'cloud_api')}
+                  title="Record Voice Note"
+                  className="p-2 sm:p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-400 hover:text-emerald-600 hover:border-emerald-300 hover:bg-emerald-50/50 dark:hover:bg-emerald-950/30 disabled:opacity-40 transition-colors shrink-0 cursor-pointer"
+                >
+                  <Mic className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                </button>
+              )
+            )}
+
+            {/* Mobile Quick Details button (replaces bottom Itinerary button; hidden on web/desktop) */}
+            {onOpenQuickDetails && (
+              <button
+                type="button"
+                onClick={onOpenQuickDetails}
+                className="md:hidden p-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 hover:border-emerald-300 dark:hover:border-emerald-700 hover:bg-emerald-50/50 dark:hover:bg-emerald-950/30 transition-colors shrink-0 cursor-pointer"
+                title="Quick Lead Details"
+                aria-label="Open quick lead details"
+              >
+                <Info className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </>
         )}
 
 
@@ -976,18 +1655,30 @@ export default function ChatThread({
             ref={composerRef}
             rows={1}
             enterKeyHint="enter"
-            placeholder="Message or /quick reply..."
+            placeholder={
+              internalNoteMode
+                ? 'Write a private team note (never sent to customer)...'
+                : 'Message or /quick reply...'
+            }
             value={inputText}
-            onChange={(e) => handleComposerChange(e.target.value)}
+            onChange={(e) => {
+              if (internalNoteMode) {
+                setInputText(e.target.value);
+              } else {
+                handleComposerChange(e.target.value);
+              }
+            }}
+            onPaste={internalNoteMode ? undefined : handleComposerPaste}
             onKeyDown={(e) => {
               if (e.key === 'Escape') {
                 setQuickReplyQuery(null);
+                if (replyingTo) onSetReplyingTo?.(null);
                 return;
               }
               if (e.key !== 'Enter' || e.nativeEvent?.isComposing) return;
               // Enter picks the top match instead of sending "/price"
               // to the customer as literal text.
-              if (matchingQuickReplies.length > 0) {
+              if (!internalNoteMode && matchingQuickReplies.length > 0) {
                 e.preventDefault();
                 applyQuickReply(matchingQuickReplies[0]);
                 return;
@@ -1000,111 +1691,272 @@ export default function ChatThread({
               );
               if (!isMobileTouch && !e.shiftKey) {
                 e.preventDefault();
-                if (!sending && (session.canSend || selectedChat?.transport === 'cloud_api') && (inputText.trim() || attachments.length)) {
+                if (internalNoteMode) {
+                  if (!savingNote && inputText.trim()) formRef.current?.requestSubmit();
+                } else if (!sending && (session.canSend || selectedChat?.transport === 'cloud_api') && (inputText.trim() || attachments.length)) {
                   formRef.current?.requestSubmit();
                 }
               }
             }}
-            className="block w-full px-3 sm:px-4 py-1.5 md:py-2.5 text-base md:text-xs leading-snug rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500 text-slate-800 dark:text-slate-200 resize-none max-h-32 overflow-y-hidden"
+            className={`block w-full px-3 sm:px-4 py-1.5 md:py-2.5 text-base md:text-xs leading-snug rounded-xl border focus:outline-none focus:ring-2 text-slate-800 dark:text-slate-200 resize-none max-h-32 overflow-y-hidden ${
+              internalNoteMode
+                ? 'bg-amber-50/70 dark:bg-amber-950/30 border-amber-300 dark:border-amber-700 focus:ring-amber-500'
+                : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 focus:ring-emerald-500'
+            }`}
           />
         </div>
 
-        {/* Emoji picker (desktop; mobile keyboards include native emoji picker) */}
-        <div className="relative shrink-0 hidden sm:block">
-          {emojiOpen && (
-            <>
-              <div className="fixed inset-0 z-10" onClick={() => setEmojiOpen(false)} />
-              <div className="absolute bottom-full right-0 mb-2 z-20 w-64 p-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-lg">
-                <div className="grid grid-cols-10 gap-0.5">
-                  {EMOJIS.map((e) => (
-                    <button
-                      key={e}
-                      type="button"
-                      onClick={() => insertEmoji(e)}
-                      className="w-6 h-6 flex items-center justify-center text-base leading-none rounded hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                    >
-                      {e}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </>
-          )}
+        {/* Emoji & AI actions only in WhatsApp mode */}
+        {!internalNoteMode && (
+          <>
+            {/* Emoji picker (desktop; mobile keyboards include native emoji picker) */}
+            <div className="relative shrink-0 hidden sm:block">
+              {emojiOpen && (
+                <>
+                  <div className="fixed inset-0 z-10" onClick={() => setEmojiOpen(false)} />
+                  <div className="absolute bottom-full right-0 mb-2 z-20 w-64 p-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-lg">
+                    <div className="grid grid-cols-10 gap-0.5">
+                      {EMOJIS.map((e) => (
+                        <button
+                          key={e}
+                          type="button"
+                          onClick={() => insertEmoji(e)}
+                          className="w-6 h-6 flex items-center justify-center text-base leading-none rounded hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                        >
+                          {e}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </>
+              )}
 
+              <button
+                type="button"
+                onClick={() => { setEmojiOpen((v) => !v); setAiMenuOpen(false); }}
+                title="Insert emoji"
+                className="p-2 sm:p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-400 hover:text-amber-500 hover:border-amber-300 transition-colors shrink-0"
+              >
+                <Smile className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+              </button>
+            </div>
+
+            {/* AI actions. A menu rather than one guessed action - the
+                agent decides what should happen to what they wrote. */}
+            <div className="relative shrink-0">
+              {aiMenuOpen && (
+                <>
+                  <div className="fixed inset-0 z-10" onClick={() => setAiMenuOpen(false)} />
+                  <div className="absolute bottom-full right-0 mb-2 z-20 w-60 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-lg overflow-hidden">
+                    <div className="px-3 py-2 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">AI assist</span>
+                      <AiUsageMeter compact limits={planLimits} usage={planUsage} />
+                    </div>
+                    {AI_ACTIONS.map((a) => {
+                      const blocked = a.needsDraft && !inputText.trim();
+                      return (
+                        <button
+                          key={a.mode}
+                          type="button"
+                          disabled={blocked}
+                          onClick={() => handleAiDraft(a.mode)}
+                          title={blocked ? 'Type a message first' : a.hint}
+                          className="w-full text-left px-3 py-2 hover:bg-slate-50 dark:hover:bg-slate-800/60 disabled:opacity-40 disabled:cursor-not-allowed transition-colors border-b border-slate-50 dark:border-slate-800/60 last:border-0"
+                        >
+                          <span className="block text-[11px] font-semibold text-slate-800 dark:text-slate-200">
+                            {a.label}
+                          </span>
+                          <span className="block text-[10px] text-slate-500 dark:text-slate-400">
+                            {a.hint}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
+
+              <button
+                type="button"
+                onClick={() => { setAiMenuOpen((v) => !v); setEmojiOpen(false); }}
+                disabled={aiDrafting}
+                className="p-2 sm:p-2.5 rounded-xl border border-indigo-200 dark:border-indigo-800/60 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 disabled:opacity-50 transition-colors shrink-0"
+                title="AI assist"
+              >
+                {aiDrafting ? (
+                  <Loader2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 animate-spin" />
+                ) : inputText.trim() ? (
+                  <Wand2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                ) : (
+                  <Sparkles className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                )}
+              </button>
+            </div>
+          </>
+        )}
+
+        {internalNoteMode ? (
           <button
-            type="button"
-            onClick={() => { setEmojiOpen((v) => !v); setAiMenuOpen(false); }}
-            title="Insert emoji"
-            className="p-2 sm:p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-400 hover:text-amber-500 hover:border-amber-300 transition-colors shrink-0"
+            type="submit"
+            disabled={savingNote || !inputText.trim()}
+            title="Save private team note"
+            className="px-2.5 sm:px-4 py-2 sm:py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-1.5 shadow-md shadow-amber-500/20 transition-all shrink-0 cursor-pointer"
           >
-            <Smile className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+            <Lock className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">{savingNote ? 'Saving...' : 'Save Note'}</span>
           </button>
-        </div>
-
-        {/* AI actions. A menu rather than one guessed action - the
-            agent decides what should happen to what they wrote. */}
-        <div className="relative shrink-0">
-          {aiMenuOpen && (
-            <>
-              <div className="fixed inset-0 z-10" onClick={() => setAiMenuOpen(false)} />
-              <div className="absolute bottom-full right-0 mb-2 z-20 w-60 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-lg overflow-hidden">
-                <div className="px-3 py-2 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">AI assist</span>
-                  <AiUsageMeter compact limits={planLimits} usage={planUsage} />
-                </div>
-                {AI_ACTIONS.map((a) => {
-                  const blocked = a.needsDraft && !inputText.trim();
-                  return (
-                    <button
-                      key={a.mode}
-                      type="button"
-                      disabled={blocked}
-                      onClick={() => handleAiDraft(a.mode)}
-                      title={blocked ? 'Type a message first' : a.hint}
-                      className="w-full text-left px-3 py-2 hover:bg-slate-50 dark:hover:bg-slate-800/60 disabled:opacity-40 disabled:cursor-not-allowed transition-colors border-b border-slate-50 dark:border-slate-800/60 last:border-0"
-                    >
-                      <span className="block text-[11px] font-semibold text-slate-800 dark:text-slate-200">
-                        {a.label}
-                      </span>
-                      <span className="block text-[10px] text-slate-500 dark:text-slate-400">
-                        {a.hint}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </>
-          )}
-
+        ) : (
           <button
-            type="button"
-            onClick={() => { setAiMenuOpen((v) => !v); setEmojiOpen(false); }}
-            disabled={aiDrafting}
-            className="p-2 sm:p-2.5 rounded-xl border border-indigo-200 dark:border-indigo-800/60 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 disabled:opacity-50 transition-colors shrink-0"
-            title="AI assist"
+            type="submit"
+            disabled={sending || (!session.canSend && selectedChat?.transport !== 'cloud_api') || (!inputText.trim() && !attachments.length)}
+            title={(session.canSend || selectedChat?.transport === 'cloud_api') ? 'Send' : 'WhatsApp is not connected right now'}
+            className="px-2.5 sm:px-4 py-2 sm:py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-1.5 shadow-md shadow-emerald-500/20 transition-all shrink-0 cursor-pointer"
           >
-            {aiDrafting ? (
-              <Loader2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 animate-spin" />
-            ) : inputText.trim() ? (
-              <Wand2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-            ) : (
-              <Sparkles className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-            )}
+            <Send className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Send</span>
           </button>
-        </div>
-
-        <button
-          type="submit"
-          disabled={sending || (!session.canSend && selectedChat?.transport !== 'cloud_api') || (!inputText.trim() && !attachments.length)}
-          title={(session.canSend || selectedChat?.transport === 'cloud_api') ? 'Send' : 'WhatsApp is not connected right now'}
-          className="px-2.5 sm:px-4 py-2 sm:py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-1.5 shadow-md shadow-emerald-500/20 transition-all shrink-0 cursor-pointer"
-        >
-          <Send className="w-3.5 h-3.5" />
-          <span className="hidden sm:inline">Send</span>
-        </button>
+        )}
       </form>
       </>
       )}
+
+      {/* WhatsApp Bubble Action Menu (Desktop Popover + Mobile Bottom Sheet) */}
+      {actionMenu && (
+        <>
+          <div className="fixed inset-0 z-50 bg-black/25 sm:bg-transparent" onClick={() => setActionMenu(null)} />
+          <div
+            style={
+              actionMenu.isMobileSheet
+                ? undefined
+                : { left: `${actionMenu.x}px`, top: `${actionMenu.y}px` }
+            }
+            className={
+              actionMenu.isMobileSheet
+                ? 'fixed inset-x-3 bottom-3 z-[55] bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl shadow-2xl p-2 space-y-1 animate-in fade-in duration-150'
+                : 'fixed z-[55] w-48 bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-xl shadow-xl py-1.5 text-xs animate-in fade-in duration-100'
+            }
+          >
+            {actionMenu.isMobileSheet && (
+              <div className="px-3 py-1.5 border-b border-slate-100 dark:border-zinc-800 flex items-center justify-between">
+                <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Message Actions</span>
+                <button type="button" onClick={() => setActionMenu(null)} className="p-1 text-slate-400">
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+            {actionMenu.msg.direction !== 'internal' && actionMenu.msg.sender !== 'internal_note' && (
+              <button
+                type="button"
+                onClick={() => triggerReplyTo(actionMenu.msg)}
+                className="w-full flex items-center gap-2.5 px-3.5 py-2.5 sm:py-2 text-left text-xs font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-zinc-800 rounded-lg sm:rounded-none transition cursor-pointer"
+              >
+                <Reply className="w-4 h-4 text-emerald-600" />
+                <span>Reply</span>
+              </button>
+            )}
+            {!isSelectedIg && actionMenu.msg.direction !== 'internal' && actionMenu.msg.sender !== 'internal_note' && (
+              <button
+                type="button"
+                onClick={() => {
+                  const target = actionMenu.msg;
+                  setActionMenu(null);
+                  onForwardMessages?.([target]);
+                }}
+                className="w-full flex items-center gap-2.5 px-3.5 py-2.5 sm:py-2 text-left text-xs font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-zinc-800 rounded-lg sm:rounded-none transition cursor-pointer"
+              >
+                <Forward className="w-4 h-4 text-sky-600" />
+                <span>Forward</span>
+              </button>
+            )}
+            {actionMenu.msg.message_text && (
+              <button
+                type="button"
+                onClick={() => {
+                  const target = actionMenu.msg;
+                  setActionMenu(null);
+                  handleCopyMessages([target]);
+                }}
+                className="w-full flex items-center gap-2.5 px-3.5 py-2.5 sm:py-2 text-left text-xs font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-zinc-800 rounded-lg sm:rounded-none transition cursor-pointer"
+              >
+                <Copy className="w-4 h-4 text-slate-500" />
+                <span>Copy text</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                const target = actionMenu.msg;
+                setActionMenu(null);
+                setSelectMode(true);
+                setSelectedMsgIds(new Set([target.id]));
+              }}
+              className="w-full flex items-center gap-2.5 px-3.5 py-2.5 sm:py-2 text-left text-xs font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-zinc-800 rounded-lg sm:rounded-none transition cursor-pointer"
+            >
+              <CheckSquare className="w-4 h-4 text-indigo-500" />
+              <span>Select messages</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const target = actionMenu.msg;
+                setActionMenu(null);
+                setDeleteForEveryone(true);
+                setDeleteTargetMsgs([target]);
+              }}
+              className="w-full flex items-center gap-2.5 px-3.5 py-2.5 sm:py-2 text-left text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 rounded-lg sm:rounded-none transition cursor-pointer"
+            >
+              <Trash2 className="w-4 h-4" />
+              <span>Delete</span>
+            </button>
+          </div>
+        </>
+      )}
+
+      {/* Delete Confirmation Modal */}
+      <Modal
+        open={deleteTargetMsgs.length > 0}
+        onClose={() => !deletingMsgs && setDeleteTargetMsgs([])}
+        title={`Delete ${deleteTargetMsgs.length === 1 ? 'message' : `${deleteTargetMsgs.length} messages`}?`}
+        size="sm"
+        zIndex="z-[70]"
+      >
+        <div className="space-y-4">
+          <p className="text-xs text-slate-600 dark:text-zinc-300">
+            {canDeleteForEveryone
+              ? 'Choose whether to revoke sent messages on the customer’s WhatsApp too, or remove them from CRM only.'
+              : 'This removes the selected message content from CRM chat history.'}
+          </p>
+          {canDeleteForEveryone && (
+            <label className="flex items-start gap-2.5 p-3 rounded-xl bg-slate-50 dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 cursor-pointer text-xs">
+              <input
+                type="checkbox"
+                checked={deleteForEveryone}
+                onChange={(e) => setDeleteForEveryone(e.target.checked)}
+                className="mt-0.5 rounded text-rose-600 focus:ring-rose-500/20 border-slate-300"
+              />
+              <div>
+                <span className="font-semibold text-slate-800 dark:text-zinc-100">Delete for everyone on WhatsApp</span>
+                <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
+                  Revokes your sent messages from the customer&apos;s phone (QR sessions).
+                </p>
+              </div>
+            </label>
+          )}
+          <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-zinc-800">
+            <Button type="button" variant="ghost" onClick={() => setDeleteTargetMsgs([])} disabled={deletingMsgs}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              onClick={handleConfirmDelete}
+              disabled={deletingMsgs}
+              className="!bg-rose-600 hover:!bg-rose-700"
+            >
+              {deletingMsgs ? 'Deleting...' : 'Delete'}
+            </Button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

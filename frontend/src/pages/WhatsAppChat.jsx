@@ -10,6 +10,7 @@ import { useToast } from '../hooks/useToast.jsx';
 import { useAuth } from '../hooks/useAuth.jsx';
 import WhatsAppQRModal from '../components/whatsapp/WhatsAppQRModal.jsx';
 import AttachmentPreviewModal from '../components/whatsapp/AttachmentPreviewModal.jsx';
+import ForwardMessagesModal from '../components/whatsapp/ForwardMessagesModal.jsx';
 import { mediaTypeOf, mediaNameOf, resolveChatDisplayName } from '../utils/whatsappMessageFormatters';
 import ConfirmDialog from '../components/common/ConfirmDialog.jsx';
 import ChatListPanel from '../components/whatsapp/ChatListPanel.jsx';
@@ -29,12 +30,11 @@ import { useTenantWebSocket } from '../hooks/useTenantWebSocket.js';
 const PAGE_SIZE = 50;
 // Chats per inbox page; capped at backend max (200) per batch increment.
 const CHAT_PAGE_SIZE = 100;
-// Chats and the open thread are what make the inbox feel live, so they poll
-// fast. Connection status rarely changes and the overview asks Meta, so they
-// run on every Nth tick instead of every one.
-const POLL_MS = 3000;
-const STATUS_EVERY_TICKS = 5; // 15s
-const OVERVIEW_EVERY_TICKS = 20; // 60s
+// Realtime WebSocket events handle instant messages, delivery ticks, and typing;
+// polling serves purely as a lightweight background sync fallback.
+const POLL_MS = 10000;
+const STATUS_EVERY_TICKS = 2; // 20s
+const OVERVIEW_EVERY_TICKS = 6; // 60s
 
 // WhatsApp itself caps a multi-attachment send; the backend enforces the same
 // number, this is only so the UI can stop the agent before the upload.
@@ -117,7 +117,13 @@ export default function WhatsAppChat() {
   const [selectedChat, setSelectedChat] = useState(null);
   const [messages, setMessages] = useState([]);
   const [inputText, setInputText] = useState('');
+  const [replyingTo, setReplyingTo] = useState(null);
+  const [forwardTargets, setForwardTargets] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
+
+  useEffect(() => {
+    setReplyingTo(null);
+  }, [selectedChat?.id]);
   const [sending, setSending] = useState(false);
   // File and its preview URL live together. They used to be two separate
   // states kept in step by an effect, which meant that for one render after
@@ -167,6 +173,7 @@ export default function WhatsAppChat() {
   const [mobileView, setMobileView] = useState('list'); // 'list' | 'chat' | 'info'
   const [workspaceTab, setWorkspaceTab] = useState('lead');
   const [typingChats, setTypingChats] = useState({}); // { [chatId]: boolean }
+  const [customerTypingChats, setCustomerTypingChats] = useState({}); // { [chatId]: 'composing' | 'recording' }
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deletingChat, setDeletingChat] = useState(false);
 
@@ -177,6 +184,14 @@ export default function WhatsAppChat() {
   const fileInputRef = useRef(null);
   const selectedChatRef = useRef(selectedChat);
   const messagesRef = useRef(messages);
+  const customerTypingTimersRef = useRef({});
+
+  useEffect(() => {
+    return () => {
+      Object.values(customerTypingTimersRef.current).forEach((t) => clearTimeout(t));
+      customerTypingTimersRef.current = {};
+    };
+  }, []);
 
   useEffect(() => {
     selectedChatRef.current = selectedChat;
@@ -200,10 +215,60 @@ export default function WhatsAppChat() {
       if (msg.typing && selectedChatRef.current?.id === msg.chatId) {
         setTimeout(scrollToBottom, 60);
       }
+    } else if (msg?.type === 'WHATSAPP_CUSTOMER_TYPING') {
+      const eventChatId = msg.chatId;
+      if (!eventChatId) return;
+      if (customerTypingTimersRef.current[eventChatId]) {
+        clearTimeout(customerTypingTimersRef.current[eventChatId]);
+        delete customerTypingTimersRef.current[eventChatId];
+      }
+      if (msg.presence === 'composing' || msg.presence === 'recording') {
+        setCustomerTypingChats((prev) => ({ ...prev, [eventChatId]: msg.presence }));
+        customerTypingTimersRef.current[eventChatId] = setTimeout(() => {
+          setCustomerTypingChats((prev) => {
+            if (!prev[eventChatId]) return prev;
+            const next = { ...prev };
+            delete next[eventChatId];
+            return next;
+          });
+          delete customerTypingTimersRef.current[eventChatId];
+        }, 8000);
+      } else {
+        setCustomerTypingChats((prev) => {
+          if (!prev[eventChatId]) return prev;
+          const next = { ...prev };
+          delete next[eventChatId];
+          return next;
+        });
+      }
+    } else if (msg?.type === 'WHATSAPP_MESSAGE_STATUS') {
+      if (msg.messageId && msg.status) {
+        setMessages((prev) =>
+          prev.map((m) => (m.message_id === msg.messageId ? { ...m, status: msg.status } : m))
+        );
+      }
     } else if (msg?.type === 'WHATSAPP_MESSAGE_RECEIVED') {
-      loadChats();
       const eventChatId = msg.chatId || msg.chat?.id;
+      if (eventChatId && msg.message?.direction !== 'out' && msg.message?.direction !== 'internal') {
+        if (customerTypingTimersRef.current[eventChatId]) {
+          clearTimeout(customerTypingTimersRef.current[eventChatId]);
+          delete customerTypingTimersRef.current[eventChatId];
+        }
+        setCustomerTypingChats((prev) => {
+          if (!prev[eventChatId]) return prev;
+          const next = { ...prev };
+          delete next[eventChatId];
+          return next;
+        });
+      }
+      if (msg.message?.direction !== 'internal') {
+        loadChats();
+      }
       if (selectedChatRef.current?.id && eventChatId && String(selectedChatRef.current.id) === String(eventChatId)) {
+        if (msg.message?.id && (!msg.message.media_url || /^https?:\/\//i.test(msg.message.media_url))) {
+          setMessages((prev) => mergeLatestPage(prev, [msg.message]));
+          setTimeout(scrollToBottom, 50);
+        }
         whatsappWebService.getChatMessages(eventChatId, { limit: PAGE_SIZE }).then((data) => {
           if (data?.messages && String(selectedChatRef.current?.id) === String(eventChatId)) {
             setMessages((prev) => mergeLatestPage(prev, data.messages));
@@ -540,9 +605,13 @@ export default function WhatsAppChat() {
         chatId,
         inputText.trim(),
         attachments.map((a) => a.file),
-        { isVoiceNote }
+        {
+          isVoiceNote,
+          replyToMessageId: replyingTo?.message_id || replyingTo?.id || null,
+        }
       );
       setInputText('');
+      setReplyingTo(null);
       clearAttachment();
       await loadChatMessages(chatId);
       return true;
@@ -551,6 +620,69 @@ export default function WhatsAppChat() {
       return false;
     } finally {
       setSending(false);
+    }
+  };
+
+  const handleAddInternalNote = async (noteText) => {
+    const trimmed = String(noteText || '').trim();
+    if (!trimmed || !selectedChat) return false;
+    try {
+      const chatId = await ensureRealChatId();
+      if (!chatId) throw new Error('Could not initialize conversation.');
+      const res = await whatsappWebService.addInternalNote(chatId, trimmed);
+      if (res?.message) {
+        setMessages((prev) => mergeLatestPage(prev, [res.message]));
+        setTimeout(scrollToBottom, 40);
+      }
+      setInputText('');
+      toast.success('Internal team note saved.');
+      return true;
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Could not save internal note.');
+      return false;
+    }
+  };
+
+  const handleTogglePinChat = async (chat) => {
+    if (!chat?.id) return;
+    const nextPinned = !chat.is_pinned;
+    try {
+      await whatsappWebService.pinChat(chat.id, nextPinned);
+      toast.success(nextPinned ? 'Chat pinned to top.' : 'Chat unpinned.');
+      loadChats();
+    } catch {
+      toast.error('Could not update pin status.');
+    }
+  };
+
+  const handleToggleUnreadChat = async (chat) => {
+    if (!chat?.id) return;
+    const nextUnread = chat.unread_count > 0 ? 0 : 1;
+    try {
+      await whatsappWebService.markChatUnread(chat.id, nextUnread);
+      setChats((prev) => prev.map((c) => (c.id === chat.id ? { ...c, unread_count: nextUnread } : c)));
+    } catch {
+      toast.error('Could not update unread status.');
+    }
+  };
+
+  const handleDeleteMessages = async (msgsToDelete = [], forEveryone = true) => {
+    if (!selectedChat?.id || !msgsToDelete.length) return;
+    try {
+      await whatsappWebService.deleteMessages(
+        selectedChat.id,
+        msgsToDelete.map((m) => m.id),
+        { forEveryone }
+      );
+      const deletedSet = new Set(msgsToDelete.map((m) => m.id));
+      const nowIso = new Date().toISOString();
+      setMessages((prev) =>
+        prev.map((m) => (deletedSet.has(m.id) ? { ...m, deleted_at: nowIso, message_text: '', media_url: null } : m))
+      );
+      if (replyingTo && deletedSet.has(replyingTo.id)) setReplyingTo(null);
+      toast.success(msgsToDelete.length === 1 ? 'Message deleted.' : `${msgsToDelete.length} messages deleted.`);
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Could not delete messages.');
     }
   };
 
@@ -1078,10 +1210,13 @@ export default function WhatsAppChat() {
               setStartChatModal(true);
             }}
             typingChats={typingChats}
+            customerTypingChats={customerTypingChats}
             currentUserName={user?.name || ''}
             hasMore={hasMoreChats && chats.length < 200}
             loadingMore={loadingMoreChats}
             onLoadMore={handleLoadMoreChats}
+            onTogglePinChat={handleTogglePinChat}
+            onToggleUnreadChat={handleToggleUnreadChat}
           />
         </div>
 
@@ -1091,6 +1226,7 @@ export default function WhatsAppChat() {
             selectedChat={selectedChat}
             messages={messages}
             isAiTyping={Boolean(selectedChat?.id && typingChats[selectedChat.id])}
+            customerTyping={selectedChat?.id ? (customerTypingChats[selectedChat.id] || null) : null}
             user={user}
             isSelectedIg={isSelectedIg}
             selectedIgHandle={selectedIgHandle}
@@ -1135,6 +1271,11 @@ export default function WhatsAppChat() {
             hasMore={hasMoreMessages}
             loadingEarlier={loadingEarlier}
             onLoadEarlier={loadEarlierMessages}
+            replyingTo={replyingTo}
+            onSetReplyingTo={setReplyingTo}
+            onForwardMessages={(msgs) => setForwardTargets(msgs || [])}
+            onDeleteMessages={handleDeleteMessages}
+            onAddInternalNote={handleAddInternalNote}
           />
         </div>
 
@@ -1143,6 +1284,7 @@ export default function WhatsAppChat() {
           <div className={`${mobileView === 'info' ? 'fixed inset-0 z-40 bg-white dark:bg-slate-900 flex flex-col' : 'hidden'} md:static md:flex md:w-80 md:shrink-0 md:h-full`}>
             <CustomerWorkspace
               chat={selectedChat}
+              messages={messages}
               activeTab={workspaceTab}
               onTabChange={setWorkspaceTab}
               users={teamUsers}
@@ -1284,6 +1426,17 @@ export default function WhatsAppChat() {
         title="Delete Chat?"
         message={`Delete this conversation with "${resolveChatDisplayName(deleteTarget) || (deleteTarget?.phone ? `+${deleteTarget.phone}` : 'this contact')}" from Live Chat?\n\nIts CRM message history will be removed. Your linked Lead/Booking and phone WhatsApp history remain intact.`}
         confirmText="Delete Chat"
+      />
+
+      <ForwardMessagesModal
+        open={forwardTargets.length > 0}
+        onClose={() => setForwardTargets([])}
+        messagesToForward={forwardTargets}
+        chats={chats}
+        onForwarded={() => {
+          loadChats();
+          if (selectedChat?.id) loadChatMessages(selectedChat.id);
+        }}
       />
     </div>
   );

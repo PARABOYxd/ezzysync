@@ -55,7 +55,22 @@ const CLOUD_AUDIO_MIMES = new Set([
   'audio/ogg',
 ]);
 
-async function sendText(tenantId, { chat, messageText, mediaBuffer, fileName, mimeType, userId, storedMediaRef = null, isVoiceNote = false, sender = 'agent' }) {
+async function sendText(tenantId, {
+  chat,
+  messageText,
+  mediaBuffer,
+  fileName,
+  mimeType,
+  userId,
+  storedMediaRef = null,
+  isVoiceNote = false,
+  sender = 'agent',
+  replyToMessageId = null,
+  quotedSender = null,
+  quotedText = null,
+  quotedDirection = null,
+  isForwarded = false,
+}) {
   const transport = await assertReadyToSend(tenantId, chat);
 
   if (mediaBuffer && mimeType) {
@@ -115,7 +130,11 @@ async function sendText(tenantId, { chat, messageText, mediaBuffer, fileName, mi
       r2Service.resolveMediaUrl(mediaUrl),
       messageText,
       messageType === 'text' ? 'document' : messageType,
-      fileName || null
+      fileName || null,
+      null,
+      'en',
+      null,
+      replyToMessageId || null
     );
 
     const messageId = result?.messages?.[0]?.id || null;
@@ -130,6 +149,10 @@ async function sendText(tenantId, { chat, messageText, mediaBuffer, fileName, mi
       messageType,
       mediaUrl,
       userId: isAiBot ? null : userId,
+      replyToMessageId,
+      quotedSender,
+      quotedText,
+      isForwarded,
     });
     const preview = messageText || (
       messageType === 'image' ? '📷 Photo' : messageType === 'audio' ? '🎤 Voice Note' : messageType === 'video' ? '🎥 Video' : `📄 ${fileName || 'Attachment'}`
@@ -146,13 +169,27 @@ async function sendText(tenantId, { chat, messageText, mediaBuffer, fileName, mi
       });
     }
 
+    const resolvedMessage = inserted?.message
+      ? { ...inserted.message, media_url: r2Service.resolveMediaUrl(inserted.message.media_url) }
+      : inserted;
+
+    try {
+      const websocketService = require('./websocketService');
+      websocketService.broadcastToTenant(tenantId, {
+        type: 'WHATSAPP_MESSAGE_RECEIVED',
+        chatId: chat.id,
+        phone: chat.phone,
+        message: resolvedMessage,
+      });
+    } catch {}
+
     return {
       sent: true,
       via: 'cloud_api',
       messageId,
       mediaUrl: r2Service.resolveMediaUrl(mediaUrl),
       messageType,
-      message: inserted?.message || inserted,
+      message: resolvedMessage,
     };
   }
 
@@ -168,6 +205,11 @@ async function sendText(tenantId, { chat, messageText, mediaBuffer, fileName, mi
     storedMediaRef,
     isVoiceNote,
     sender,
+    replyToMessageId,
+    quotedSender,
+    quotedText,
+    quotedDirection,
+    isForwarded,
   });
 
   if (sender !== 'ai_bot' && messageText && String(messageText).trim().length > 1) {
@@ -451,12 +493,171 @@ async function sendQuotationPdf(
   });
 }
 
+function fallbackMimeForMessageType(messageType) {
+  if (messageType === 'image') return 'image/jpeg';
+  if (messageType === 'video') return 'video/mp4';
+  if (messageType === 'audio') return 'audio/ogg';
+  return 'application/pdf';
+}
+
+function deriveFileNameFromStored(mediaUrl, messageType) {
+  const raw = String(mediaUrl || '').split('?')[0].split('/').pop() || '';
+  if (raw && raw.includes('.')) {
+    return raw.replace(/^private:/, '');
+  }
+  if (messageType === 'image') return 'forwarded-image.jpg';
+  if (messageType === 'video') return 'forwarded-video.mp4';
+  if (messageType === 'audio') return 'forwarded-audio.ogg';
+  return 'forwarded-document.pdf';
+}
+
+/**
+ * Forwards 1..10 stored messages to 1..10 target chats, reusing already-stored
+ * media objects in R2 so forwarded files are not uploaded multiple times.
+ */
+async function forwardMessages(tenantId, { messageIds = [], targetChatIds = [], userId = null }) {
+  const cleanMsgIds = [...new Set((Array.isArray(messageIds) ? messageIds : []).map(String).filter(Boolean))].slice(0, 10);
+  const cleanChatIds = [...new Set((Array.isArray(targetChatIds) ? targetChatIds : []).map(String).filter(Boolean))].slice(0, 10);
+
+  if (cleanMsgIds.length === 0 || cleanChatIds.length === 0) {
+    const err = new Error('Select at least one message and one recipient chat to forward.');
+    err.status = 400;
+    throw err;
+  }
+
+  const rawSourceMessages = await whatsappWebRepository.findMessagesByIds(tenantId, cleanMsgIds);
+  const sourceMessages = rawSourceMessages.filter(
+    (m) => m.direction !== 'internal' && m.sender !== 'internal_note'
+  );
+  if (sourceMessages.length === 0) {
+    const err = new Error('Selected messages were not found, are private internal notes, or have been deleted.');
+    err.status = 404;
+    throw err;
+  }
+
+  // Load media buffers once per source attachment before iterating target chats.
+  const preparedSources = [];
+  for (const m of sourceMessages) {
+    let mediaData = null;
+    if (m.media_url) {
+      mediaData = await r2Service.readStoredBuffer(m.media_url);
+      if (!mediaData?.buffer) {
+        if (!String(m.message_text || '').trim()) continue;
+      }
+    }
+    preparedSources.push({
+      msg: m,
+      mediaBuffer: mediaData?.buffer || null,
+      mimeType: mediaData?.contentType || fallbackMimeForMessageType(m.message_type),
+      fileName: deriveFileNameFromStored(m.media_url, m.message_type),
+      storedMediaRef: m.media_url || null,
+    });
+  }
+
+  if (preparedSources.length === 0) {
+    const err = new Error('None of the selected messages could be read for forwarding.');
+    err.status = 400;
+    throw err;
+  }
+
+  let forwardedCount = 0;
+  const failures = [];
+
+  for (const targetChatId of cleanChatIds) {
+    const chat = await whatsappWebRepository.findChatById(tenantId, targetChatId);
+    if (!chat) {
+      failures.push({ chatId: targetChatId, error: 'Chat not found' });
+      continue;
+    }
+
+    try {
+      await assertReadyToSend(tenantId, chat);
+    } catch (err) {
+      failures.push({ chatId: targetChatId, phone: chat.phone, error: err.message });
+      continue;
+    }
+
+    for (const item of preparedSources) {
+      if (forwardedCount > 0) {
+        await new Promise((resolve) => setTimeout(resolve, 450));
+      }
+      try {
+        await sendText(tenantId, {
+          chat,
+          userId,
+          messageText: item.msg.message_text || '',
+          mediaBuffer: item.mediaBuffer,
+          fileName: item.fileName,
+          mimeType: item.mimeType,
+          storedMediaRef: item.storedMediaRef,
+          isVoiceNote: false,
+          isForwarded: true,
+        });
+        forwardedCount += 1;
+      } catch (err) {
+        failures.push({ chatId: targetChatId, phone: chat.phone, error: err.message });
+      }
+    }
+  }
+
+  if (forwardedCount === 0 && failures.length > 0) {
+    const err = new Error(failures[0].error || 'Failed to forward selected messages.');
+    err.status = 400;
+    throw err;
+  }
+
+  return { forwardedCount, failures };
+}
+
+/**
+ * Soft-deletes messages in CRM and, when `forEveryone` is requested on a QR
+ * web session for outbound messages, sends WhatsApp's protocol delete revoke.
+ */
+async function deleteMessages(tenantId, { chat, messageIds = [], forEveryone = true }) {
+  const cleanMsgIds = [...new Set((Array.isArray(messageIds) ? messageIds : []).map(String).filter(Boolean))];
+  if (cleanMsgIds.length === 0) {
+    const err = new Error('Select at least one message to delete.');
+    err.status = 400;
+    throw err;
+  }
+
+  const targetMsgs = await whatsappWebRepository.findChatMessagesByIds(tenantId, chat.id, cleanMsgIds);
+  if (targetMsgs.length === 0) {
+    return { deletedCount: 0, revokedCount: 0 };
+  }
+
+  let revokedCount = 0;
+  if (forEveryone && chat.transport !== 'cloud_api') {
+    for (const m of targetMsgs) {
+      if (m.direction === 'outbound' && m.message_id) {
+        const ok = await whatsappWebService.deleteMessageForEveryone(tenantId, {
+          phone: chat.phone,
+          jid: chat.jid,
+          whatsappMessageId: m.message_id,
+          fromMe: true,
+        });
+        if (ok) revokedCount += 1;
+      }
+    }
+  }
+
+  const deletedCount = await whatsappWebRepository.softDeleteMessages(
+    tenantId,
+    chat.id,
+    targetMsgs.map((m) => m.id)
+  );
+
+  return { deletedCount, revokedCount };
+}
+
 module.exports = {
   isDialablePhone,
   assertReadyToSend,
   sendText,
   sendTemplate,
   sendQuotationPdf,
+  forwardMessages,
+  deleteMessages,
   chooseTransportForNewChat,
   toWhatsAppNumber,
   findOrStartChat,

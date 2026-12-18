@@ -455,4 +455,100 @@ describe('WhatsApp inbox', () => {
       expect(() => windowService.assertCanSendFreeform(chat)).toThrowError(/template/i);
     });
   });
+
+  describe('pinning, unread, reply metadata, soft-delete, and internal whisper notes', () => {
+    it('sorts pinned chats above newer unpinned chats', async () => {
+      const older = await repo.createChat(tenant.tenantId, {
+        phone: '9876500091', jid: 'pin1@s.whatsapp.net', customerName: 'VIP Older',
+        leadId: null, lastMessage: 'older', aiEnabled: false,
+      });
+      await new Promise((r) => setTimeout(r, 15));
+      const newer = await repo.createChat(tenant.tenantId, {
+        phone: '9876500092', jid: 'pin2@s.whatsapp.net', customerName: 'Normal Newer',
+        leadId: null, lastMessage: 'newer', aiEnabled: false,
+      });
+
+      await repo.setChatPinned(tenant.tenantId, older.id, true);
+      const list = await repo.listChats(tenant.tenantId);
+      expect(list[0].id).toBe(older.id);
+      expect(list[0].is_pinned).toBe(true);
+
+      await repo.setChatPinned(tenant.tenantId, older.id, false);
+      const afterUnpin = await repo.listChats(tenant.tenantId);
+      expect(afterUnpin[0].id).toBe(newer.id);
+    });
+
+    it('updates manual unread count within [0, 99]', async () => {
+      const chat = await repo.createChat(tenant.tenantId, {
+        phone: '9876500093', jid: 'unread@s.whatsapp.net', customerName: 'Unread Test',
+        leadId: null, lastMessage: 'hi', aiEnabled: false,
+      });
+
+      const marked = await repo.setChatUnread(tenant.tenantId, chat.id, 5);
+      expect(marked.unread_count).toBe(5);
+      const clamped = await repo.setChatUnread(tenant.tenantId, chat.id, 500);
+      expect(clamped.unread_count).toBe(99);
+    });
+
+    it('stores reply quote fields and soft-deletes messages cleanly', async () => {
+      const chat = await repo.createChat(tenant.tenantId, {
+        phone: '9876500094', jid: 'del@s.whatsapp.net', customerName: 'Reply Delete',
+        leadId: null, lastMessage: 'hi', aiEnabled: false,
+      });
+
+      const orig = await repo.insertMessage(tenant.tenantId, {
+        chatId: chat.id, messageId: 'WA_ORIG', direction: 'inbound',
+        sender: 'customer', messageText: 'Need Spiti details', status: 'delivered',
+      });
+      const reply = await repo.insertMessage(tenant.tenantId, {
+        chatId: chat.id, messageId: 'WA_REPLY', direction: 'outbound',
+        sender: 'agent', messageText: 'Sharing now', status: 'sent',
+        replyToMessageId: 'WA_ORIG', quotedSender: 'Reply Delete', quotedText: 'Need Spiti details',
+      });
+
+      expect(reply.message.reply_to_message_id).toBe('WA_ORIG');
+      expect(reply.message.quoted_text).toBe('Need Spiti details');
+
+      const deleted = await repo.softDeleteMessages(tenant.tenantId, chat.id, [reply.id]);
+      expect(deleted).toBe(1);
+      expect(await repo.findChatMessagesByIds(tenant.tenantId, chat.id, [reply.id])).toEqual([]);
+      const last = await repo.getLastMessage(tenant.tenantId, chat.id);
+      expect(last.message_text).toBe('Need Spiti details');
+      expect(orig.inserted).toBe(true);
+    });
+
+    it('excludes internal whisper notes from customer last-message, AI history, and forwarding', async () => {
+      const sendService = appRequire('../services/whatsappSendService');
+      const chat = await repo.createChat(tenant.tenantId, {
+        phone: '9876500095', jid: 'note@s.whatsapp.net', customerName: 'Whisper Note',
+        leadId: null, lastMessage: 'Customer asked price', aiEnabled: false,
+      });
+      const target = await repo.createChat(tenant.tenantId, {
+        phone: '9876500096', jid: 'target@s.whatsapp.net', customerName: 'Target',
+        leadId: null, lastMessage: 'hi', aiEnabled: false,
+      });
+
+      await repo.insertMessage(tenant.tenantId, {
+        chatId: chat.id, messageId: 'WA_CUST_1', direction: 'inbound',
+        sender: 'customer', messageText: 'Customer asked price', status: 'delivered',
+      });
+      const note = await repo.insertMessage(tenant.tenantId, {
+        chatId: chat.id, messageId: 'NOTE_1', direction: 'internal',
+        sender: 'internal_note', messageText: 'VIP discount approved by manager', status: 'read', messageType: 'note',
+      });
+
+      const last = await repo.getLastMessage(tenant.tenantId, chat.id);
+      expect(last.message_text).toBe('Customer asked price');
+
+      const history = await repo.getRecentHistory(tenant.tenantId, '9876500095', 10);
+      expect(history.map((h) => h.message_text)).toEqual(['Customer asked price']);
+
+      await expect(
+        sendService.forwardMessages(tenant.tenantId, {
+          messageIds: [note.id],
+          targetChatIds: [target.id],
+        })
+      ).rejects.toThrow(/internal notes|not found/i);
+    });
+  });
 });

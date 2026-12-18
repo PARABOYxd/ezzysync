@@ -322,7 +322,7 @@ async function createLeadFromChat(req, res, next) {
 async function sendMessage(req, res, next) {
   try {
     const { chatId } = req.params;
-    const { messageText, isVoiceNote } = req.body;
+    const { messageText, isVoiceNote, replyToMessageId } = req.body;
     const voiceNoteFlag = isVoiceNote === true || isVoiceNote === 'true';
     const files = req.files || [];
 
@@ -338,6 +338,30 @@ async function sendMessage(req, res, next) {
     // uploading/pacing attachments.
     await whatsappSendService.assertReadyToSend(req.user.tenantId, chat);
 
+    let quotedCtx = {};
+    if (replyToMessageId) {
+      const targetMsg = await whatsappWebRepository.findMessageByRef(req.user.tenantId, chatId, replyToMessageId);
+      if (targetMsg && !targetMsg.deleted_at) {
+        const fallbackMedia = targetMsg.message_type === 'image'
+          ? '📷 Photo'
+          : targetMsg.message_type === 'video'
+            ? '🎥 Video'
+            : targetMsg.message_type === 'audio'
+              ? '🎤 Voice Note'
+              : targetMsg.message_type === 'document'
+                ? '📄 Document'
+                : 'Message';
+        quotedCtx = {
+          replyToMessageId: targetMsg.message_id,
+          quotedDirection: targetMsg.direction,
+          quotedSender: targetMsg.direction === 'outbound'
+            ? (targetMsg.sender === 'ai_bot' ? 'AI Auto-Pilot' : 'You')
+            : (chat.customer_name || chat.phone || 'Customer'),
+          quotedText: String(targetMsg.message_text || '').trim().slice(0, 180) || fallbackMedia,
+        };
+      }
+    }
+
     const results = [];
 
     if (!files.length) {
@@ -346,6 +370,7 @@ async function sendMessage(req, res, next) {
           chat,
           messageText: caption,
           userId: req.user.userId,
+          ...quotedCtx,
         })
       );
     } else {
@@ -363,6 +388,7 @@ async function sendMessage(req, res, next) {
             fileName: file.originalname,
             mimeType: file.mimetype,
             isVoiceNote: voiceNoteFlag,
+            ...(index === 0 ? quotedCtx : {}),
           })
         );
       }
@@ -597,6 +623,105 @@ async function sendTemplateMessage(req, res, next) {
   }
 }
 
+async function forwardMessages(req, res, next) {
+  try {
+    const { messageIds, targetChatIds } = req.body || {};
+    const outcome = await whatsappSendService.forwardMessages(req.user.tenantId, {
+      messageIds,
+      targetChatIds,
+      userId: req.user.userId,
+    });
+    res.json({ success: true, ...outcome });
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function deleteMessages(req, res, next) {
+  try {
+    const { chatId } = req.params;
+    const { messageIds, forEveryone = true } = req.body || {};
+    const chat = await whatsappWebRepository.findChatById(req.user.tenantId, chatId);
+    if (!chat) return res.status(404).json({ message: 'Chat not found' });
+
+    const outcome = await whatsappSendService.deleteMessages(req.user.tenantId, {
+      chat,
+      messageIds,
+      forEveryone: Boolean(forEveryone),
+    });
+    res.json({ success: true, ...outcome });
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function addInternalNote(req, res, next) {
+  try {
+    const { chatId } = req.params;
+    const text = String(req.body?.noteText || req.body?.messageText || '').trim();
+    if (!text) {
+      return res.status(400).json({ message: 'Internal note text is required.' });
+    }
+
+    const chat = await whatsappWebRepository.findChatById(req.user.tenantId, chatId);
+    if (!chat) return res.status(404).json({ message: 'Chat not found' });
+
+    const noteId = `note_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const inserted = await whatsappWebRepository.insertMessage(req.user.tenantId, {
+      chatId: chat.id,
+      messageId: noteId,
+      direction: 'internal',
+      sender: 'internal_note',
+      messageText: text,
+      status: 'read',
+      messageType: 'note',
+      userId: req.user.userId,
+    });
+
+    const noteMessage = inserted?.message
+      ? { ...inserted.message, agent_name: req.user.name || req.user.email || 'Agent' }
+      : null;
+
+    try {
+      const websocketService = require('../services/websocketService');
+      websocketService.broadcastToTenant(req.user.tenantId, {
+        type: 'WHATSAPP_MESSAGE_RECEIVED',
+        chatId: chat.id,
+        phone: chat.phone,
+        message: noteMessage,
+      });
+    } catch {}
+
+    res.status(201).json({ success: true, message: noteMessage });
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function pinChat(req, res, next) {
+  try {
+    const { chatId } = req.params;
+    const pinned = req.body?.pinned !== false;
+    const chat = await whatsappWebRepository.setChatPinned(req.user.tenantId, chatId, pinned);
+    if (!chat) return res.status(404).json({ message: 'Chat not found' });
+    res.json({ success: true, chat });
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function markChatUnread(req, res, next) {
+  try {
+    const { chatId } = req.params;
+    const unreadCount = req.body?.unreadCount !== undefined ? req.body.unreadCount : 1;
+    const chat = await whatsappWebRepository.setChatUnread(req.user.tenantId, chatId, unreadCount);
+    if (!chat) return res.status(404).json({ message: 'Chat not found' });
+    res.json({ success: true, chat });
+  } catch (err) {
+    next(err);
+  }
+}
+
 module.exports = {
   setAiForAllChats,
   getConnectionOverview,
@@ -611,6 +736,11 @@ module.exports = {
   getChatMessages,
   createLeadFromChat,
   sendMessage,
+  forwardMessages,
+  deleteMessages,
+  addInternalNote,
+  pinChat,
+  markChatUnread,
   toggleChatAi,
   sendItineraryPdf,
   aiSuggest,
