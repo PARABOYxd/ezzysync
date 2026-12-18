@@ -29,6 +29,14 @@ exports.googleLoginCallback = async (req, res) => {
       googleId,
     });
 
+    if (user.isRestricted && !user.isSuperAdmin) {
+      return res.redirect(
+        `${env.frontendUrl}/login?error=${encodeURIComponent(
+          'Your CRM access has been restricted by your agency administrator. Please contact your admin.'
+        )}`
+      );
+    }
+
     if (user.role !== 'ADMIN' && !user.is_super_admin) {
       const planService = require('../services/planService');
       const limits = await planService.getTenantPlanLimits(user.tenantId);

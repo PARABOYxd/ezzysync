@@ -116,14 +116,68 @@ export default function WhatsAppChat() {
   const chatLimitRef = React.useRef(CHAT_PAGE_SIZE);
   const [selectedChat, setSelectedChat] = useState(null);
   const [messages, setMessages] = useState([]);
-  const [inputText, setInputText] = useState('');
+  const [inputText, setInputTextState] = useState('');
+  const [chatDrafts, setChatDrafts] = useState({}); // { [draftKey]: string }
+  const chatDraftsRef = useRef({});
+  const activeDraftKeyRef = useRef(null);
+  const activePhoneRef = useRef(null);
+  const inputTextRef = useRef('');
+
+  const setInputText = (nextOrUpdater) => {
+    const nextValue = typeof nextOrUpdater === 'function' ? nextOrUpdater(inputTextRef.current) : nextOrUpdater;
+    const str = String(nextValue ?? '');
+    inputTextRef.current = str;
+    setInputTextState(str);
+    const key = activeDraftKeyRef.current;
+    if (key) {
+      if (str.trim()) {
+        chatDraftsRef.current[key] = str;
+      } else {
+        delete chatDraftsRef.current[key];
+      }
+      setChatDrafts((prev) => {
+        const had = prev[key] || '';
+        const next = str.trim() ? str : '';
+        if (had === next) return prev;
+        const copy = { ...prev };
+        if (next) copy[key] = next;
+        else delete copy[key];
+        return copy;
+      });
+    }
+  };
+
   const [replyingTo, setReplyingTo] = useState(null);
   const [forwardTargets, setForwardTargets] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
 
+  const activeDraftKey = selectedChat?.id
+    ? String(selectedChat.id)
+    : selectedChat?.phone
+      ? `phone:${selectedChat.phone}`
+      : null;
+
   useEffect(() => {
-    setReplyingTo(null);
-  }, [selectedChat?.id]);
+    const prevKey = activeDraftKeyRef.current;
+    const prevPhone = activePhoneRef.current;
+    const nextPhone = selectedChat?.phone || null;
+
+    if (activeDraftKey !== prevKey) {
+      activeDraftKeyRef.current = activeDraftKey;
+      activePhoneRef.current = nextPhone;
+
+      const savedDraft = activeDraftKey ? (chatDraftsRef.current[activeDraftKey] || '') : '';
+      inputTextRef.current = savedDraft;
+      setInputTextState(savedDraft);
+      setReplyingTo(null);
+      if (prevPhone && nextPhone && prevPhone !== nextPhone) {
+        clearAttachment();
+      } else if (!nextPhone && prevPhone) {
+        clearAttachment();
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeDraftKey, selectedChat?.phone]);
   const [sending, setSending] = useState(false);
   // File and its preview URL live together. They used to be two separate
   // states kept in step by an effect, which meant that for one render after
@@ -1248,6 +1302,7 @@ export default function WhatsAppChat() {
             }}
             typingChats={typingChats}
             customerTypingChats={customerTypingChats}
+            chatDrafts={chatDrafts}
             currentUserName={user?.name || ''}
             hasMore={hasMoreChats && chats.length < 200}
             loadingMore={loadingMoreChats}

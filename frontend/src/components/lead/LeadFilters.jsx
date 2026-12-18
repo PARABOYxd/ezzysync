@@ -79,7 +79,7 @@ export default function LeadFilters({ filters, onChange }) {
             </span>
             <input
               type="text"
-              className="input pl-8 pr-7 h-8 text-xs w-full bg-white dark:bg-zinc-800 hover:bg-slate-50 dark:hover:bg-zinc-700/50 focus:bg-white border-slate-200 dark:border-zinc-700"
+              className="input pl-8 pr-7 !h-8 !text-xs placeholder:text-xs w-full bg-white dark:bg-zinc-800 hover:bg-slate-50 dark:hover:bg-zinc-700/50 focus:bg-white border-slate-200 dark:border-zinc-700"
               placeholder="Search by name, ID, phone, email…"
               value={localSearch}
               onChange={(e) => setLocalSearch(e.target.value)}

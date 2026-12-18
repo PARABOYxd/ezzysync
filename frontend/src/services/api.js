@@ -124,6 +124,21 @@ api.interceptors.response.use(
     const { response, config } = err;
     attachRequestReference(response);
 
+    if (
+      response?.status === 403 &&
+      response?.data?.code === 'USER_RESTRICTED' &&
+      !isPublicAuthRoute(config?.url)
+    ) {
+      clearAuth();
+      const msg = encodeURIComponent(
+        response.data.message || 'Your CRM access has been restricted by your agency administrator.'
+      );
+      if (!window.location.pathname.startsWith('/login')) {
+        window.location.href = `/login?error=${msg}`;
+      }
+      return Promise.reject(err);
+    }
+
     if (response?.status !== 401 || !config || config._retried || isPublicAuthRoute(config.url)) {
       return Promise.reject(err);
     }

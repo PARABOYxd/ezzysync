@@ -282,4 +282,65 @@ describe('Auth', () => {
       expect(res.statusCode).toBe(401);
     });
   });
+
+  describe('team member access restriction', () => {
+    it('blocks login, refresh, and active JWT immediately when restricted, and restores cleanly', async () => {
+      const userController = appRequire('../controllers/userController');
+      const { tenantId, userId: adminId } = await helpers.createTenant();
+      const email = `${unique('agent')}@example.com`;
+      const member = await userService.createTeamMember(tenantId, {
+        email,
+        password: 'AgentPassword123',
+        name: 'Restricted Agent',
+        role: 'TEAM_MEMBER',
+        permissions: {},
+      });
+
+      // Self-restriction by admin must be rejected.
+      const selfRes = mockRes();
+      await userController.update(
+        { params: { id: adminId }, body: { isRestricted: true }, user: { tenantId, userId: adminId, role: 'ADMIN' } },
+        selfRes,
+        (err) => { throw err; }
+      );
+      expect(selfRes.statusCode).toBe(400);
+
+      // Member logs in normally first to obtain active JWT + refresh token.
+      const loginRes1 = mockRes();
+      await authController.login({ body: { email, password: 'AgentPassword123' } }, loginRes1, (err) => { throw err; });
+      expect(loginRes1.statusCode).toBe(200);
+      const { token, refreshToken } = loginRes1.body;
+
+      // Admin restricts the team member.
+      const updated = await userService.updateTeamMember(tenantId, member.userId, { isRestricted: true });
+      expect(updated.isRestricted).toBe(true);
+
+      // Existing JWT is blocked immediately by requireAuth.
+      const apiRes = mockRes();
+      let nextCalled = false;
+      await requireAuth({ headers: { authorization: `Bearer ${token}` }, query: {} }, apiRes, () => { nextCalled = true; });
+      expect(nextCalled).toBe(false);
+      expect(apiRes.statusCode).toBe(403);
+      expect(apiRes.body.code).toBe('USER_RESTRICTED');
+
+      // New login attempt is blocked.
+      const loginRes2 = mockRes();
+      await authController.login({ body: { email, password: 'AgentPassword123' } }, loginRes2, (err) => { throw err; });
+      expect(loginRes2.statusCode).toBe(403);
+      expect(loginRes2.body.code).toBe('USER_RESTRICTED');
+
+      // Refresh attempt fails (tokens revoked + user restricted).
+      const refreshRes = mockRes();
+      await authController.refresh({ body: { refreshToken } }, refreshRes);
+      expect([401, 403]).toContain(refreshRes.statusCode);
+
+      // Restoring access lets the member sign in again.
+      const restored = await userService.updateTeamMember(tenantId, member.userId, { isRestricted: false });
+      expect(restored.isRestricted).toBe(false);
+
+      const loginRes3 = mockRes();
+      await authController.login({ body: { email, password: 'AgentPassword123' } }, loginRes3, (err) => { throw err; });
+      expect(loginRes3.statusCode).toBe(200);
+    });
+  });
 });

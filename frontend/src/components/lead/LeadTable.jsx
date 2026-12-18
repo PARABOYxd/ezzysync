@@ -89,11 +89,11 @@ export default function LeadTable({
                     />
                   </Td>
                 )}
-                <Td>
+                <Td className="whitespace-normal max-w-[180px]">
                   <button
                     type="button"
                     onClick={() => onView(l)}
-                    className="font-medium text-slate-700 dark:text-zinc-200 hover:text-brand-600 dark:hover:text-brand-400 hover:underline text-left cursor-pointer block"
+                    className="font-medium text-xs sm:text-sm text-slate-700 dark:text-zinc-200 hover:text-brand-600 dark:hover:text-brand-400 hover:underline text-left cursor-pointer block truncate max-w-full"
                     title={`View ${l.customerName || 'New Inquiry'}'s details & logs`}
                   >
                     {l.customerName || 'New Inquiry'}
@@ -110,11 +110,16 @@ export default function LeadTable({
                     <span className="text-xs text-slate-400">-</span>
                   )}
                 </Td>
-                <Td className="text-slate-500 dark:text-zinc-400">
-                  <span className="font-medium text-slate-700 dark:text-zinc-300">{l.interest || '-'}</span>
+                <Td className="whitespace-normal max-w-[200px] lg:max-w-[240px] text-slate-500 dark:text-zinc-400">
+                  <span
+                    title={l.interest || ''}
+                    className="font-medium text-xs sm:text-[13px] text-slate-700 dark:text-zinc-300 line-clamp-2 break-words"
+                  >
+                    {l.interest || '-'}
+                  </span>
                   {(l.departureDate || l.travelers) && (
-                    <div className="text-[10px] text-slate-400 flex items-center gap-1.5 mt-0.5">
-                      {l.departureDate && <span>📅 {l.departureDate}</span>}
+                    <div className="text-[10px] text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5">
+                      {l.departureDate && <span>📅 {formatDate(l.departureDate)}</span>}
                       {l.travelers && <span>👥 {l.travelers} pax</span>}
                     </div>
                   )}
@@ -187,28 +192,28 @@ export default function LeadTable({
         {!loading && leads.map((l) => (
           <div key={l.leadId} className="p-3.5 space-y-2 hover:bg-slate-50/50 dark:hover:bg-zinc-800/30 transition">
             <div className="flex items-start justify-between gap-2">
-              <div className="flex items-start gap-2.5 min-w-0">
+              <div className="flex items-start gap-2.5 min-w-0 flex-1">
                 {showSelection && (
                   <input
                     type="checkbox"
                     checked={selectedIds.has(l.leadId)}
                     aria-label={`Select lead ${l.customerName || l.leadId}`}
                     onChange={() => onToggleSelect(l.leadId)}
-                    className="mt-1 rounded text-brand-600 focus:ring-brand-500/20 border-slate-300"
+                    className="mt-1 rounded text-brand-600 focus:ring-brand-500/20 border-slate-300 shrink-0"
                   />
                 )}
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <button
                     type="button"
                     onClick={() => onView(l)}
-                    className="font-bold text-sm text-slate-800 dark:text-zinc-100 hover:text-brand-600 dark:hover:text-brand-400 truncate block text-left cursor-pointer"
+                    className="font-bold text-[13px] sm:text-sm text-slate-800 dark:text-zinc-100 hover:text-brand-600 dark:hover:text-brand-400 truncate max-w-full block text-left cursor-pointer"
                   >
                     {l.customerName || 'New Inquiry'}
                   </button>
                   {l.phone && (
                     <a
                       href={`tel:${l.phone}`}
-                      className="text-xs font-semibold text-brand-600 dark:text-brand-400 hover:underline block"
+                      className="text-xs font-semibold text-brand-600 dark:text-brand-400 hover:underline block truncate"
                     >
                       {l.phone}
                     </a>
@@ -222,7 +227,7 @@ export default function LeadTable({
                     aria-label={`Stage for ${l.customerName || l.leadId}`}
                     value={l.stage || 'New'}
                     onChange={(e) => onStageChange(l, e.target.value)}
-                    className={`badge-tint ${STAGE_SELECT_STYLES[l.stage] || 'badge-lost'} text-[10px] font-bold rounded-full px-1.5 py-0.5 border-0 outline-none cursor-pointer`}
+                    className={`badge-tint ${STAGE_SELECT_STYLES[l.stage] || 'badge-lost'} !text-[11px] font-bold rounded-full px-2 py-0.5 border-0 outline-none cursor-pointer`}
                   >
                     {LEAD_STAGES.map((st) => (
                       <option key={st} value={st} className="bg-white dark:bg-zinc-900 text-slate-800 dark:text-zinc-100">
@@ -237,14 +242,29 @@ export default function LeadTable({
             </div>
 
             {/* Trip interest & metadata */}
-            <div className="flex items-center justify-between text-xs text-slate-500 dark:text-zinc-400 pt-1">
-              <span className="font-medium truncate max-w-[200px]">
+            <div className="flex items-start justify-between gap-2 text-xs text-slate-600 dark:text-zinc-300 pt-1">
+              <span className="font-medium flex-1 min-w-0 line-clamp-2 break-words">
                 {l.interest || 'No destination specified'}
               </span>
               <span className="text-[11px] text-slate-400 shrink-0">
                 {formatRelativeDate(l.createdAt)}
               </span>
             </div>
+
+            {(l.departureDate || l.travelers) && (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500 dark:text-zinc-400">
+                {l.departureDate && (
+                  <span>
+                    📅 Departure: <strong className="font-medium text-slate-700 dark:text-zinc-200">{formatDate(l.departureDate)}</strong>
+                  </span>
+                )}
+                {l.travelers && (
+                  <span>
+                    👥 {l.travelers} {Number(l.travelers) === 1 ? 'Traveler' : 'Travelers'}
+                  </span>
+                )}
+              </div>
+            )}
 
             {/* Mobile Actions Bar — Delete separated on left to avoid accidental taps */}
             <div className="flex items-center justify-between pt-2 border-t border-slate-50 dark:border-zinc-800/60 gap-2">
