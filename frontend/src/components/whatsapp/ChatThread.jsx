@@ -38,6 +38,7 @@ import {
 import Modal from '../common/Modal.jsx';
 import Button from '../ui/Button.jsx';
 import { whatsappWebService } from '../../services/whatsappWebService';
+import { downloadMediaFile } from '../../utils/downloadMedia.js';
 import { usePlanStatus } from '../../hooks/usePlanStatus.js';
 import AiUsageMeter from '../common/AiUsageMeter.jsx';
 import { useToast } from '../../hooks/useToast.jsx';
@@ -132,7 +133,6 @@ export default function ChatThread({
   onBack,
   backTarget = null,
   onOpenInfo,
-  onOpenQuickDetails,
   headerExtra = null,
   hasMore = false,
   loadingEarlier = false,
@@ -1085,15 +1085,13 @@ export default function ChatThread({
                         <div className="flex items-center justify-between gap-2 text-[11px] font-semibold opacity-80">
                           <span>Voice Note / Audio</span>
                           {msg.media_url && (
-                            <a
-                              href={msg.media_url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              download
-                              className="underline hover:opacity-100"
+                            <button
+                              type="button"
+                              onClick={() => downloadMediaFile(msg.media_url, mediaNameOf(msg))}
+                              className="underline hover:opacity-100 cursor-pointer"
                             >
                               Download
-                            </a>
+                            </button>
                           )}
                         </div>
                         <audio controls src={msg.media_url} className="w-full h-9" preload="metadata">
@@ -1301,20 +1299,20 @@ export default function ChatThread({
         </div>
       )}
 
-      {/* Per-chat human mode indicator banner */}
-      {selectedChat && session?.aiAutopilotEnabled && !selectedChat.ai_enabled && !selectedChat.needs_human && (
-        <div className="mx-2 sm:mx-4 my-1.5 px-3 py-1.5 rounded-lg bg-indigo-50/90 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800/60 flex items-center justify-between gap-2 text-[10px] sm:text-[11px] text-indigo-800 dark:text-indigo-300 shrink-0">
+      {/* Only show escalation banner when AI explicitly handed off to human */}
+      {selectedChat && session?.aiAutopilotEnabled && selectedChat.needs_human && (
+        <div className="mx-2 sm:mx-4 my-1.5 px-3 py-1.5 rounded-lg bg-rose-50/95 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 flex items-center justify-between gap-2 text-[10px] sm:text-[11px] text-rose-800 dark:text-rose-300 shrink-0">
           <span className="flex items-center gap-1.5 truncate">
-            <Bot className="w-3.5 h-3.5 shrink-0 text-indigo-600 dark:text-indigo-400" />
-            <span className="truncate">Human mode active on this chat.</span>
+            <Bot className="w-3.5 h-3.5 shrink-0 text-rose-600 dark:text-rose-400" />
+            <span className="truncate">AI requested human help on this chat.</span>
           </span>
           <button
             type="button"
             onClick={onToggleChatAi}
             disabled={togglingAi}
-            className="shrink-0 px-2 py-0.5 rounded bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-[10px] transition disabled:opacity-60 cursor-pointer"
+            className="shrink-0 px-2 py-0.5 rounded bg-rose-600 hover:bg-rose-700 text-white font-bold text-[10px] transition disabled:opacity-60 cursor-pointer"
           >
-            {togglingAi ? '...' : 'Turn AI ON'}
+            {togglingAi ? '...' : 'Resume AI'}
           </button>
         </div>
       )}
@@ -1544,7 +1542,7 @@ export default function ChatThread({
       )}
 
       {/* Message Input Box */}
-      <form ref={formRef} onSubmit={handleComposerSubmit} className={`shrink-0 px-2 sm:px-4 pb-2 sm:pb-3 ${(attachments.length || replyingTo || onAddInternalNote) ? 'pt-1' : 'pt-2 sm:pt-3 border-t border-slate-200 dark:border-slate-800'} bg-white dark:bg-slate-900 flex items-end gap-1 sm:gap-2`}>
+      <form ref={formRef} onSubmit={handleComposerSubmit} className={`shrink-0 px-2 sm:px-4 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:pb-3 ${(attachments.length || replyingTo || onAddInternalNote) ? 'pt-1' : 'pt-2 sm:pt-3 border-t border-slate-200 dark:border-slate-800'} bg-white dark:bg-slate-900 flex items-end gap-1 sm:gap-2`}>
         {!internalNoteMode && (
           <>
             <input
@@ -1604,19 +1602,6 @@ export default function ChatThread({
                 </button>
               )
             )}
-
-            {/* Mobile Quick Details button (replaces bottom Itinerary button; hidden on web/desktop) */}
-            {onOpenQuickDetails && (
-              <button
-                type="button"
-                onClick={onOpenQuickDetails}
-                className="md:hidden p-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 hover:border-emerald-300 dark:hover:border-emerald-700 hover:bg-emerald-50/50 dark:hover:bg-emerald-950/30 transition-colors shrink-0 cursor-pointer"
-                title="Quick Lead Details"
-                aria-label="Open quick lead details"
-              >
-                <Info className="w-3.5 h-3.5" />
-              </button>
-            )}
           </>
         )}
 
@@ -1661,6 +1646,11 @@ export default function ChatThread({
                 : 'Message or /quick reply...'
             }
             value={inputText}
+            onFocus={() => {
+              setTimeout(() => {
+                if (!showScrollBottom) scrollToLatest();
+              }, 140);
+            }}
             onChange={(e) => {
               if (internalNoteMode) {
                 setInputText(e.target.value);
