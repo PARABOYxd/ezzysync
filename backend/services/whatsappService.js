@@ -61,7 +61,7 @@ function resolveCloudCredentials(settings) {
   return { phoneNumberId, accessToken };
 }
 
-async function sendWhatsAppMessage(booking, settings, mediaLink, customText, mediaType = 'document', filename = null, templateName = null, languageCode = 'en', templateComponents = null) {
+async function sendWhatsAppMessage(booking, settings, mediaLink, customText, mediaType = 'document', filename = null, templateName = null, languageCode = 'en', templateComponents = null, replyToMessageId = null) {
   const { phoneNumberId, accessToken } = resolveCloudCredentials(settings);
 
   if (!phoneNumberId || !accessToken) {
@@ -163,6 +163,10 @@ async function sendWhatsAppMessage(booking, settings, mediaLink, customText, med
       type: 'text',
       text: { body: text },
     };
+  }
+
+  if (replyToMessageId && !templateName) {
+    payload.context = { message_id: replyToMessageId };
   }
 
   const executePost = async (reqPayload) => {

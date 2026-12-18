@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
-import { X, Briefcase, FileEdit, Plane, Wallet, ListChecks } from 'lucide-react';
+import { X, Briefcase, FileEdit, Plane, Wallet, ListChecks, FolderOpen } from 'lucide-react';
 import LeadTab from './LeadTab.jsx';
 import DetailsTab from './DetailsTab.jsx';
 import TripTab from './TripTab.jsx';
 import MoneyTab from './MoneyTab.jsx';
 import TasksTab from './TasksTab.jsx';
+import MediaGalleryTab from './MediaGalleryTab.jsx';
 import { dueState } from './helpers';
 import { resolveChatDisplayName } from '../../../utils/whatsappMessageFormatters';
 
@@ -14,6 +15,7 @@ const TABS = [
   { key: 'trip', label: 'Trip', icon: Plane },
   { key: 'money', label: 'Money', icon: Wallet },
   { key: 'tasks', label: 'Tasks', icon: ListChecks },
+  { key: 'media', label: 'Media', icon: FolderOpen },
 ];
 
 /**
@@ -24,16 +26,18 @@ const TABS = [
  * Each tab loads its own data when it is shown, so opening a chat costs one
  * request for the visible tab rather than all of them.
  */
-export default function CustomerWorkspace({ chat, onClose, activeTab, onTabChange, ...props }) {
+export default function CustomerWorkspace({ chat, onClose, activeTab, onTabChange, messages = [], ...props }) {
   // Kept across chats on purpose: an agent working through payments stays on Money.
   const [internalTab, setInternalTab] = useState('lead');
   const tab = activeTab ?? internalTab;
   const setTab = onTabChange || setInternalTab;
 
   const due = dueState(chat.lead_next_follow_up_date);
+  const mediaCount = (props.chatMediaFiles || []).filter((m) => !m.deleted_at).length;
   const badges = {
     money: Number(chat.remaining || 0) > 0 ? '₹' : null,
     tasks: due === 'overdue' || due === 'today' ? '!' : null,
+    media: mediaCount > 0 ? (mediaCount > 99 ? '99+' : String(mediaCount)) : null,
   };
 
   return (
@@ -57,7 +61,7 @@ export default function CustomerWorkspace({ chat, onClose, activeTab, onTabChang
           )}
         </div>
 
-        <div role="tablist" aria-label="Customer details" className="mt-2.5 sm:mt-3 grid grid-cols-5 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800">
+        <div role="tablist" aria-label="Customer details" className="mt-2.5 sm:mt-3 grid grid-cols-6 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800">
           {TABS.map(({ key, label, icon: Icon }) => {
             const active = tab === key;
             return (
@@ -78,7 +82,7 @@ export default function CustomerWorkspace({ chat, onClose, activeTab, onTabChang
                 <Icon className="w-3.5 h-3.5 shrink-0" />
                 <span className="truncate w-full text-center">{label}</span>
                 {badges[key] && (
-                  <span className={`absolute top-0.5 right-1 min-w-[14px] h-[14px] px-0.5 rounded-full text-[9px] leading-[14px] text-white ${key === 'tasks' && due === 'overdue' ? 'bg-rose-500' : 'bg-amber-500'}`}>
+                  <span className={`absolute top-0.5 right-0.5 min-w-[14px] h-[14px] px-1 rounded-full text-[8px] leading-[14px] text-white ${key === 'tasks' && due === 'overdue' ? 'bg-rose-500' : key === 'media' ? 'bg-emerald-600' : 'bg-amber-500'}`}>
                     {badges[key]}
                   </span>
                 )}
@@ -94,6 +98,7 @@ export default function CustomerWorkspace({ chat, onClose, activeTab, onTabChang
         {tab === 'trip' && <TripTab chat={chat} {...props} />}
         {tab === 'money' && <MoneyTab chat={chat} {...props} />}
         {tab === 'tasks' && <TasksTab chat={chat} {...props} />}
+        {tab === 'media' && <MediaGalleryTab chatMediaFiles={props.chatMediaFiles} messages={messages} onViewMedia={props.onViewMedia} />}
       </div>
     </div>
   );

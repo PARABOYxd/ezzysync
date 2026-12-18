@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { MessageSquare, Search, User, AlertCircle, PlusCircle, Instagram, Bot, Flame, Clock } from 'lucide-react';
+import { MessageSquare, Search, User, AlertCircle, PlusCircle, Instagram, Bot, Flame, Clock, Pin, PinOff, MoreVertical, MailCheck, Mail } from 'lucide-react';
 import { formatDate, resolveChatDisplayName } from '../../utils/whatsappMessageFormatters';
 import { dueState, STAGE_STYLES } from './workspace/helpers';
 
@@ -28,12 +28,16 @@ export default function ChatListPanel({
   onSelectChat,
   onStartNewChat,
   typingChats = {},
+  customerTypingChats = {},
   currentUserName = '',
   hasMore = false,
   loadingMore = false,
   onLoadMore,
+  onTogglePinChat,
+  onToggleUnreadChat,
 }) {
   const [filter, setFilter] = useState('all');
+  const [openMenuChatId, setOpenMenuChatId] = useState(null);
 
   // True when the search query looks like a phone number (≥8 digits)
   const isPhoneSearch = /^[\d\s+()-]{8,}$/.test(searchQuery.trim());
@@ -121,17 +125,26 @@ export default function ChatListPanel({
             const stage = chat.lead_stage;
 
             return (
-              <button
+              <div
                 key={chat.id}
-                type="button"
+                role="button"
+                tabIndex={0}
                 onClick={() => onSelectChat(chat.id)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onSelectChat(chat.id);
+                  }
+                }}
                 aria-current={isSelected ? 'true' : undefined}
-                className={`w-full text-left p-3.5 flex items-start gap-3 transition-colors cursor-pointer ${
+                className={`group relative w-full text-left p-3.5 flex items-start gap-3 transition-colors cursor-pointer ${
                   isSelected
                     ? isIg
                       ? 'bg-pink-50/70 dark:bg-pink-950/30 border-l-4 border-pink-500'
                       : 'bg-emerald-50/70 dark:bg-emerald-950/30 border-l-4 border-emerald-500'
-                    : 'hover:bg-slate-50 dark:hover:bg-slate-800/40 border-l-4 border-transparent'
+                    : chat.is_pinned
+                      ? 'bg-slate-50/70 dark:bg-slate-800/30 hover:bg-slate-100/70 dark:hover:bg-slate-800/50 border-l-4 border-amber-400/70'
+                      : 'hover:bg-slate-50 dark:hover:bg-slate-800/40 border-l-4 border-transparent'
                 }`}
               >
                 <div
@@ -155,25 +168,36 @@ export default function ChatListPanel({
 
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between gap-2">
-                    <h4 className={`text-xs truncate ${chat.unread_count > 0 ? 'font-bold' : 'font-semibold'} text-slate-900 dark:text-white`}>
-                      {(() => {
-                        const displayName = resolveChatDisplayName(chat);
-                        return isIg ? (displayName || `@${igHandle}`) : (displayName || `+${chat.phone}`);
-                      })()}
+                    <h4 className={`text-xs truncate ${chat.unread_count > 0 ? 'font-bold' : 'font-semibold'} text-slate-900 dark:text-white flex items-center gap-1`}>
+                      <span className="truncate">
+                        {(() => {
+                          const displayName = resolveChatDisplayName(chat);
+                          return isIg ? (displayName || `@${igHandle}`) : (displayName || `+${chat.phone}`);
+                        })()}
+                      </span>
                     </h4>
-                    <span className={`text-[10px] shrink-0 ${chat.unread_count > 0 ? 'text-emerald-600 font-semibold' : 'text-slate-400'}`}>
-                      {formatDate(chat.last_message_timestamp)}
-                    </span>
+                    <div className="flex items-center gap-1 shrink-0">
+                      {chat.is_pinned && (
+                        <Pin className="w-3 h-3 text-slate-400 rotate-45 shrink-0" title="Pinned chat" />
+                      )}
+                      <span className={`text-[10px] shrink-0 ${chat.unread_count > 0 ? 'text-[#25D366] font-bold' : 'text-slate-400'}`}>
+                        {formatDate(chat.last_message_timestamp)}
+                      </span>
+                    </div>
                   </div>
 
-                  <div className="flex items-center gap-2 mt-0.5">
+                  <div className="flex items-center gap-1.5 mt-0.5">
                     {typingChats && typingChats[chat.id] ? (
                       <p className="flex-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5 animate-pulse">
                         <Bot size={13} className="shrink-0" />
                         <span>AI is typing…</span>
                       </p>
+                    ) : customerTypingChats && customerTypingChats[chat.id] ? (
+                      <p className="flex-1 text-[11px] font-semibold italic text-[#128C7E] dark:text-[#25D366] truncate animate-pulse">
+                        {customerTypingChats[chat.id] === 'recording' ? 'recording audio…' : 'typing…'}
+                      </p>
                     ) : (
-                      <p className={`flex-1 text-[11px] truncate ${chat.unread_count > 0 ? 'text-slate-800 dark:text-slate-200' : 'text-slate-500 dark:text-slate-400'}`}>
+                      <p className={`flex-1 text-[11px] truncate ${chat.unread_count > 0 ? 'text-slate-800 dark:text-slate-200 font-semibold' : 'text-slate-500 dark:text-slate-400'}`}>
                         {chat.last_message || 'Message'}
                       </p>
                     )}
@@ -183,9 +207,54 @@ export default function ChatListPanel({
                       </span>
                     )}
                     {chat.unread_count > 0 && (
-                      <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-emerald-500 text-white text-[10px] font-bold flex items-center justify-center shrink-0">
+                      <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#25D366] text-white text-[10px] font-bold flex items-center justify-center shrink-0 shadow-2xs">
                         {chat.unread_count}
                       </span>
+                    )}
+                    {(onTogglePinChat || onToggleUnreadChat) && (
+                      <div className="relative shrink-0" onClick={(e) => e.stopPropagation()}>
+                        <button
+                          type="button"
+                          onClick={() => setOpenMenuChatId((cur) => (cur === chat.id ? null : chat.id))}
+                          aria-label="Chat actions"
+                          className="p-1 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-700/60 opacity-75 md:opacity-0 md:group-hover:opacity-100 focus:opacity-100 transition cursor-pointer"
+                        >
+                          <MoreVertical className="w-3.5 h-3.5" />
+                        </button>
+                        {openMenuChatId === chat.id && (
+                          <>
+                            <div className="fixed inset-0 z-20" onClick={() => setOpenMenuChatId(null)} />
+                            <div className="absolute right-0 top-full mt-1 z-30 w-40 rounded-xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 shadow-lg py-1 text-xs">
+                              {onTogglePinChat && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOpenMenuChatId(null);
+                                    onTogglePinChat(chat);
+                                  }}
+                                  className="w-full flex items-center gap-2 px-3 py-2 text-left text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-zinc-800 cursor-pointer"
+                                >
+                                  {chat.is_pinned ? <PinOff className="w-3.5 h-3.5 text-slate-400" /> : <Pin className="w-3.5 h-3.5 text-amber-500" />}
+                                  <span>{chat.is_pinned ? 'Unpin chat' : 'Pin chat to top'}</span>
+                                </button>
+                              )}
+                              {onToggleUnreadChat && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOpenMenuChatId(null);
+                                    onToggleUnreadChat(chat);
+                                  }}
+                                  className="w-full flex items-center gap-2 px-3 py-2 text-left text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-zinc-800 cursor-pointer"
+                                >
+                                  {chat.unread_count > 0 ? <MailCheck className="w-3.5 h-3.5 text-emerald-600" /> : <Mail className="w-3.5 h-3.5 text-emerald-600" />}
+                                  <span>{chat.unread_count > 0 ? 'Mark as read' : 'Mark as unread'}</span>
+                                </button>
+                              )}
+                            </div>
+                          </>
+                        )}
+                      </div>
                     )}
                   </div>
 
@@ -225,7 +294,7 @@ export default function ChatListPanel({
                     </div>
                   )}
                 </div>
-              </button>
+              </div>
             );
           })
         )}

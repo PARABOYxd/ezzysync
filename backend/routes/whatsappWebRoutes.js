@@ -32,11 +32,16 @@ router.post('/start-chat', ctrl.startChat);
 
 router.get('/chats/:chatId/messages', ctrl.getChatMessages);
 router.patch('/chats/:chatId/assign', ctrl.assignChat);
+router.patch('/chats/:chatId/pin', ctrl.pinChat);
+router.patch('/chats/:chatId/unread', ctrl.markChatUnread);
 router.delete('/chats/:chatId', ctrl.deleteChat);
 router.get('/chats/:chatId/follow-ups', ctrl.getChatFollowUps);
 router.post('/chats/:chatId/follow-ups', ctrl.addChatFollowUp);
 router.post('/chats/:chatId/create-lead', ctrl.createLeadFromChat);
 router.post('/chats/:chatId/send', upload.array('files', MAX_ATTACHMENTS), ctrl.sendMessage);
+router.post('/chats/:chatId/internal-note', ctrl.addInternalNote);
+router.post('/chats/:chatId/messages/delete', ctrl.deleteMessages);
+router.post('/messages/forward', ctrl.forwardMessages);
 // Ready-made messages, for when the 24-hour window has closed.
 router.get('/templates', ctrl.listSendableTemplates);
 router.post('/chats/:chatId/send-template', ctrl.sendTemplateMessage);
