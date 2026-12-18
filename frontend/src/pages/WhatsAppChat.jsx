@@ -116,6 +116,9 @@ export default function WhatsAppChat() {
   const chatLimitRef = React.useRef(CHAT_PAGE_SIZE);
   const [selectedChat, setSelectedChat] = useState(null);
   const [messages, setMessages] = useState([]);
+  const [loadingThread, setLoadingThread] = useState(false);
+  const chatMessagesCacheRef = useRef({}); // { [chatId]: { chat, window, messages, hasMore } }
+  const latestChatReqRef = useRef(null);
   const [inputText, setInputTextState] = useState('');
   const [chatDrafts, setChatDrafts] = useState({}); // { [draftKey]: string }
   const chatDraftsRef = useRef({});
@@ -485,9 +488,38 @@ export default function WhatsAppChat() {
     }
   };
 
-  const loadChatMessages = async (chatId) => {
+  const loadChatMessages = async (chatId, { optimisticSwitch = false } = {}) => {
+    latestChatReqRef.current = chatId;
+    if (optimisticSwitch) {
+      const cached = chatMessagesCacheRef.current[chatId];
+      const listChat = chats.find((c) => c.id === chatId);
+      if (cached) {
+        setSelectedChat(cached.chat || listChat || { id: chatId });
+        setChatWindow(cached.window || null);
+        setMessages(cached.messages || []);
+        setHasMoreMessages(Boolean(cached.hasMore));
+        setLoadingThread(false);
+      } else {
+        if (listChat) setSelectedChat(listChat);
+        setChatWindow(null);
+        setMessages([]);
+        setHasMoreMessages(false);
+        setLoadingThread(true);
+      }
+      setChats((prev) => prev.map((c) => (c.id === chatId ? { ...c, unread_count: 0 } : c)));
+      setMobileView('chat');
+    }
+
     try {
       const data = await whatsappWebService.getChatMessages(chatId, { limit: PAGE_SIZE });
+      chatMessagesCacheRef.current[chatId] = {
+        chat: data.chat,
+        window: data.window || null,
+        messages: data.messages || [],
+        hasMore: Boolean(data.hasMore),
+      };
+      // Ignore stale responses if the user switched to another chat mid-flight.
+      if (latestChatReqRef.current && latestChatReqRef.current !== chatId) return;
       setSelectedChat(data.chat);
       setChatWindow(data.window || null);
       setMessages(data.messages || []);
@@ -498,7 +530,10 @@ export default function WhatsAppChat() {
     } catch {
       // ignore - the poller will retry
     } finally {
-      setTimeout(scrollToBottom, 100);
+      if (!latestChatReqRef.current || latestChatReqRef.current === chatId) {
+        setLoadingThread(false);
+        setTimeout(scrollToBottom, 100);
+      }
     }
   };
 
@@ -675,6 +710,35 @@ export default function WhatsAppChat() {
   const chatMediaFiles = useMemo(() => {
     return (messages || []).filter((m) => m && m.media_url);
   }, [messages]);
+
+  const galleryPhotos = useMemo(() => {
+    return (messages || [])
+      .filter(
+        (m) =>
+          m &&
+          !m.deleted_at &&
+          m.media_url &&
+          (m.message_type === 'image' || mediaTypeOf(m).startsWith('image/'))
+      )
+      .map((m) => ({
+        id: m.id,
+        url: m.media_url,
+        fileName: mediaNameOf(m),
+        mimeType: mediaTypeOf(m),
+        raw: m,
+      }));
+  }, [messages]);
+
+  useEffect(() => {
+    if (!loadingThread && selectedChat?.id) {
+      chatMessagesCacheRef.current[selectedChat.id] = {
+        chat: selectedChat,
+        window: chatWindow,
+        messages,
+        hasMore: hasMoreMessages,
+      };
+    }
+  }, [loadingThread, selectedChat, chatWindow, messages, hasMoreMessages]);
 
   /**
    * Sends the composer's contents. Returns whether it succeeded so the preview
@@ -1292,8 +1356,7 @@ export default function WhatsAppChat() {
             cloudApiConfigured={cloudApiConfigured}
             onSelectChat={(id) => {
               setReturnTarget(null);
-              loadChatMessages(id);
-              setMobileView('chat');
+              loadChatMessages(id, { optimisticSwitch: selectedChat?.id !== id });
             }}
             onStartNewChat={(phone) => {
               setStartChatPhone(phone);
@@ -1317,6 +1380,7 @@ export default function WhatsAppChat() {
           <ChatThread
             selectedChat={selectedChat}
             messages={messages}
+            loadingThread={loadingThread}
             isAiTyping={Boolean(selectedChat?.id && typingChats[selectedChat.id])}
             customerTyping={selectedChat?.id ? (customerTypingChats[selectedChat.id] || null) : null}
             user={user}
@@ -1475,6 +1539,16 @@ export default function WhatsAppChat() {
         url={viewingMedia?.media_url}
         fileName={mediaNameOf(viewingMedia)}
         mimeType={mediaTypeOf(viewingMedia)}
+        galleryItems={
+          viewingMedia &&
+          (viewingMedia.message_type === 'image' || mediaTypeOf(viewingMedia).startsWith('image/'))
+            ? galleryPhotos
+            : []
+        }
+        activeMediaId={viewingMedia?.id || null}
+        onSelectGalleryItem={(item) => {
+          if (item?.raw) setViewingMedia(item.raw);
+        }}
         onClose={() => setViewingMedia(null)}
       />
 
