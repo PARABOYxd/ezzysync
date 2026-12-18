@@ -713,20 +713,27 @@ export default function WhatsAppChat() {
 
   const galleryPhotos = useMemo(() => {
     return (messages || [])
-      .filter(
-        (m) =>
-          m &&
-          !m.deleted_at &&
-          m.media_url &&
-          (m.message_type === 'image' || mediaTypeOf(m).startsWith('image/'))
-      )
-      .map((m) => ({
-        id: m.id,
-        url: m.media_url,
-        fileName: mediaNameOf(m),
-        mimeType: mediaTypeOf(m),
-        raw: m,
-      }));
+      .filter((m) => {
+        if (!m || m.deleted_at || !m.media_url) return false;
+        const mt = mediaTypeOf(m);
+        return (
+          m.message_type === 'image' ||
+          m.message_type === 'video' ||
+          mt.startsWith('image/') ||
+          mt.startsWith('video/')
+        );
+      })
+      .map((m) => {
+        const mt = mediaTypeOf(m);
+        return {
+          id: m.id,
+          url: m.media_url,
+          fileName: mediaNameOf(m),
+          mimeType: mt,
+          isVideo: m.message_type === 'video' || mt.startsWith('video/'),
+          raw: m,
+        };
+      });
   }, [messages]);
 
   useEffect(() => {
@@ -1541,7 +1548,10 @@ export default function WhatsAppChat() {
         mimeType={mediaTypeOf(viewingMedia)}
         galleryItems={
           viewingMedia &&
-          (viewingMedia.message_type === 'image' || mediaTypeOf(viewingMedia).startsWith('image/'))
+          (viewingMedia.message_type === 'image' ||
+            viewingMedia.message_type === 'video' ||
+            mediaTypeOf(viewingMedia).startsWith('image/') ||
+            mediaTypeOf(viewingMedia).startsWith('video/'))
             ? galleryPhotos
             : []
         }

@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   X, Send, Download, FileText, Loader2, ExternalLink, Paperclip, Plus,
-  ChevronLeft, ChevronRight,
+  ChevronLeft, ChevronRight, Play,
 } from 'lucide-react';
 import { downloadMediaFile } from '../../utils/downloadMedia.js';
 
@@ -197,7 +197,7 @@ export default function AttachmentPreviewModal({
             <button
               type="button"
               onClick={() => onSelectGalleryItem?.(galleryItems[activeGalleryIdx - 1])}
-              title="Previous photo (Left arrow)"
+              title="Previous (Left arrow)"
               className="absolute left-2 sm:left-3 top-1/2 -translate-y-1/2 z-10 w-9 h-9 rounded-full bg-slate-900/65 hover:bg-slate-900/85 text-white flex items-center justify-center shadow-lg transition-colors cursor-pointer"
             >
               <ChevronLeft className="w-5 h-5" />
@@ -207,7 +207,7 @@ export default function AttachmentPreviewModal({
             <button
               type="button"
               onClick={() => onSelectGalleryItem?.(galleryItems[activeGalleryIdx + 1])}
-              title="Next photo (Right arrow)"
+              title="Next (Right arrow)"
               className="absolute right-2 sm:right-3 top-1/2 -translate-y-1/2 z-10 w-9 h-9 rounded-full bg-slate-900/65 hover:bg-slate-900/85 text-white flex items-center justify-center shadow-lg transition-colors cursor-pointer"
             >
               <ChevronRight className="w-5 h-5" />
@@ -215,6 +215,7 @@ export default function AttachmentPreviewModal({
           )}
           {isImage && shownUrl ? (
             <img
+              key={shownUrl}
               src={shownUrl}
               alt={shownName || 'Attachment'}
               className="max-h-[52vh] max-w-full object-contain rounded-xl border border-slate-200 dark:border-slate-800 bg-white"
@@ -226,7 +227,7 @@ export default function AttachmentPreviewModal({
               className="w-full h-[52vh] rounded-xl bg-white border border-slate-200 dark:border-slate-800"
             />
           ) : isVideo && shownUrl ? (
-            <video src={shownUrl} controls className="max-h-[52vh] max-w-full rounded-xl bg-black" />
+            <video key={shownUrl} src={shownUrl} controls className="max-h-[52vh] max-w-full rounded-xl bg-black" />
           ) : isAudio && shownUrl ? (
             <audio src={shownUrl} controls className="w-full max-w-md" />
           ) : (
@@ -310,6 +311,9 @@ export default function AttachmentPreviewModal({
           <div className="shrink-0 px-3 sm:px-4 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] sm:py-2.5 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center gap-2 overflow-x-auto">
             {galleryItems.map((item, idx) => {
               const isCurrent = idx === activeGalleryIdx;
+              const isThumbVideo = Boolean(item.isVideo || item.mimeType?.startsWith('video/'));
+              const thumbSrc =
+                isThumbVideo && item.url && !item.url.includes('#') ? `${item.url}#t=0.1` : item.url;
               return (
                 <button
                   key={item.id}
@@ -318,19 +322,34 @@ export default function AttachmentPreviewModal({
                   }}
                   type="button"
                   onClick={() => onSelectGalleryItem?.(item)}
-                  title={item.fileName || `Photo ${idx + 1}`}
-                  className={`shrink-0 w-12 h-12 sm:w-14 sm:h-14 rounded-lg overflow-hidden border-2 transition-all bg-slate-100 dark:bg-slate-800 cursor-pointer ${
+                  title={item.fileName || (isThumbVideo ? `Video ${idx + 1}` : `Photo ${idx + 1}`)}
+                  className={`relative shrink-0 w-12 h-12 sm:w-14 sm:h-14 rounded-lg overflow-hidden border-2 transition-all bg-slate-900/15 dark:bg-slate-800 cursor-pointer ${
                     isCurrent
                       ? 'border-emerald-500 ring-2 ring-emerald-500/30 scale-[1.03]'
                       : 'border-transparent opacity-70 hover:opacity-100 hover:border-slate-300 dark:hover:border-slate-600'
                   }`}
                 >
-                  <img
-                    src={item.url}
-                    alt={item.fileName || `Photo ${idx + 1}`}
-                    className="w-full h-full object-cover"
-                    loading="lazy"
-                  />
+                  {isThumbVideo ? (
+                    <>
+                      <video
+                        src={thumbSrc}
+                        muted
+                        playsInline
+                        preload="metadata"
+                        className="w-full h-full object-cover pointer-events-none"
+                      />
+                      <span className="absolute inset-0 flex items-center justify-center bg-black/25">
+                        <Play className="w-4 h-4 text-white fill-white drop-shadow" />
+                      </span>
+                    </>
+                  ) : (
+                    <img
+                      src={item.url}
+                      alt={item.fileName || `Photo ${idx + 1}`}
+                      className="w-full h-full object-cover"
+                      loading="lazy"
+                    />
+                  )}
                 </button>
               );
             })}
