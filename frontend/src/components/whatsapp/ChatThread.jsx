@@ -1693,7 +1693,7 @@ export default function ChatThread({
                 }
               }
             }}
-            className={`block w-full px-3 sm:px-4 py-1.5 md:py-2.5 text-base md:text-xs placeholder:text-xs placeholder:leading-normal leading-snug rounded-xl border focus:outline-none focus:ring-2 text-slate-800 dark:text-slate-200 resize-none max-h-32 overflow-y-hidden ${
+            className={`block w-full px-3 sm:px-4 py-2 md:py-2.5 text-[13px] md:text-xs placeholder:text-xs placeholder:leading-normal leading-snug rounded-xl border focus:outline-none focus:ring-2 text-slate-800 dark:text-slate-200 resize-none max-h-32 overflow-y-hidden ${
               internalNoteMode
                 ? 'bg-amber-50/70 dark:bg-amber-950/30 border-amber-300 dark:border-amber-700 focus:ring-amber-500'
                 : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 focus:ring-emerald-500'

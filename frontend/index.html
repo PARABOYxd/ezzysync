@@ -3,6 +3,12 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
+    <script>
+      if (/iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) {
+        var vp = document.querySelector('meta[name="viewport"]');
+        if (vp && vp.content.indexOf('maximum-scale') === -1) vp.content += ', maximum-scale=1.0';
+      }
+    </script>
     <meta name="theme-color" content="#f97316" />
     <meta name="description" content="EzzySync CRM — manage leads, itineraries, invoices, and WhatsApp updates for your travel agency." />
     <meta name="robots" content="index, follow" />
