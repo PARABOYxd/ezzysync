@@ -247,13 +247,15 @@ async function syncAllocationsFromBooking(tenantId, bookingObj, actor = 'System'
     const rates = ratesMap.get(String(s.hotelId)) || [];
     const quote = computeRateQuote(hotel, s.roomCategory, s.checkIn, s.checkOut, rates);
     const nights = Math.max(1, quote.nights);
+    const hasCustomRate = s.customRoomRate !== null && Number.isFinite(s.customRoomRate);
     const rackRatePerNight = quote.avgSellingRate;
-    const customRatePerNight = s.customRoomRate !== null && Number.isFinite(s.customRoomRate)
+    const customRatePerNight = hasCustomRate
       ? Math.max(0, s.customRoomRate)
       : rackRatePerNight;
     const costPerNight = quote.avgCostRate;
-    const totalRevenue = customRatePerNight * nights * s.roomsCount;
-    const totalCost = costPerNight * nights * s.roomsCount;
+    // Use exact summed nightly totals when no per-night custom override was supplied so multi-season averages never drift by ₹1
+    const totalRevenue = (hasCustomRate ? customRatePerNight * nights : quote.totalRackRate) * s.roomsCount;
+    const totalCost = quote.totalCost * s.roomsCount;
 
     const allocStatus = s.hotelBookingStatus === 'Confirmed' || ['Booked', 'Completed'].includes(bookingObj.travelStatus)
       ? 'Confirmed'
@@ -343,20 +345,26 @@ async function createManualAllocation(tenantId, hotelId, payload = {}, actor = '
   }
 
   const nights = Math.max(1, avail.rateQuote.nights);
+  const hasCustomRate = payload.customRatePerNight !== undefined && payload.customRatePerNight !== '' && payload.customRatePerNight !== null;
+  const hasCustomCost = payload.costPerNight !== undefined && payload.costPerNight !== '' && payload.costPerNight !== null;
   const rackRatePerNight = sourceType === 'blocked' ? 0 : avail.rateQuote.avgSellingRate;
   const customRatePerNight = sourceType === 'blocked'
     ? 0
-    : payload.customRatePerNight !== undefined && payload.customRatePerNight !== '' && payload.customRatePerNight !== null
+    : hasCustomRate
       ? Math.max(0, Number(payload.customRatePerNight) || 0)
       : rackRatePerNight;
   const costPerNight = sourceType === 'blocked'
     ? 0
-    : payload.costPerNight !== undefined && payload.costPerNight !== '' && payload.costPerNight !== null
+    : hasCustomCost
       ? Math.max(0, Number(payload.costPerNight) || 0)
       : avail.rateQuote.avgCostRate;
 
-  const totalRevenue = customRatePerNight * nights * roomsCount;
-  const totalCost = costPerNight * nights * roomsCount;
+  const totalRevenue = sourceType === 'blocked'
+    ? 0
+    : (hasCustomRate ? customRatePerNight * nights : avail.rateQuote.totalRackRate) * roomsCount;
+  const totalCost = sourceType === 'blocked'
+    ? 0
+    : (hasCustomCost ? costPerNight * nights : avail.rateQuote.totalCost) * roomsCount;
   const netProfit = totalRevenue - totalCost;
   const amountPaid = Math.max(0, Number(payload.amountPaid || 0) || 0);
   const paymentStatus = sourceType === 'blocked'
