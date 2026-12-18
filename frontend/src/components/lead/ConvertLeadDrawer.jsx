@@ -8,6 +8,7 @@ import { Calendar, Users, IndianRupee, MapPin, User, Mail, Navigation, Home } fr
 import * as leadService from '../../services/leadService';
 import * as quotationService from '../../services/quotationService';
 import * as hotelService from '../../services/hotelService';
+import { MEAL_PLAN_OPTIONS } from '../../services/hotelService';
 import RoomAvailabilityStrip from '../hotel/RoomAvailabilityStrip.jsx';
 import { useToast } from '../../hooks/useToast.jsx';
 import { quotationRef } from '../../utils/quotationRef';
@@ -511,24 +512,12 @@ export default function ConvertLeadDrawer({ open, onClose, lead, onConverted }) 
                       value={hotelStay.roomsCount}
                       onChange={(e) => setHotelStay((p) => ({ ...p, roomsCount: Math.max(1, Number.parseInt(e.target.value || 1, 10) || 1) }))}
                     />
-                    {unitLabels.length > 0 ? (
-                      <Select
-                        label="Room No."
-                        value={hotelStay.roomUnit}
-                        onChange={(e) => setHotelStay((p) => ({ ...p, roomUnit: e.target.value }))}
-                        options={[
-                          { value: '', label: 'Auto (Pool)' },
-                          ...unitLabels.map((u) => ({ value: u, label: `Room ${u}` })),
-                        ]}
-                      />
-                    ) : (
-                      <Select
-                        label="Meal Plan"
-                        value={hotelStay.mealPlan}
-                        onChange={(e) => setHotelStay((p) => ({ ...p, mealPlan: e.target.value }))}
-                        options={['EP', 'CP', 'MAP', 'AP']}
-                      />
-                    )}
+                    <Select
+                      label="Meal Plan"
+                      value={hotelStay.mealPlan}
+                      onChange={(e) => setHotelStay((p) => ({ ...p, mealPlan: e.target.value }))}
+                      options={MEAL_PLAN_OPTIONS}
+                    />
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     <Input
@@ -546,6 +535,17 @@ export default function ConvertLeadDrawer({ open, onClose, lead, onConverted }) 
                     />
                   </div>
                 </FormRow>
+                {unitLabels.length > 0 && (
+                  <Select
+                    label="Specific Room Number (Optional)"
+                    value={hotelStay.roomUnit}
+                    onChange={(e) => setHotelStay((p) => ({ ...p, roomUnit: e.target.value }))}
+                    options={[
+                      { value: '', label: 'Auto (Assign from available pool)' },
+                      ...unitLabels.map((u) => ({ value: u, label: `Room ${u}` })),
+                    ]}
+                  />
+                )}
                 <RoomAvailabilityStrip
                   hotel={selectedHotel}
                   roomCategory={hotelStay.roomCategory}

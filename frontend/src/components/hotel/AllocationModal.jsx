@@ -6,6 +6,7 @@ import Select from '../ui/Select.jsx';
 import Button from '../ui/Button.jsx';
 import RoomAvailabilityStrip from './RoomAvailabilityStrip.jsx';
 import * as hotelService from '../../services/hotelService';
+import { MEAL_PLAN_OPTIONS } from '../../services/hotelService';
 import { useToast } from '../../hooks/useToast.jsx';
 import { useConfirm } from '../../hooks/useConfirm.jsx';
 
@@ -16,8 +17,13 @@ const SOURCE_OPTIONS = [
   { id: 'blocked', label: 'Block / Maint.', icon: Wrench, hint: 'Repair or owner block' },
 ];
 
-const STATUS_OPTIONS = ['Hold', 'Confirmed', 'Checked-In', 'Checked-Out', 'Cancelled'];
-const MEAL_PLANS = ['EP', 'CP', 'MAP', 'AP'];
+const STATUS_OPTIONS = [
+  { value: 'Hold', label: 'Hold (Tentative · Reserves Room)' },
+  { value: 'Confirmed', label: 'Confirmed (Booked)' },
+  { value: 'Checked-In', label: 'Checked-In (Guest Staying)' },
+  { value: 'Checked-Out', label: 'Checked-Out (Stay Completed)' },
+  { value: 'Cancelled', label: 'Cancelled (Frees Room)' },
+];
 
 export default function AllocationModal({
   open,
@@ -268,29 +274,16 @@ export default function AllocationModal({
             value={form.roomsCount}
             onChange={(e) => setForm((p) => ({ ...p, roomsCount: Math.max(1, Number.parseInt(e.target.value || 1, 10) || 1) }))}
           />
-          {unitLabels.length > 0 ? (
-            <Select
-              label="Room Number"
-              disabled={!canEdit}
-              value={form.roomUnit}
-              onChange={(e) => setForm((p) => ({ ...p, roomUnit: e.target.value }))}
-              options={[
-                { value: '', label: 'Auto / Pool' },
-                ...unitLabels.map((u) => ({ value: u, label: `Room ${u}` })),
-              ]}
-            />
-          ) : (
-            <Select
-              label="Status"
-              disabled={!canEdit}
-              value={form.status}
-              onChange={(e) => setForm((p) => ({ ...p, status: e.target.value }))}
-              options={STATUS_OPTIONS}
-            />
-          )}
+          <Select
+            label="Status"
+            disabled={!canEdit}
+            value={form.status}
+            onChange={(e) => setForm((p) => ({ ...p, status: e.target.value }))}
+            options={STATUS_OPTIONS}
+          />
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className={`grid grid-cols-1 ${unitLabels.length > 0 ? 'sm:grid-cols-4' : 'sm:grid-cols-3'} gap-3`}>
           <Input
             label="Check-In Date *"
             type="date"
@@ -306,21 +299,23 @@ export default function AllocationModal({
             value={form.checkOut}
             onChange={(e) => setForm((p) => ({ ...p, checkOut: e.target.value }))}
           />
-          {unitLabels.length > 0 ? (
+          <Select
+            label="Meal Plan"
+            disabled={!canEdit || isBlocked}
+            value={form.mealPlan}
+            onChange={(e) => setForm((p) => ({ ...p, mealPlan: e.target.value }))}
+            options={MEAL_PLAN_OPTIONS}
+          />
+          {unitLabels.length > 0 && (
             <Select
-              label="Status"
+              label="Room Number"
               disabled={!canEdit}
-              value={form.status}
-              onChange={(e) => setForm((p) => ({ ...p, status: e.target.value }))}
-              options={STATUS_OPTIONS}
-            />
-          ) : (
-            <Select
-              label="Meal Plan"
-              disabled={!canEdit || isBlocked}
-              value={form.mealPlan}
-              onChange={(e) => setForm((p) => ({ ...p, mealPlan: e.target.value }))}
-              options={MEAL_PLANS}
+              value={form.roomUnit}
+              onChange={(e) => setForm((p) => ({ ...p, roomUnit: e.target.value }))}
+              options={[
+                { value: '', label: 'Auto / Pool' },
+                ...unitLabels.map((u) => ({ value: u, label: `Room ${u}` })),
+              ]}
             />
           )}
         </div>

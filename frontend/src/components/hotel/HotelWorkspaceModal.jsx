@@ -20,7 +20,8 @@ export default function HotelWorkspaceModal({ open, onClose, hotel, canEdit = fa
   const [allocModalOpen, setAllocModalOpen] = useState(false);
   const [editingAlloc, setEditingAlloc] = useState(null);
   const [allocDefaults, setAllocDefaults] = useState(null);
-  const [form, setForm] = useState({
+  const [editingRateId, setEditingRateId] = useState(null);
+  const emptySeasonForm = {
     seasonName: '',
     roomType: '',
     startDate: '',
@@ -29,8 +30,14 @@ export default function HotelWorkspaceModal({ open, onClose, hotel, canEdit = fa
     sellingPrice: '',
     costPrice: '',
     percentDelta: '',
-  });
+  };
+  const [form, setForm] = useState(emptySeasonForm);
   const toast = useToast();
+
+  const resetSeasonForm = () => {
+    setEditingRateId(null);
+    setForm(emptySeasonForm);
+  };
 
   const loadWorkspace = () => {
     if (!hotel?.id) return;
@@ -48,6 +55,7 @@ export default function HotelWorkspaceModal({ open, onClose, hotel, canEdit = fa
   useEffect(() => {
     if (open && hotel?.id) {
       setTab('calendar');
+      resetSeasonForm();
       loadWorkspace();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -58,6 +66,20 @@ export default function HotelWorkspaceModal({ open, onClose, hotel, canEdit = fa
   const roomTypes = (hotel.rooms_and_rates || [])
     .map((r) => r.roomType)
     .filter(Boolean);
+
+  const startEditRate = (r) => {
+    setEditingRateId(r.id);
+    setForm({
+      seasonName: r.season_name || '',
+      roomType: r.room_type || '',
+      startDate: String(r.start_date || '').slice(0, 10),
+      endDate: String(r.end_date || '').slice(0, 10),
+      adjustmentType: r.adjustment_type === 'percent' ? 'percent' : 'fixed',
+      sellingPrice: r.selling_price !== null && r.selling_price !== undefined ? String(r.selling_price) : '',
+      costPrice: r.cost_price !== null && r.cost_price !== undefined ? String(r.cost_price) : '',
+      percentDelta: r.percent_delta !== null && r.percent_delta !== undefined ? String(r.percent_delta) : '',
+    });
+  };
 
   const handleAddSeason = async (e) => {
     e.preventDefault();
@@ -72,6 +94,7 @@ export default function HotelWorkspaceModal({ open, onClose, hotel, canEdit = fa
     setSaving(true);
     try {
       await hotelService.saveSeasonalRate(hotel.id, {
+        ...(editingRateId ? { id: editingRateId } : {}),
         seasonName: form.seasonName.trim(),
         roomType: form.roomType,
         startDate: form.startDate,
@@ -81,17 +104,8 @@ export default function HotelWorkspaceModal({ open, onClose, hotel, canEdit = fa
         costPrice: form.costPrice !== '' ? form.costPrice : null,
         percentDelta: form.adjustmentType === 'percent' ? form.percentDelta : 0,
       });
-      toast.success('Seasonal rate rule saved.');
-      setForm({
-        seasonName: '',
-        roomType: '',
-        startDate: '',
-        endDate: '',
-        adjustmentType: 'fixed',
-        sellingPrice: '',
-        costPrice: '',
-        percentDelta: '',
-      });
+      toast.success(editingRateId ? 'Seasonal rate rule updated.' : 'Seasonal rate rule saved.');
+      resetSeasonForm();
       loadWorkspace();
       onChanged?.();
     } catch (err) {
@@ -186,7 +200,25 @@ export default function HotelWorkspaceModal({ open, onClose, hotel, canEdit = fa
                   onSubmit={handleAddSeason}
                   className="p-3.5 rounded-2xl bg-slate-50/70 dark:bg-zinc-900/50 border border-slate-200/80 dark:border-zinc-800 space-y-3"
                 >
-                  <h4 className="text-xs font-bold text-slate-700 dark:text-zinc-200">Add Seasonal / Peak Tariff Rule</h4>
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <h4 className="text-xs font-bold text-slate-700 dark:text-zinc-200">
+                        {editingRateId ? 'Edit Seasonal / Peak Tariff Rule' : 'Add Seasonal / Peak Tariff Rule'}
+                      </h4>
+                      <p className="text-[11px] text-slate-400">
+                        Override base selling rate &amp; optional vendor/op cost for peak or off-season dates.
+                      </p>
+                    </div>
+                    {editingRateId && (
+                      <button
+                        type="button"
+                        onClick={resetSeasonForm}
+                        className="text-xs font-semibold text-slate-500 hover:text-slate-800 dark:hover:text-zinc-200 px-2 py-1 rounded-lg hover:bg-slate-200/60 dark:hover:bg-zinc-800 cursor-pointer"
+                      >
+                        Cancel Edit
+                      </button>
+                    )}
+                  </div>
                   <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
                     <Input
                       label="Season Name *"
@@ -254,7 +286,8 @@ export default function HotelWorkspaceModal({ open, onClose, hotel, canEdit = fa
                       onChange={(e) => setForm((p) => ({ ...p, costPrice: e.target.value }))}
                     />
                     <Button type="submit" disabled={saving} className="w-full">
-                      <Plus size={14} /> {saving ? 'Saving...' : 'Add Rule'}
+                      {editingRateId ? <Edit3 size={14} /> : <Plus size={14} />}
+                      {saving ? 'Saving...' : editingRateId ? 'Update Rule' : 'Add Rule'}
                     </Button>
                   </div>
                 </form>
@@ -293,14 +326,24 @@ export default function HotelWorkspaceModal({ open, onClose, hotel, canEdit = fa
                           )}
                         </div>
                         {canEdit && (
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteRate(r.id)}
-                            className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition"
-                            title="Delete seasonal rule"
-                          >
-                            <Trash2 size={14} />
-                          </button>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => startEditRate(r)}
+                              className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-zinc-800 transition cursor-pointer"
+                              title="Edit seasonal rule"
+                            >
+                              <Edit3 size={14} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteRate(r.id)}
+                              className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition cursor-pointer"
+                              title="Delete seasonal rule"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
                         )}
                       </div>
                     </div>

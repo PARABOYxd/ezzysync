@@ -1,5 +1,12 @@
 import api from './api';
 
+export const MEAL_PLAN_OPTIONS = [
+  { value: 'EP', label: 'Room Only (No Meals · EP)' },
+  { value: 'CP', label: 'Room + Breakfast (CP)' },
+  { value: 'MAP', label: 'Breakfast + Dinner (MAP)' },
+  { value: 'AP', label: 'All Meals — B/L/D (AP)' },
+];
+
 export const getHotels = (search = '', propertyType = '') =>
   api.get('/hotels', { params: { search, ...(propertyType ? { propertyType } : {}) } }).then((r) => r.data.hotels);
 

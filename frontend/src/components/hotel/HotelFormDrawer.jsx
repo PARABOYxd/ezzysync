@@ -375,8 +375,8 @@ export default function HotelFormDrawer({ open, onClose, hotel, onSaved }) {
                   </button>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
-                  <div className="sm:col-span-5">
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+                  <div className="sm:col-span-6">
                     <Input
                       label="Room Type *"
                       placeholder="e.g. Double Sharing Deluxe"
@@ -384,9 +384,9 @@ export default function HotelFormDrawer({ open, onClose, hotel, onSaved }) {
                       onChange={(e) => handleRoomChange(idx, 'roomType', e.target.value)}
                     />
                   </div>
-                  <div className="sm:col-span-2">
+                  <div className="sm:col-span-3">
                     <Input
-                      label="Total Rooms"
+                      label="Rooms"
                       type="number"
                       min={1}
                       max={500}
@@ -394,7 +394,7 @@ export default function HotelFormDrawer({ open, onClose, hotel, onSaved }) {
                       onChange={(e) => handleRoomChange(idx, 'totalRooms', e.target.value)}
                     />
                   </div>
-                  <div className="sm:col-span-2">
+                  <div className="sm:col-span-3">
                     <Input
                       label="Max Pax"
                       type="number"
@@ -404,51 +404,46 @@ export default function HotelFormDrawer({ open, onClose, hotel, onSaved }) {
                       onChange={(e) => handleRoomChange(idx, 'capacity', e.target.value)}
                     />
                   </div>
-                  <div className="sm:col-span-3 flex gap-2">
-                    <Input
-                      label={isOwn ? 'Op. Cost ₹' : 'Vendor Cost ₹'}
-                      type="number"
-                      min={0}
-                      placeholder="0"
-                      value={room.costPrice}
-                      onChange={(e) => handleRoomChange(idx, 'costPrice', e.target.value)}
-                    />
-                  </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
-                  <div className="sm:col-span-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                  <Input
+                    label={isOwn ? 'Operating Cost (₹/night)' : 'Vendor Cost (₹/night)'}
+                    type="number"
+                    min={0}
+                    placeholder="0"
+                    value={room.costPrice}
+                    onChange={(e) => handleRoomChange(idx, 'costPrice', e.target.value)}
+                  />
+                  <Input
+                    label="Selling Rate (₹/night)"
+                    type="number"
+                    min={0}
+                    placeholder="Optional e.g. 3200"
+                    value={room.sellingPrice}
+                    onChange={(e) => handleRoomChange(idx, 'sellingPrice', e.target.value)}
+                  />
+                </div>
+
+                <div className="flex items-end gap-2">
+                  <div className="flex-1">
                     <Input
-                      label="Selling Rate ₹/n"
-                      type="number"
-                      min={0}
-                      placeholder="e.g. 3200"
-                      value={room.sellingPrice}
-                      onChange={(e) => handleRoomChange(idx, 'sellingPrice', e.target.value)}
+                      label="Room Numbers (Optional)"
+                      placeholder={isOwn ? 'e.g. 101, 102, 103' : 'Optional allotment IDs (comma-separated)'}
+                      value={room.unitLabelsText}
+                      onChange={(e) => handleRoomChange(idx, 'unitLabelsText', e.target.value)}
                     />
                   </div>
-                  <div className="sm:col-span-9">
-                    <div className="flex items-end gap-2">
-                      <div className="flex-1">
-                        <Input
-                          label="Room Numbers (Optional — comma-separated)"
-                          placeholder={isOwn ? 'e.g. 101, 102, 103' : 'Optional allotment IDs'}
-                          value={room.unitLabelsText}
-                          onChange={(e) => handleRoomChange(idx, 'unitLabelsText', e.target.value)}
-                        />
-                      </div>
-                      {isOwn && (
-                        <button
-                          type="button"
-                          onClick={() => handleAutoUnits(idx)}
-                          className="mb-0.5 px-2.5 py-2 rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-[11px] font-semibold text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 transition shrink-0 inline-flex items-center gap-1"
-                          title="Auto-generate room numbers matching Total Rooms count"
-                        >
-                          <Sparkles size={12} /> Auto
-                        </button>
-                      )}
-                    </div>
-                  </div>
+                  {isOwn && (
+                    <button
+                      type="button"
+                      onClick={() => handleAutoUnits(idx)}
+                      className="px-3 py-2.5 rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-semibold text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 transition shrink-0 inline-flex items-center gap-1 cursor-pointer"
+                      title="Auto-generate room numbers matching Rooms count"
+                    >
+                      <Sparkles size={13} /> Auto
+                    </button>
+                  )}
                 </div>
 
                 {/* Room Photos Uploader */}
