@@ -421,6 +421,7 @@ export default function BookingFormDrawer({ open, onClose, onSaved, booking }) {
               hotels={hotels}
               batches={batches}
               teamMembers={teamMembers}
+              bookingId={booking?.id || null}
               largeGroupConfirmed={largeGroupConfirmed}
               setLargeGroupConfirmed={setLargeGroupConfirmed}
             />

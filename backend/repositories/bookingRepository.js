@@ -191,20 +191,26 @@ function normalizeHotelsStay(data) {
     list = [{
       hotelId: data.hotelId,
       roomCategory: data.roomCategory || '',
+      roomUnit: data.roomUnit || '',
+      roomsCount: Math.max(1, Number.parseInt(data.roomsCount || 1, 10) || 1),
       mealPlan: data.mealPlan || 'CP',
       hotelCheckIn: data.hotelCheckIn || null,
       hotelCheckOut: data.hotelCheckOut || null,
       hotelBookingStatus: data.hotelBookingStatus || 'Pending',
       hotelConfirmationNo: data.hotelConfirmationNo || '',
+      customRoomRate: data.customRoomRate ?? null,
     }];
   } else if (list.length > 0) {
     if (data.hotelId !== undefined) list[0].hotelId = data.hotelId;
     if (data.roomCategory !== undefined) list[0].roomCategory = data.roomCategory;
+    if (data.roomUnit !== undefined) list[0].roomUnit = data.roomUnit;
+    if (data.roomsCount !== undefined) list[0].roomsCount = Math.max(1, Number.parseInt(data.roomsCount || 1, 10) || 1);
     if (data.mealPlan !== undefined) list[0].mealPlan = data.mealPlan;
     if (data.hotelCheckIn !== undefined) list[0].hotelCheckIn = data.hotelCheckIn;
     if (data.hotelCheckOut !== undefined) list[0].hotelCheckOut = data.hotelCheckOut;
     if (data.hotelBookingStatus !== undefined) list[0].hotelBookingStatus = data.hotelBookingStatus;
     if (data.hotelConfirmationNo !== undefined) list[0].hotelConfirmationNo = data.hotelConfirmationNo;
+    if (data.customRoomRate !== undefined) list[0].customRoomRate = data.customRoomRate;
   }
   return list;
 }

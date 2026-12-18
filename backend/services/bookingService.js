@@ -123,6 +123,12 @@ async function createBooking(tenantId, data, createdBy) {
   );
 
   const bookingObj = rowToBooking(row);
+  try {
+    const hotelService = require('./hotelService');
+    await hotelService.syncAllocationsFromBooking(tenantId, bookingObj, createdBy);
+  } catch (allocErr) {
+    logger.warn({ err: allocErr, bookingId: bookingObj.bookingId }, 'Failed to sync hotel room allocations on booking create');
+  }
   if (bookingObj.travelStatus === 'Booked') {
     if (bookingObj.departure && bookingObj.departure.slice(0, 10) < istTodayStr()) {
       lastAutoCompletedIstDateByTenant.delete(tenantId);
@@ -238,6 +244,12 @@ async function updateBooking(tenantId, bookingId, updates, updatedByUser) {
   }
 
   const updatedBooking = rowToBooking(row);
+  try {
+    const hotelService = require('./hotelService');
+    await hotelService.syncAllocationsFromBooking(tenantId, updatedBooking, updatedByUser);
+  } catch (allocErr) {
+    logger.warn({ err: allocErr, bookingId: updatedBooking.bookingId }, 'Failed to sync hotel room allocations on booking update');
+  }
   if (updatedBooking.travelStatus === 'Booked') {
     if (updatedBooking.departure && updatedBooking.departure.slice(0, 10) < istTodayStr()) {
       lastAutoCompletedIstDateByTenant.delete(tenantId);

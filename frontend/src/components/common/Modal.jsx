@@ -4,7 +4,7 @@ import { X } from 'lucide-react';
 
 export default function Modal({ open, onClose, title, children, size = 'md', zIndex = 'z-[60]' }) {
   if (!open) return null;
-  const widths = { sm: 'max-w-sm', md: 'max-w-lg', lg: 'max-w-2xl', xl: 'max-w-4xl' };
+  const widths = { sm: 'max-w-sm', md: 'max-w-lg', lg: 'max-w-2xl', xl: 'max-w-4xl', '2xl': 'max-w-6xl' };
 
   return createPortal(
     <div className={`fixed inset-0 ${zIndex} flex items-center justify-center p-2.5 sm:p-4 animate-in fade-in duration-200`}>
