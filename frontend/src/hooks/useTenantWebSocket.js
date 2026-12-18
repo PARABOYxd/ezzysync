@@ -159,13 +159,21 @@ export function useTenantWebSocket(onMessage) {
       }
     };
 
+    const handlePageHide = () => {
+      closeSharedSocket();
+    };
+
     window.addEventListener('online', handleResume);
+    window.addEventListener('pageshow', handleResume);
+    window.addEventListener('pagehide', handlePageHide);
     document.addEventListener('visibilitychange', handleResume);
     connectSocket();
 
     return () => {
       listeners.delete(listener);
       window.removeEventListener('online', handleResume);
+      window.removeEventListener('pageshow', handleResume);
+      window.removeEventListener('pagehide', handlePageHide);
       document.removeEventListener('visibilitychange', handleResume);
       if (listeners.size === 0) {
         activeTenantId = null;

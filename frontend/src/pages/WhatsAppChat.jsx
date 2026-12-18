@@ -1254,10 +1254,6 @@ export default function WhatsAppChat() {
             onBack={() => (returnTarget ? navigate(returnTarget.to) : setMobileView('list'))}
             backTarget={returnTarget}
             onOpenInfo={() => setMobileView('info')}
-            onOpenQuickDetails={() => {
-              setWorkspaceTab('details');
-              setMobileView('info');
-            }}
             headerExtra={
               <LeadQuickControls
                 chat={selectedChat}

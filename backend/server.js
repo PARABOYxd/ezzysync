@@ -185,7 +185,8 @@ app.use('/media', cors(), allowMediaFraming, async (req, res, next) => {
     const safeFileName = path.basename(key).replace(/["\r\n]/g, '');
     res.setHeader('Content-Type', file.contentType);
     if (safeFileName) {
-      res.setHeader('Content-Disposition', `inline; filename="${safeFileName}"`);
+      const disposition = req.query.download === '1' ? 'attachment' : 'inline';
+      res.setHeader('Content-Disposition', `${disposition}; filename="${safeFileName}"`);
     }
     res.setHeader(
       'Cache-Control',

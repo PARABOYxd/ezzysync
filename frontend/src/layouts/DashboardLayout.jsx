@@ -63,6 +63,34 @@ export default function DashboardLayout() {
     if (mainRef.current) mainRef.current.scrollTop = 0;
   }, [location.pathname]);
 
+  // Pin mobile/PWA shell to visualViewport height so opening the keyboard on
+  // iOS/Android shrinks only the scroll/chat area without pushing Topbar/headers off-screen.
+  const [viewportBox, setViewportBox] = useState(null);
+  useEffect(() => {
+    const vv = typeof window !== 'undefined' ? window.visualViewport : null;
+    if (!vv) return undefined;
+    const syncViewport = () => {
+      if (window.innerWidth >= 768) {
+        setViewportBox(null);
+        return;
+      }
+      if (window.scrollY !== 0) window.scrollTo(0, 0);
+      setViewportBox({
+        height: Math.round(vv.height),
+        top: Math.max(0, Math.round(vv.offsetTop)),
+      });
+    };
+    syncViewport();
+    vv.addEventListener('resize', syncViewport);
+    vv.addEventListener('scroll', syncViewport);
+    window.addEventListener('resize', syncViewport);
+    return () => {
+      vv.removeEventListener('resize', syncViewport);
+      vv.removeEventListener('scroll', syncViewport);
+      window.removeEventListener('resize', syncViewport);
+    };
+  }, []);
+
   useTenantWebSocket((msg) => {
     if (msg?.type === 'WHATSAPP_AI_TYPING') {
       if (msg.typing) {
@@ -104,10 +132,12 @@ export default function DashboardLayout() {
   };
 
   return (
-    // h-dvh, not h-screen: on iPhone 100vh is taller than the visible area,
-    // so the whole shell scrolled as well as <main> and the two fought -
-    // scroll down worked, scrolling back up got stuck.
-    <div className="flex h-dvh overflow-hidden bg-[var(--bg-page)] text-[var(--text-main)]">
+    // h-dvh on desktop; visualViewport-pinned fixed box on mobile so software
+    // keyboards never push the Topbar or chat header above the screen.
+    <div
+      style={viewportBox ? { height: `${viewportBox.height}px`, top: `${viewportBox.top}px` } : undefined}
+      className={`flex ${viewportBox ? 'fixed inset-x-0' : 'h-dvh'} overflow-hidden bg-[var(--bg-page)] text-[var(--text-main)]`}
+    >
       <Sidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
         <ImpersonationBanner />

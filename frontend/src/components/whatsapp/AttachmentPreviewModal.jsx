@@ -1,5 +1,6 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { X, Send, Download, FileText, Loader2, ExternalLink, Paperclip, Plus } from 'lucide-react';
+import { downloadMediaFile } from '../../utils/downloadMedia.js';
 
 /**
  * Centred attachment viewer, used for both halves of the job:
@@ -37,6 +38,8 @@ export default function AttachmentPreviewModal({
   onClose,
   sending = false,
 }) {
+  const [downloading, setDownloading] = useState(false);
+
   // Escape closes, and the page behind must not scroll with the overlay open.
   useEffect(() => {
     if (!open) return;
@@ -81,17 +84,27 @@ export default function AttachmentPreviewModal({
 
   const kindLabel = isImage ? 'Photo' : isPdf ? 'PDF' : isVideo ? 'Video' : isAudio ? 'Audio' : 'Document';
 
+  const handleDownload = async () => {
+    if (!shownUrl || downloading) return;
+    setDownloading(true);
+    try {
+      await downloadMediaFile(shownUrl, shownName || 'attachment');
+    } finally {
+      setDownloading(false);
+    }
+  };
+
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/70 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/70 backdrop-blur-sm"
       onClick={() => !sending && onClose?.()}
     >
       <div
-        className="relative w-full max-w-2xl max-h-[88vh] flex flex-col bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden"
+        className="relative w-full max-w-2xl max-h-[92dvh] sm:max-h-[88vh] flex flex-col bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40 shrink-0">
+        <div className="flex items-center justify-between gap-3 px-3.5 sm:px-5 py-3 border-b border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="p-2 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 shrink-0">
               <Paperclip className="w-4 h-4" />
@@ -119,14 +132,15 @@ export default function AttachmentPreviewModal({
               </a>
             )}
             {mode === 'view' && shownUrl && (
-              <a
-                href={shownUrl}
-                download={shownName}
+              <button
+                type="button"
+                onClick={handleDownload}
+                disabled={downloading}
                 title="Download"
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 transition-colors cursor-pointer"
               >
-                <Download className="w-4 h-4" />
-              </a>
+                {downloading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
+              </button>
             )}
             <button
               type="button"
@@ -241,14 +255,14 @@ export default function AttachmentPreviewModal({
               e.preventDefault();
               if (!sending) onSend?.();
             }}
-            className="shrink-0 px-4 py-3 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center gap-2"
+            className="shrink-0 px-2.5 sm:px-4 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] sm:py-3 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center gap-1.5 sm:gap-2"
           >
             {files.length === 1 && files.length < maxFiles && (
               <button
                 type="button"
                 onClick={onAddFiles}
                 title="Add more files"
-                className="shrink-0 p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-400 hover:text-emerald-600 hover:border-emerald-400 transition-colors"
+                className="shrink-0 p-2 sm:p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-400 hover:text-emerald-600 hover:border-emerald-400 transition-colors"
               >
                 <Plus className="w-4 h-4" />
               </button>
@@ -259,7 +273,7 @@ export default function AttachmentPreviewModal({
               onClick={onDiscardAll}
               disabled={sending}
               title={files.length > 1 ? 'Discard all attachments' : 'Discard this attachment'}
-              className="shrink-0 px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:text-rose-600 hover:border-rose-300 dark:hover:border-rose-800 disabled:opacity-50 text-xs font-medium transition-colors"
+              className="shrink-0 px-2.5 sm:px-3 py-2 sm:py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:text-rose-600 hover:border-rose-300 dark:hover:border-rose-800 disabled:opacity-50 text-xs font-medium transition-colors"
             >
               Discard
             </button>
@@ -270,12 +284,12 @@ export default function AttachmentPreviewModal({
               value={caption}
               onChange={(e) => onCaptionChange?.(e.target.value)}
               placeholder="Add a caption (optional)…"
-              className="flex-1 px-4 py-2.5 text-xs rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              className="min-w-0 flex-1 px-3 sm:px-4 py-2 sm:py-2.5 text-base md:text-xs rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500"
             />
             <button
               type="submit"
               disabled={sending}
-              className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white text-xs font-semibold flex items-center gap-1.5 shadow-md shadow-emerald-500/20 transition-all"
+              className="shrink-0 whitespace-nowrap px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white text-xs font-semibold flex items-center gap-1.5 shadow-md shadow-emerald-500/20 transition-all cursor-pointer"
             >
               {sending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
               <span>{sending ? 'Sending…' : files.length > 1 ? `Send ${files.length}` : 'Send'}</span>
