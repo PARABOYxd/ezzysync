@@ -58,8 +58,8 @@ export default function LeadPoolDrawer({ isOpen, onClose, onLeadClaimed, onPoolC
       {/* Invisible backdrop to capture outside clicks */}
       <div className="fixed inset-0 z-40 cursor-default" onClick={onClose} />
 
-      {/* Floating Dropdown Card */}
-      <div role="dialog" aria-label="New leads pool" className="absolute right-0 top-full mt-2.5 z-50 w-[min(20rem,calc(100vw-1.5rem))] bg-white dark:bg-zinc-900 border border-slate-200/80 dark:border-zinc-800 rounded-2xl shadow-xl flex flex-col overflow-hidden max-h-[380px] animate-[fadeIn_0.15s_ease-out]">
+      {/* Floating Dropdown Card — centered sheet on mobile, anchored popover on desktop */}
+      <div role="dialog" aria-label="New leads pool" className="fixed inset-x-3 top-14 sm:inset-x-auto sm:absolute sm:right-0 sm:top-full sm:mt-2.5 z-50 sm:w-80 bg-white dark:bg-zinc-900 border border-slate-200/80 dark:border-zinc-800 rounded-2xl shadow-xl flex flex-col overflow-hidden max-h-[380px] animate-[fadeIn_0.15s_ease-out]">
         <div className="px-4 py-3 border-b border-slate-100 dark:border-zinc-800 flex items-center justify-between bg-slate-50/80 dark:bg-zinc-900">
           <h2 className="text-xs font-bold text-slate-800 dark:text-zinc-200">New Leads Pool</h2>
           <button 

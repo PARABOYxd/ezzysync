@@ -9,7 +9,6 @@ import LeadFormDrawer from '../components/lead/LeadFormDrawer.jsx';
 import LeadViewDrawer from '../components/lead/LeadViewDrawer.jsx';
 import ConvertLeadDrawer from '../components/lead/ConvertLeadDrawer.jsx';
 import ConfirmDialog from '../components/common/ConfirmDialog.jsx';
-import LeadPoolDrawer from '../components/lead/LeadPoolDrawer.jsx';
 import ImportLeadsDrawer from '../components/lead/ImportLeadsDrawer.jsx';
 import BroadcastLeadsDrawer from '../components/lead/BroadcastLeadsDrawer.jsx';
 import BroadcastHistoryDrawer from '../components/lead/BroadcastHistoryDrawer.jsx';
@@ -110,8 +109,6 @@ export default function Leads() {
     }
   }, [location.search]);
 
-  const [poolCount, setPoolCount] = useState(0);
-  const [poolOpen, setPoolOpen] = useState(false);
   const socketRef = useRef(null);
 
   const [importOpen, setImportOpen] = useState(false);
@@ -259,12 +256,8 @@ export default function Leads() {
 
   // WebSocket Connection - only reconnects if tenant changes, not on filter updates
   useEffect(() => {
-    // Initial fetch of unassigned leads
-    leadService.getLeadPool()
-      .then((poolLeads) => {
-        setPoolCount(poolLeads.length);
-      })
-      .catch(() => {});
+    const handlePoolClaimed = () => loadRef.current?.();
+    window.addEventListener('lead-pool:claimed', handlePoolClaimed);
 
     const wsUrl = resolveWebSocketUrl();
     const socket = new WebSocket(wsUrl);
@@ -279,11 +272,8 @@ export default function Leads() {
     socket.onmessage = (event) => {
       try {
         const data = JSON.parse(event.data);
-        if (data.type === 'LEAD_POOL_UPDATED') {
-          setPoolCount(data.count || 0);
+        if (data.type === 'LEAD_POOL_UPDATED' || data.type === 'LEAD_CREATED' || data.type === 'LEAD_UPDATED') {
           loadRef.current?.(); // Refresh the list
-        } else if (data.type === 'LEAD_CREATED' || data.type === 'LEAD_UPDATED') {
-          loadRef.current?.();
         } else if (data.type === 'BROADCAST_UPDATED') {
           refreshQuota();
         }
@@ -293,6 +283,7 @@ export default function Leads() {
     };
 
     return () => {
+      window.removeEventListener('lead-pool:claimed', handlePoolClaimed);
       socket.close();
     };
   }, [user?.tenantId]);
@@ -390,17 +381,6 @@ export default function Leads() {
           </h1>
         </div>
         <div className="flex flex-wrap items-center gap-2 sm:gap-3 relative">
-          {/* Lead Pool badge - pulses only while there are leads waiting to be claimed */}
-          <button
-            type="button"
-            onClick={() => setPoolOpen(!poolOpen)}
-            className={`${poolCount > 0 ? 'animate-pulse' : ''} bg-brand-50 border border-brand-200 text-brand-700 cursor-pointer hover:bg-brand-100 px-3 py-1.5 rounded-full text-xs font-semibold shadow-sm flex items-center gap-1.5 transition whitespace-nowrap`}
-          >
-            <span className="h-2 w-2 rounded-full bg-brand-600 block"></span>
-            Lead Pool ({poolCount})
-          </button>
-          <LeadPoolDrawer isOpen={poolOpen} onClose={() => setPoolOpen(false)} onLeadClaimed={load} onPoolCountChange={setPoolCount} poolCount={poolCount} />
-
           {/* Segmented control for List / Pipeline */}
           <div className="flex items-center bg-slate-100 dark:bg-zinc-800 p-0.5 rounded-lg border border-slate-200 dark:border-zinc-700">
             <button 
