@@ -7,7 +7,7 @@ import Input from '../ui/Input.jsx';
 import Select from '../ui/Select.jsx';
 import FormRow from '../ui/FormRow.jsx';
 import RoomAvailabilityStrip from '../hotel/RoomAvailabilityStrip.jsx';
-import { MEAL_PLAN_OPTIONS } from '../../services/hotelService';
+import { MEAL_PLAN_OPTIONS, nextDayIso } from '../../services/hotelService';
 import { quotationRef } from '../../utils/quotationRef';
 
 const TRAVEL_STATUSES = ['Confirming', 'Booked', 'Completed', 'Cancelled', 'Refunded'];
@@ -34,6 +34,7 @@ export default function TripDetailsTab({
   batches,
   teamMembers,
   bookingId = null,
+  onStayAvailabilityChange = null,
   largeGroupConfirmed = false,
   setLargeGroupConfirmed,
 }) {
@@ -129,6 +130,12 @@ export default function TripDetailsTab({
           updated.roomUnit = '';
         } else if (field === 'roomCategory') {
           updated.roomUnit = '';
+        } else if (field === 'hotelCheckIn' && value) {
+          const cleanIn = String(value).slice(0, 10);
+          const cleanOut = String(updated.hotelCheckOut || '').slice(0, 10);
+          if (!cleanOut || cleanOut <= cleanIn) {
+            updated.hotelCheckOut = nextDayIso(cleanIn);
+          }
         }
         return updated;
       });
@@ -487,20 +494,42 @@ export default function TripDetailsTab({
                     <Input
                       label="Check-Out Date"
                       type="date"
-                      min={stay.hotelCheckIn?.slice(0, 10) || undefined}
+                      min={nextDayIso(stay.hotelCheckIn) || stay.hotelCheckIn?.slice(0, 10) || undefined}
                       value={stay.hotelCheckOut?.slice(0, 10) || ''}
                       onChange={(e) => updateHotelStay(idx, 'hotelCheckOut', e.target.value)}
                     />
                   </div>
                 </FormRow>
 
+                {stay.hotelId && stay.hotelBookingStatus !== 'Cancelled' && (() => {
+                  const sIn = String(stay.hotelCheckIn || '').slice(0, 10);
+                  const sOut = String(stay.hotelCheckOut || '').slice(0, 10);
+                  if (sIn && sOut && sOut <= sIn) {
+                    return (
+                      <p className="text-[11px] font-medium text-rose-600 dark:text-rose-400 px-1">
+                        Check-Out date must be after Check-In date (at least 1 night).
+                      </p>
+                    );
+                  }
+                  if (!sIn || !sOut) {
+                    return (
+                      <p className="text-[11px] text-amber-600 dark:text-amber-400 px-1">
+                        Select Check-In and Check-Out dates to sync room availability &amp; hotel calendar.
+                      </p>
+                    );
+                  }
+                  return null;
+                })()}
+
                 <RoomAvailabilityStrip
                   hotel={selectedHotel}
                   roomCategory={stay.roomCategory}
+                  roomUnit={stay.roomUnit}
                   checkIn={stay.hotelCheckIn}
                   checkOut={stay.hotelCheckOut}
                   roomsCount={stay.roomsCount || 1}
                   excludeBookingId={bookingId}
+                  onAvailabilityChange={(info) => onStayAvailabilityChange?.(idx, info)}
                   onApplyCost={(cost) => setForm((prev) => ({ ...prev, vendorHotelCost: cost }))}
                 />
               </div>

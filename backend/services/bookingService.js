@@ -88,6 +88,9 @@ async function createBooking(tenantId, data, createdBy) {
   const travelStatus = data.travelStatus || 'Confirming';
   const paymentStatus = data.paymentStatus || (remaining <= 0 ? 'Paid' : paid > 0 ? 'Partial' : 'Pending');
 
+  const hotelService = require('./hotelService');
+  await hotelService.validateBookingHotels(tenantId, { ...data, travelStatus });
+
   const customerId = await customerService.upsertFromContact(tenantId, {
     name: data.customerName, email: data.email, phone: data.phone,
   });
@@ -183,6 +186,23 @@ async function updateBooking(tenantId, bookingId, updates, updatedByUser) {
     err.status = 400;
     throw err;
   }
+
+  const hotelFieldsChanged = (
+    updates.hotelsStay !== undefined ||
+    updates.hotelId !== undefined ||
+    updates.roomCategory !== undefined ||
+    updates.roomUnit !== undefined ||
+    updates.roomsCount !== undefined ||
+    updates.hotelCheckIn !== undefined ||
+    updates.hotelCheckOut !== undefined ||
+    updates.hotelBookingStatus !== undefined ||
+    (updates.travelStatus !== undefined && ['Cancelled', 'Refunded'].includes(existing.travelStatus))
+  );
+  if (hotelFieldsChanged) {
+    const hotelService = require('./hotelService');
+    await hotelService.validateBookingHotels(tenantId, merged, { excludeBookingId: existing.id });
+  }
+
   const updatedAt = new Date().toISOString();
 
   const contactChanged = updates.phone !== undefined || updates.email !== undefined || updates.customerName !== undefined;

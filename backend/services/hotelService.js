@@ -192,6 +192,104 @@ async function checkAvailability(tenantId, {
   };
 }
 
+function extractBookingStays(data = {}) {
+  let list = Array.isArray(data.hotelsStay) ? data.hotelsStay.map((h) => ({ ...h })) : [];
+  if (list.length === 0 && data.hotelId) {
+    list = [{
+      hotelId: data.hotelId,
+      roomCategory: data.roomCategory || '',
+      roomUnit: data.roomUnit || '',
+      roomsCount: Math.max(1, Number.parseInt(data.roomsCount || 1, 10) || 1),
+      hotelCheckIn: data.hotelCheckIn || null,
+      hotelCheckOut: data.hotelCheckOut || null,
+      hotelBookingStatus: data.hotelBookingStatus || 'Pending',
+    }];
+  } else if (list.length > 0) {
+    if (data.hotelId !== undefined) list[0].hotelId = data.hotelId;
+    if (data.roomCategory !== undefined) list[0].roomCategory = data.roomCategory;
+    if (data.roomUnit !== undefined) list[0].roomUnit = data.roomUnit;
+    if (data.roomsCount !== undefined) list[0].roomsCount = Math.max(1, Number.parseInt(data.roomsCount || 1, 10) || 1);
+    if (data.hotelCheckIn !== undefined) list[0].hotelCheckIn = data.hotelCheckIn;
+    if (data.hotelCheckOut !== undefined) list[0].hotelCheckOut = data.hotelCheckOut;
+    if (data.hotelBookingStatus !== undefined) list[0].hotelBookingStatus = data.hotelBookingStatus;
+  }
+  return list;
+}
+
+/**
+ * Validates hotel stay dates and prevents overbooking Own Properties from CRM
+ * bookings / lead conversions before writing the booking row.
+ */
+async function validateBookingHotels(tenantId, bookingData = {}, { excludeBookingId = null } = {}) {
+  if (bookingData.deleted || ['Cancelled', 'Refunded'].includes(bookingData.travelStatus)) {
+    return;
+  }
+
+  const stays = extractBookingStays(bookingData);
+
+  for (let i = 0; i < stays.length; i++) {
+    const s = stays[i];
+    if (!s?.hotelId || s.hotelBookingStatus === 'Cancelled') continue;
+
+    const rawIn = String(s.hotelCheckIn || '').trim();
+    const rawOut = String(s.hotelCheckOut || '').trim();
+    // Preserve compatibility with legacy API calls that link a hotel without dates;
+    // whenever any check-in/out date is supplied, enforce a valid >= 1-night range.
+    if (!rawIn && !rawOut) continue;
+
+    const checkIn = parseIsoDate(rawIn);
+    const checkOut = parseIsoDate(rawOut);
+    if (!checkIn || !checkOut || checkOut <= checkIn) {
+      const err = new Error(`Stay #${i + 1}: Hotel check-out date must be after check-in date (at least 1 night).`);
+      err.status = 400;
+      throw err;
+    }
+
+    const roomType = String(s.roomCategory || '').trim();
+    if (!roomType) {
+      const err = new Error(`Stay #${i + 1}: Please select a room category.`);
+      err.status = 400;
+      throw err;
+    }
+
+    const roomsCount = Math.max(1, Number.parseInt(s.roomsCount || 1, 10) || 1);
+    const roomUnit = String(s.roomUnit || '').trim();
+
+    let avail;
+    try {
+      avail = await checkAvailability(tenantId, {
+        hotelId: s.hotelId,
+        roomType,
+        checkIn,
+        checkOut,
+        roomsCount,
+        excludeBookingId,
+      });
+    } catch (err) {
+      if (err.status === 404) continue;
+      throw err;
+    }
+
+    if (avail.propertyType !== 'own') continue;
+
+    if (!avail.isAvailable) {
+      const err = new Error(
+        `${avail.hotelName} (${avail.roomType}) has only ${avail.availableRooms} of ${avail.totalRooms} room(s) vacant from ${checkIn} to ${checkOut}.`
+      );
+      err.status = 409;
+      throw err;
+    }
+
+    if (roomUnit && avail.unitLabels.length > 0 && !avail.availableUnits.includes(roomUnit)) {
+      const err = new Error(
+        `Room ${roomUnit} at ${avail.hotelName} is already occupied from ${checkIn} to ${checkOut}.`
+      );
+      err.status = 409;
+      throw err;
+    }
+  }
+}
+
 /**
  * Mirrors a booking's `hotelsStay` entries into `hotel_room_allocations`.
  * Clears active allocations if the booking is soft-deleted or Cancelled/Refunded.
@@ -656,6 +754,7 @@ module.exports = {
   enumerateNights,
   computeRateQuote,
   checkAvailability,
+  validateBookingHotels,
   syncAllocationsFromBooking,
   listHotelWorkspaceDetails,
   createManualAllocation,

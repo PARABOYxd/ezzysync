@@ -9,6 +9,7 @@ import * as hotelService from '../../services/hotelService';
 export default function RoomAvailabilityStrip({
   hotel,
   roomCategory,
+  roomUnit = '',
   checkIn,
   checkOut,
   roomsCount = 1,
@@ -105,48 +106,71 @@ export default function RoomAvailabilityStrip({
         </div>
       )}
 
-      {!loading && info && (
-        <div
-          className={`flex items-center justify-between gap-2 flex-wrap px-3 py-2 rounded-xl border text-[11px] ${
-            info.isAvailable
-              ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900/50 text-emerald-800 dark:text-emerald-300'
-              : 'bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-900/50 text-amber-800 dark:text-amber-300'
-          }`}
-        >
-          <div className="flex items-center gap-1.5 min-w-0">
-            {info.isAvailable ? (
-              <CheckCircle2 size={14} className="shrink-0 text-emerald-600 dark:text-emerald-400" />
-            ) : (
-              <AlertTriangle size={14} className="shrink-0 text-amber-600 dark:text-amber-400" />
-            )}
-            <span>
-              {info.isAvailable
-                ? `${info.availableRooms} of ${info.totalRooms} room(s) vacant`
-                : `Only ${info.availableRooms} of ${info.totalRooms} room(s) free (${info.occupiedRooms} occupied)`}
-              {info.rateQuote?.nights > 0 && (
-                <>
-                  {' · '}
-                  ₹{Number(info.rateQuote.avgSellingRate || 0).toLocaleString('en-IN')}/n ({info.rateQuote.nights}N = ₹
-                  {(Number(info.rateQuote.totalRackRate || 0) * Math.max(1, Number(roomsCount || 1))).toLocaleString('en-IN')})
-                </>
-              )}
-              {info.rateQuote?.matchedSeasons?.length > 0 && (
-                <span className="ml-1 font-semibold">[{info.rateQuote.matchedSeasons.join(', ')}]</span>
-              )}
-            </span>
-          </div>
+      {!loading && info && (() => {
+        const unitConflict = Boolean(
+          roomUnit && Array.isArray(info.unitLabels) && info.unitLabels.length > 0 && !info.availableUnits?.includes(roomUnit)
+        );
+        const isOwn = info.propertyType === 'own';
+        const isBlockedOwn = isOwn && (!info.isAvailable || unitConflict);
+        const isOk = info.isAvailable && !unitConflict;
 
-          {onApplyCost && Number(info.rateQuote?.totalCost || 0) > 0 && (
-            <button
-              type="button"
-              onClick={() => onApplyCost(Number(info.rateQuote.totalCost) * Math.max(1, Number(roomsCount || 1)))}
-              className="px-2 py-1 rounded-lg bg-white dark:bg-zinc-900 border border-current/20 text-[10px] font-bold hover:opacity-80 transition cursor-pointer shrink-0"
-            >
-              Apply Cost (₹{(Number(info.rateQuote.totalCost) * Math.max(1, Number(roomsCount || 1))).toLocaleString('en-IN')})
-            </button>
-          )}
-        </div>
-      )}
+        return (
+          <div
+            className={`flex items-center justify-between gap-2 flex-wrap px-3 py-2 rounded-xl border text-[11px] ${
+              isOk
+                ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900/50 text-emerald-800 dark:text-emerald-300'
+                : isBlockedOwn
+                  ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-900/60 text-rose-800 dark:text-rose-300'
+                  : 'bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-900/50 text-amber-800 dark:text-amber-300'
+            }`}
+          >
+            <div className="flex items-center gap-1.5 min-w-0">
+              {isOk ? (
+                <CheckCircle2 size={14} className="shrink-0 text-emerald-600 dark:text-emerald-400" />
+              ) : (
+                <AlertTriangle size={14} className={`shrink-0 ${isBlockedOwn ? 'text-rose-600 dark:text-rose-400' : 'text-amber-600 dark:text-amber-400'}`} />
+              )}
+              <span>
+                {unitConflict ? (
+                  <>
+                    <strong>Room {roomUnit} is already occupied</strong>
+                    {info.availableUnits?.length > 0
+                      ? ` (Vacant: ${info.availableUnits.join(', ')})`
+                      : ' (No rooms free)'}
+                  </>
+                ) : info.isAvailable ? (
+                  `${info.availableRooms} of ${info.totalRooms} room(s) vacant`
+                ) : (
+                  <>
+                    {isOwn ? <strong>Full (Cannot save): </strong> : ''}
+                    {`Only ${info.availableRooms} of ${info.totalRooms} room(s) free (${info.occupiedRooms} occupied)`}
+                  </>
+                )}
+                {info.rateQuote?.nights > 0 && (
+                  <>
+                    {' · '}
+                    ₹{Number(info.rateQuote.avgSellingRate || 0).toLocaleString('en-IN')}/n ({info.rateQuote.nights}N = ₹
+                    {(Number(info.rateQuote.totalRackRate || 0) * Math.max(1, Number(roomsCount || 1))).toLocaleString('en-IN')})
+                  </>
+                )}
+                {info.rateQuote?.matchedSeasons?.length > 0 && (
+                  <span className="ml-1 font-semibold">[{info.rateQuote.matchedSeasons.join(', ')}]</span>
+                )}
+              </span>
+            </div>
+
+            {onApplyCost && Number(info.rateQuote?.totalCost || 0) > 0 && (
+              <button
+                type="button"
+                onClick={() => onApplyCost(Number(info.rateQuote.totalCost) * Math.max(1, Number(roomsCount || 1)))}
+                className="px-2 py-1 rounded-lg bg-white dark:bg-zinc-900 border border-current/20 text-[10px] font-bold hover:opacity-80 transition cursor-pointer shrink-0"
+              >
+                Apply Cost (₹{(Number(info.rateQuote.totalCost) * Math.max(1, Number(roomsCount || 1))).toLocaleString('en-IN')})
+              </button>
+            )}
+          </div>
+        );
+      })()}
     </div>
   );
 }
