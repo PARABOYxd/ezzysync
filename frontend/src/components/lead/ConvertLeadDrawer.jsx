@@ -4,9 +4,11 @@ import Input from '../ui/Input.jsx';
 import Select from '../ui/Select.jsx';
 import FormRow from '../ui/FormRow.jsx';
 import Button from '../ui/Button.jsx';
-import { Calendar, Users, IndianRupee, MapPin, User, Mail, Navigation } from 'lucide-react';
+import { Calendar, Users, IndianRupee, MapPin, User, Mail, Navigation, Home } from 'lucide-react';
 import * as leadService from '../../services/leadService';
 import * as quotationService from '../../services/quotationService';
+import * as hotelService from '../../services/hotelService';
+import RoomAvailabilityStrip from '../hotel/RoomAvailabilityStrip.jsx';
 import { useToast } from '../../hooks/useToast.jsx';
 import { quotationRef } from '../../utils/quotationRef';
 
@@ -24,10 +26,21 @@ export default function ConvertLeadDrawer({ open, onClose, lead, onConverted }) 
     sendConfirmation: false,
   });
   const [itineraries, setItineraries] = useState([]);
+  const [hotels, setHotels] = useState([]);
   const [loadingItineraries, setLoadingItineraries] = useState(false);
   const [tripOther, setTripOther] = useState(false);
   const [pickupOther, setPickupOther] = useState(false);
   const [largeGroupConfirmed, setLargeGroupConfirmed] = useState(false);
+  const [assignHotel, setAssignHotel] = useState(false);
+  const [hotelStay, setHotelStay] = useState({
+    hotelId: '',
+    roomCategory: '',
+    roomsCount: 1,
+    roomUnit: '',
+    hotelCheckIn: '',
+    hotelCheckOut: '',
+    mealPlan: 'CP',
+  });
   const [saving, setSaving] = useState(false);
   const toast = useToast();
 
@@ -48,7 +61,19 @@ export default function ConvertLeadDrawer({ open, onClose, lead, onConverted }) 
       setLargeGroupConfirmed(false);
       setTripOther(false);
       setPickupOther(false);
+      setAssignHotel(false);
+      setHotelStay({
+        hotelId: '',
+        roomCategory: '',
+        roomsCount: 1,
+        roomUnit: '',
+        hotelCheckIn: lead.departureDate || '',
+        hotelCheckOut: '',
+        mealPlan: 'CP',
+      });
       setLoadingItineraries(true);
+
+      hotelService.getHotels().then((list) => setHotels(list || [])).catch(() => {});
 
       quotationService
         .getQuotations({ limit: 150 })
@@ -208,6 +233,16 @@ export default function ConvertLeadDrawer({ open, onClose, lead, onConverted }) 
       toast.error(`Advance paid (₹${Number(form.paid).toLocaleString('en-IN')}) cannot exceed total amount (₹${totalAmount.toLocaleString('en-IN')}).`);
       return;
     }
+    if (assignHotel && hotelStay.hotelId) {
+      if (!hotelStay.roomCategory) {
+        toast.error('Please select a Room Category for the assigned hotel.');
+        return;
+      }
+      if (!hotelStay.hotelCheckIn || !hotelStay.hotelCheckOut || hotelStay.hotelCheckOut <= hotelStay.hotelCheckIn) {
+        toast.error('Hotel check-out date must be after check-in date.');
+        return;
+      }
+    }
 
     setSaving(true);
     try {
@@ -224,6 +259,18 @@ export default function ConvertLeadDrawer({ open, onClose, lead, onConverted }) 
         customerName: form.customerName,
         paid: Number(form.paid || 0),
         sendConfirmation: Boolean(form.sendConfirmation),
+        ...(assignHotel && hotelStay.hotelId ? {
+          hotelsStay: [{
+            hotelId: hotelStay.hotelId,
+            roomCategory: hotelStay.roomCategory,
+            roomUnit: hotelStay.roomUnit || '',
+            roomsCount: Math.max(1, Number(hotelStay.roomsCount || 1)),
+            hotelCheckIn: hotelStay.hotelCheckIn,
+            hotelCheckOut: hotelStay.hotelCheckOut,
+            mealPlan: hotelStay.mealPlan || 'CP',
+            hotelBookingStatus: 'Confirmed',
+          }],
+        } : {}),
       });
       toast.success('Lead converted to booking!');
       onConverted?.();
@@ -402,6 +449,114 @@ export default function ConvertLeadDrawer({ open, onClose, lead, onConverted }) 
             onChange={set('paid')}
           />
         </FormRow>
+
+        {/* Optional Hotel & Room Assignment (syncs to Hotels calendar & availability) */}
+        <div className="rounded-xl border border-slate-200 dark:border-zinc-800 bg-slate-50/50 dark:bg-zinc-900/40 p-3.5 space-y-3">
+          <label className="flex items-center gap-2.5 cursor-pointer text-xs font-semibold text-slate-700 dark:text-zinc-200">
+            <input
+              type="checkbox"
+              checked={assignHotel}
+              onChange={(e) => {
+                const next = e.target.checked;
+                setAssignHotel(next);
+                if (next && !hotelStay.hotelCheckIn && form.departure) {
+                  setHotelStay((prev) => ({ ...prev, hotelCheckIn: form.departure }));
+                }
+              }}
+              className="rounded text-brand-600 focus:ring-brand-500/20 border-slate-300"
+            />
+            <Home size={14} className="text-teal-600" />
+            <span>Assign Hotel & Room Now (Optional)</span>
+          </label>
+
+          {assignHotel && (() => {
+            const selectedHotel = hotels.find((h) => h.id === hotelStay.hotelId);
+            const roomDef = (selectedHotel?.rooms_and_rates || []).find((r) => r.roomType === hotelStay.roomCategory);
+            const unitLabels = Array.isArray(roomDef?.unitLabels) ? roomDef.unitLabels : [];
+            return (
+              <div className="space-y-3 pt-1">
+                <FormRow>
+                  <Select
+                    label="Hotel / Property"
+                    value={hotelStay.hotelId}
+                    onChange={(e) => setHotelStay((p) => ({ ...p, hotelId: e.target.value, roomCategory: '', roomUnit: '' }))}
+                    options={[
+                      { value: '', label: 'Select hotel' },
+                      ...hotels.map((h) => ({
+                        value: h.id,
+                        label: `${h.property_type === 'own' ? '[Own] ' : ''}${h.name}${h.city ? ` - ${h.city}` : ''}`,
+                      })),
+                    ]}
+                  />
+                  <Select
+                    label="Room Category"
+                    disabled={!hotelStay.hotelId}
+                    value={hotelStay.roomCategory}
+                    onChange={(e) => setHotelStay((p) => ({ ...p, roomCategory: e.target.value, roomUnit: '' }))}
+                    options={[
+                      { value: '', label: 'Select room type' },
+                      ...(selectedHotel?.rooms_and_rates || [])
+                        .filter((r) => r.roomType)
+                        .map((r) => ({ value: r.roomType, label: `${r.roomType} (₹${Number(r.sellingPrice || 0).toLocaleString('en-IN')}/n)` })),
+                    ]}
+                  />
+                </FormRow>
+                <FormRow>
+                  <div className="grid grid-cols-2 gap-2">
+                    <Input
+                      label="Rooms"
+                      type="number"
+                      min={1}
+                      max={50}
+                      value={hotelStay.roomsCount}
+                      onChange={(e) => setHotelStay((p) => ({ ...p, roomsCount: Math.max(1, Number.parseInt(e.target.value || 1, 10) || 1) }))}
+                    />
+                    {unitLabels.length > 0 ? (
+                      <Select
+                        label="Room No."
+                        value={hotelStay.roomUnit}
+                        onChange={(e) => setHotelStay((p) => ({ ...p, roomUnit: e.target.value }))}
+                        options={[
+                          { value: '', label: 'Auto (Pool)' },
+                          ...unitLabels.map((u) => ({ value: u, label: `Room ${u}` })),
+                        ]}
+                      />
+                    ) : (
+                      <Select
+                        label="Meal Plan"
+                        value={hotelStay.mealPlan}
+                        onChange={(e) => setHotelStay((p) => ({ ...p, mealPlan: e.target.value }))}
+                        options={['EP', 'CP', 'MAP', 'AP']}
+                      />
+                    )}
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <Input
+                      label="Check-In"
+                      type="date"
+                      value={hotelStay.hotelCheckIn}
+                      onChange={(e) => setHotelStay((p) => ({ ...p, hotelCheckIn: e.target.value }))}
+                    />
+                    <Input
+                      label="Check-Out"
+                      type="date"
+                      min={hotelStay.hotelCheckIn || undefined}
+                      value={hotelStay.hotelCheckOut}
+                      onChange={(e) => setHotelStay((p) => ({ ...p, hotelCheckOut: e.target.value }))}
+                    />
+                  </div>
+                </FormRow>
+                <RoomAvailabilityStrip
+                  hotel={selectedHotel}
+                  roomCategory={hotelStay.roomCategory}
+                  checkIn={hotelStay.hotelCheckIn}
+                  checkOut={hotelStay.hotelCheckOut}
+                  roomsCount={hotelStay.roomsCount || 1}
+                />
+              </div>
+            );
+          })()}
+        </div>
 
         <label className="flex items-start gap-2.5 p-3 rounded-xl bg-slate-50 dark:bg-zinc-900/60 border border-slate-200 dark:border-zinc-800 cursor-pointer text-xs">
           <input

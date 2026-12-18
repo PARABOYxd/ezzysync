@@ -387,6 +387,14 @@ async function convertToBooking(tenantId, leadId, bookingExtras, actor) {
     'meeting', null, actor || 'System'
   );
 
+  // Convert any lead room hold into the confirmed booking allocation cleanly
+  try {
+    if (lead.id) {
+      const hotelRepository = require('../repositories/hotelRepository');
+      await hotelRepository.deleteLeadHoldAllocations(tenantId, lead.id);
+    }
+  } catch (e) {}
+
   try {
     if (lead.id) {
       await query(
