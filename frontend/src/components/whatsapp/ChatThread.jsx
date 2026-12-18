@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   MessageSquare,
   Bot,
@@ -101,9 +101,83 @@ const AI_STATE_UI = {
   },
 };
 
+const isImageMessage = (msg) =>
+  Boolean(
+    msg &&
+      !msg.deleted_at &&
+      msg.media_url &&
+      msg.direction !== 'internal' &&
+      msg.sender !== 'internal_note' &&
+      (msg.message_type === 'image' || mediaTypeOf(msg).startsWith('image/'))
+  );
+
+const isAlbumCandidate = (msg) =>
+  isImageMessage(msg) && !msg.reply_to_message_id && !msg.quoted_text;
+
+/**
+ * Groups 2+ consecutive image messages from the same sender within 2 minutes
+ * into a single WhatsApp-style 2x2 photo album bubble.
+ */
+function groupThreadEntries(messages = []) {
+  const entries = [];
+  let bucket = [];
+
+  const flush = () => {
+    if (bucket.length === 0) return;
+    if (bucket.length === 1) {
+      entries.push({ kind: 'single', msg: bucket[0] });
+    } else {
+      const captioned = bucket.find((m) => String(m.message_text || '').trim());
+      entries.push({
+        kind: 'album',
+        id: `album_${bucket[0].id}`,
+        items: bucket,
+        msg: captioned || bucket[bucket.length - 1],
+        lastMsg: bucket[bucket.length - 1],
+      });
+    }
+    bucket = [];
+  };
+
+  for (const msg of messages) {
+    if (!isAlbumCandidate(msg)) {
+      flush();
+      entries.push({ kind: 'single', msg });
+      continue;
+    }
+
+    if (bucket.length === 0) {
+      bucket.push(msg);
+      continue;
+    }
+
+    const prev = bucket[bucket.length - 1];
+    const sameSender =
+      prev.direction === msg.direction &&
+      prev.sender === msg.sender &&
+      (prev.user_id || null) === (msg.user_id || null) &&
+      Boolean(prev.is_forwarded) === Boolean(msg.is_forwarded);
+    const prevTime = new Date(prev.message_timestamp || 0).getTime();
+    const curTime = new Date(msg.message_timestamp || 0).getTime();
+    const closeInTime = Number.isFinite(prevTime) && Number.isFinite(curTime) && Math.abs(curTime - prevTime) <= 120000;
+    const prevHasText = bucket.some((m) => Boolean(String(m.message_text || '').trim()));
+    const curHasText = Boolean(String(msg.message_text || '').trim());
+
+    if (sameSender && closeInTime && !(prevHasText && curHasText)) {
+      bucket.push(msg);
+    } else {
+      flush();
+      bucket.push(msg);
+    }
+  }
+  flush();
+  return entries;
+}
+
 export default function ChatThread({
   selectedChat,
   messages,
+  loadingThread = false,
   isAiTyping = false,
   customerTyping = null,
   user,
@@ -217,22 +291,28 @@ export default function ChatThread({
     return () => window.removeEventListener('keydown', onKey);
   }, [actionMenu]);
 
-  const toggleSelectMsg = (msg) => {
-    if (!msg || msg.deleted_at) return;
+  const toggleSelectItems = (items) => {
+    const valid = (Array.isArray(items) ? items : [items]).filter((m) => m && !m.deleted_at);
+    if (!valid.length) return;
     setSelectedMsgIds((prev) => {
       const next = new Set(prev);
-      if (next.has(msg.id)) next.delete(msg.id);
-      else next.add(msg.id);
+      const allSelected = valid.every((m) => next.has(m.id));
+      valid.forEach((m) => {
+        if (allSelected) next.delete(m.id);
+        else next.add(m.id);
+      });
       return next;
     });
   };
+
+  const toggleSelectMsg = (msg) => toggleSelectItems([msg]);
 
   const exitSelectMode = () => {
     setSelectMode(false);
     setSelectedMsgIds(new Set());
   };
 
-  const openBubbleMenu = (e, msg, isMobileSheet = false) => {
+  const openBubbleMenu = (e, msg, isMobileSheet = false, albumItems = null) => {
     if (!msg || msg.deleted_at) return;
     e.preventDefault();
     e.stopPropagation();
@@ -243,11 +323,14 @@ export default function ChatThread({
     const rawY = e.clientY || (rect ? rect.bottom + 4 : vh / 2);
     setActionMenu({
       msg,
+      items: Array.isArray(albumItems) && albumItems.length ? albumItems : [msg],
       x: Math.max(12, Math.min(rawX, vw - 205)),
       y: Math.max(12, Math.min(rawY, vh - 240)),
       isMobileSheet: isMobileSheet || vw < 640,
     });
   };
+
+  const threadEntries = useMemo(() => groupThreadEntries(messages), [messages]);
 
   const handleCopyMessages = async (msgsToCopy) => {
     const text = (Array.isArray(msgsToCopy) ? msgsToCopy : [msgsToCopy])
@@ -911,7 +994,23 @@ export default function ChatThread({
         }}
         className="flex-1 min-h-0 px-3 sm:px-6 py-3 sm:py-5 overflow-y-auto space-y-2 bg-[#EFEAE2] dark:bg-[#0B141A] [transform:translateZ(0)]"
       >
-        {selectedChat?.isDraft && messages.length === 0 && (
+        {loadingThread && messages.length === 0 && (
+          <div className="space-y-3 py-4 animate-pulse">
+            <div className="flex justify-start">
+              <div className="h-10 w-44 rounded-2xl rounded-bl-xs bg-white/80 dark:bg-slate-800/80 shadow-xs" />
+            </div>
+            <div className="flex justify-end">
+              <div className="h-12 w-56 rounded-2xl rounded-br-xs bg-[#D9FDD3]/80 dark:bg-[#005C4B]/50 shadow-xs" />
+            </div>
+            <div className="flex justify-start">
+              <div className="h-16 w-64 rounded-2xl rounded-bl-xs bg-white/80 dark:bg-slate-800/80 shadow-xs" />
+            </div>
+            <div className="flex justify-end">
+              <div className="h-9 w-36 rounded-2xl rounded-br-xs bg-[#D9FDD3]/80 dark:bg-[#005C4B]/50 shadow-xs" />
+            </div>
+          </div>
+        )}
+        {selectedChat?.isDraft && messages.length === 0 && !loadingThread && (
           <div className="flex justify-center pt-4 pb-2">
             <span className="px-3.5 py-1.5 rounded-full bg-white/90 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 text-[11px] text-slate-500 dark:text-slate-400 shadow-xs text-center">
               Send a message, voice note, or itinerary to start this WhatsApp chat
@@ -931,30 +1030,38 @@ export default function ChatThread({
             </button>
           </div>
         )}
-        {messages.map((msg, index) => {
+        {threadEntries.map((entry, index) => {
+          const isAlbum = entry.kind === 'album';
+          const msg = entry.msg;
+          const groupItems = isAlbum ? entry.items : [msg];
+          const timeMsg = isAlbum ? entry.lastMsg : msg;
+          const prevEntry = threadEntries[index - 1];
+          const prevRefMsg = prevEntry ? (prevEntry.kind === 'album' ? prevEntry.lastMsg : prevEntry.msg) : null;
           const isInternalNote = msg.direction === 'internal' || msg.sender === 'internal_note';
           const isOutbound = msg.direction === 'outbound';
-          const newDay = startsNewDay(msg, messages[index - 1]);
-          const isSelected = selectedMsgIds.has(msg.id);
-          const isDeleted = Boolean(msg.deleted_at);
-          const isHighlighted = highlightedMsgId === msg.id;
+          const newDay = startsNewDay(timeMsg, prevRefMsg);
+          const isSelected = groupItems.every((m) => selectedMsgIds.has(m.id));
+          const isDeleted = !isAlbum && Boolean(msg.deleted_at);
+          const isHighlighted = groupItems.some((m) => highlightedMsgId === m.id);
 
           return (
-            <React.Fragment key={msg.id}>
+            <React.Fragment key={entry.id || msg.id}>
               {newDay && (
                 <div className="flex justify-center my-3">
                   <span className="px-3 py-1 rounded-full bg-slate-200/80 dark:bg-slate-800 text-[10px] font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wide">
-                    {formatDayLabel(msg.message_timestamp)}
+                    {formatDayLabel(timeMsg.message_timestamp)}
                   </span>
                 </div>
               )}
             <div
               ref={(el) => {
-                if (el) msgNodeMapRef.current.set(msg.id, el);
-                else msgNodeMapRef.current.delete(msg.id);
+                groupItems.forEach((item) => {
+                  if (el) msgNodeMapRef.current.set(item.id, el);
+                  else msgNodeMapRef.current.delete(item.id);
+                });
               }}
               onClick={() => {
-                if (selectMode && !isDeleted) toggleSelectMsg(msg);
+                if (selectMode && !isDeleted) toggleSelectItems(groupItems);
               }}
               className={`flex items-center gap-2 rounded-xl transition-colors ${
                 selectMode ? 'cursor-pointer py-0.5 px-1' : ''
@@ -980,12 +1087,12 @@ export default function ChatThread({
 
               <div
                 onContextMenu={(e) => {
-                  if (!selectMode && !isDeleted) openBubbleMenu(e, msg, false);
+                  if (!selectMode && !isDeleted) openBubbleMenu(e, msg, false, isAlbum ? groupItems : null);
                 }}
                 onTouchStart={(e) => handleTouchStartBubble(e, msg)}
                 onTouchMove={handleTouchMoveBubble}
                 onTouchEnd={(e) => handleTouchEndBubble(e, msg)}
-                className={`group relative max-w-[80%] sm:max-w-md min-w-[96px] rounded-2xl px-3.5 py-2 shadow-sm text-xs leading-relaxed break-words ${
+                className={`group relative ${isAlbum ? 'max-w-[85%] sm:max-w-[300px]' : 'max-w-[80%] sm:max-w-md'} min-w-[96px] rounded-2xl px-3 py-2 shadow-sm text-xs leading-relaxed break-words ${
                   isDeleted
                     ? 'bg-white/80 dark:bg-[#202C33]/70 text-slate-500 dark:text-slate-400 border border-slate-200/70 dark:border-slate-700 italic'
                     : isInternalNote
@@ -999,7 +1106,7 @@ export default function ChatThread({
                 {!selectMode && !isDeleted && (
                   <button
                     type="button"
-                    onClick={(e) => openBubbleMenu(e, msg)}
+                    onClick={(e) => openBubbleMenu(e, msg, false, isAlbum ? groupItems : null)}
                     aria-label="Message options"
                     className={`absolute top-1.5 right-1.5 z-10 w-6 h-6 rounded-full flex items-center justify-center opacity-80 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 transition cursor-pointer ${
                       isInternalNote
@@ -1083,7 +1190,44 @@ export default function ChatThread({
                   </button>
                 )}
 
-                {msg.media_url && (
+                {isAlbum ? (
+                  <div className="mb-1.5 w-[224px] sm:w-[264px]">
+                    <div className="grid grid-cols-2 gap-1 rounded-xl overflow-hidden">
+                      {groupItems.slice(0, 4).map((item, imgIdx) => {
+                        const extraCount = groupItems.length - 4;
+                        const isThreeLast = groupItems.length === 3 && imgIdx === 2;
+                        const showMoreOverlay = imgIdx === 3 && extraCount > 0;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={(e) => {
+                              if (selectMode) return;
+                              e.stopPropagation();
+                              onViewMedia(item);
+                            }}
+                            className={`relative block overflow-hidden bg-black/10 group/tile focus:outline-none ${
+                              isThreeLast ? 'col-span-2 aspect-[2/1]' : 'aspect-square'
+                            }`}
+                            title="Open photo gallery"
+                          >
+                            <img
+                              src={item.media_url}
+                              alt={item.message_text || `Photo ${imgIdx + 1}`}
+                              className="w-full h-full object-cover transition-transform duration-200 group-hover/tile:scale-[1.03]"
+                              loading="lazy"
+                            />
+                            {showMoreOverlay && (
+                              <span className="absolute inset-0 bg-slate-950/60 flex items-center justify-center text-white text-lg font-extrabold tracking-tight">
+                                +{extraCount}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : msg.media_url && (
                   <div className="mb-1.5 w-full">
                     {msg.message_type === 'audio' || mediaTypeOf(msg).startsWith('audio/') ? (
                       <div className="py-1 min-w-[230px] space-y-1.5" onClick={(e) => e.stopPropagation()}>
@@ -1164,12 +1308,12 @@ export default function ChatThread({
                         : 'text-slate-400'
                   }`}
                 >
-                  <span>{isInternalNote ? `Private · ${formatTime(msg.message_timestamp)}` : formatTime(msg.message_timestamp)}</span>
+                  <span>{isInternalNote ? `Private · ${formatTime(timeMsg.message_timestamp)}` : formatTime(timeMsg.message_timestamp)}</span>
                   {isOutbound && !isInternalNote && (
                     <span>
-                      {msg.status === 'read' ? (
+                      {timeMsg.status === 'read' ? (
                         <CheckCheck className="w-3.5 h-3.5 text-[#0095F6] dark:text-[#53BDEB]" /> // WhatsApp Blue Ticks
-                      ) : msg.status === 'delivered' ? (
+                      ) : timeMsg.status === 'delivered' ? (
                         <CheckCheck className="w-3.5 h-3.5 text-slate-500 dark:text-emerald-200/80" />
                       ) : (
                         <Check className="w-3.5 h-3.5 text-slate-500 dark:text-emerald-200/80" />
@@ -1853,14 +1997,14 @@ export default function ChatThread({
               <button
                 type="button"
                 onClick={() => {
-                  const target = actionMenu.msg;
+                  const targets = actionMenu.items || [actionMenu.msg];
                   setActionMenu(null);
-                  onForwardMessages?.([target]);
+                  onForwardMessages?.(targets);
                 }}
                 className="w-full flex items-center gap-2.5 px-3.5 py-2.5 sm:py-2 text-left text-xs font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-zinc-800 rounded-lg sm:rounded-none transition cursor-pointer"
               >
                 <Forward className="w-4 h-4 text-sky-600" />
-                <span>Forward</span>
+                <span>{actionMenu.items?.length > 1 ? `Forward (${actionMenu.items.length})` : 'Forward'}</span>
               </button>
             )}
             {actionMenu.msg.message_text && (
@@ -1880,10 +2024,10 @@ export default function ChatThread({
             <button
               type="button"
               onClick={() => {
-                const target = actionMenu.msg;
+                const targets = actionMenu.items || [actionMenu.msg];
                 setActionMenu(null);
                 setSelectMode(true);
-                setSelectedMsgIds(new Set([target.id]));
+                setSelectedMsgIds(new Set(targets.map((t) => t.id)));
               }}
               className="w-full flex items-center gap-2.5 px-3.5 py-2.5 sm:py-2 text-left text-xs font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-zinc-800 rounded-lg sm:rounded-none transition cursor-pointer"
             >
@@ -1893,15 +2037,15 @@ export default function ChatThread({
             <button
               type="button"
               onClick={() => {
-                const target = actionMenu.msg;
+                const targets = actionMenu.items || [actionMenu.msg];
                 setActionMenu(null);
                 setDeleteForEveryone(true);
-                setDeleteTargetMsgs([target]);
+                setDeleteTargetMsgs(targets);
               }}
               className="w-full flex items-center gap-2.5 px-3.5 py-2.5 sm:py-2 text-left text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 rounded-lg sm:rounded-none transition cursor-pointer"
             >
               <Trash2 className="w-4 h-4" />
-              <span>Delete</span>
+              <span>{actionMenu.items?.length > 1 ? `Delete (${actionMenu.items.length})` : 'Delete'}</span>
             </button>
           </div>
         </>
