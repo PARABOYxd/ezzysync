@@ -662,6 +662,7 @@ async function insertMessage(
     status,
     messageType = 'text',
     mediaUrl = null,
+    mediaFilename = null,
     sentAt = null,
     userId = null,
     replyToMessageId = null,
@@ -673,6 +674,7 @@ async function insertMessage(
   const safeMessageId = (messageId && String(messageId).trim())
     ? String(messageId).trim()
     : `${direction || 'msg'}_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+  const cleanMediaFilename = mediaFilename ? String(mediaFilename).trim().slice(0, 255) : null;
 
   // When WhatsApp sent it, not when we read it. This was hardcoded to now(),
   // which is wrong for the case offline sync exists to handle: messages that
@@ -683,9 +685,9 @@ async function insertMessage(
 
   const { rows, rowCount } = await query(
     `INSERT INTO whatsapp_messages
-       (tenant_id, chat_id, message_id, direction, sender, message_text, status, message_type, media_url, message_timestamp, user_id,
+       (tenant_id, chat_id, message_id, direction, sender, message_text, status, message_type, media_url, media_filename, message_timestamp, user_id,
         reply_to_message_id, quoted_sender, quoted_text, is_forwarded)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, COALESCE($10::timestamptz, now()), $11, $12, $13, $14, $15)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, COALESCE($11::timestamptz, now()), $12, $13, $14, $15, $16)
      ON CONFLICT (message_id) DO NOTHING
      RETURNING *`,
     [
@@ -698,6 +700,7 @@ async function insertMessage(
       status,
       messageType,
       mediaUrl,
+      cleanMediaFilename,
       timestamp,
       userId,
       replyToMessageId || null,
@@ -751,7 +754,7 @@ async function softDeleteMessages(tenantId, chatId, messageIds = []) {
   if (clean.length === 0) return 0;
   const { rowCount } = await query(
     `UPDATE whatsapp_messages
-     SET deleted_at = now(), message_text = '', media_url = NULL
+     SET deleted_at = now(), message_text = '', media_url = NULL, media_filename = NULL
      WHERE tenant_id = $1 AND chat_id = $2 AND id::text = ANY($3::text[]) AND deleted_at IS NULL`,
     [tenantId, chatId, clean]
   );

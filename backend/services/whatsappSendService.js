@@ -148,6 +148,7 @@ async function sendText(tenantId, {
       status: 'sent',
       messageType,
       mediaUrl,
+      mediaFilename: fileName || null,
       userId: isAiBot ? null : userId,
       replyToMessageId,
       quotedSender,
@@ -432,8 +433,8 @@ async function sendQuotationPdf(
   const pref = resolvedQuotation?.sharePreference || (hasUploadedPdf ? 'uploaded_pdf' : 'crm_link');
   const shouldUseUploadedPdf = hasUploadedPdf && (pref === 'uploaded_pdf' || !daysText);
 
-  const defaultCaption = `Hi! Please find attached the travel itinerary for *${resolvedTripName}* ✈️`;
-  const finalCaption = caption === null || caption === undefined ? defaultCaption : caption;
+  // Send pure PDF/brochure with no unsolicited greeting caption unless caller explicitly supplies one.
+  const finalCaption = caption === null || caption === undefined ? '' : String(caption);
 
   if (shouldUseUploadedPdf) {
     const stored = await r2Service.readStoredBuffer(resolvedQuotation.brochurePdfUrl);
@@ -502,13 +503,16 @@ function fallbackMimeForMessageType(messageType) {
 
 function deriveFileNameFromStored(mediaUrl, messageType) {
   const raw = String(mediaUrl || '').split('?')[0].split('/').pop() || '';
-  if (raw && raw.includes('.')) {
-    return raw.replace(/^private:/, '');
+  const clean = raw.replace(/^private:/, '');
+  if (clean && clean.includes('.') && !/^[a-f0-9]{24,64}(\.[a-z0-9]+)?$/i.test(clean)) {
+    return clean;
   }
-  if (messageType === 'image') return 'forwarded-image.jpg';
-  if (messageType === 'video') return 'forwarded-video.mp4';
-  if (messageType === 'audio') return 'forwarded-audio.ogg';
-  return 'forwarded-document.pdf';
+  const extMatch = clean.match(/\.([a-z0-9]+)$/i);
+  const ext = extMatch ? extMatch[1].toLowerCase() : '';
+  if (messageType === 'image') return ext ? `forwarded-image.${ext}` : 'forwarded-image.jpg';
+  if (messageType === 'video') return ext ? `forwarded-video.${ext}` : 'forwarded-video.mp4';
+  if (messageType === 'audio') return ext ? `forwarded-audio.${ext}` : 'forwarded-audio.ogg';
+  return ext ? `forwarded-document.${ext}` : 'forwarded-document.pdf';
 }
 
 /**
@@ -549,7 +553,7 @@ async function forwardMessages(tenantId, { messageIds = [], targetChatIds = [], 
       msg: m,
       mediaBuffer: mediaData?.buffer || null,
       mimeType: mediaData?.contentType || fallbackMimeForMessageType(m.message_type),
-      fileName: deriveFileNameFromStored(m.media_url, m.message_type),
+      fileName: m.media_filename || deriveFileNameFromStored(m.media_url, m.message_type),
       storedMediaRef: m.media_url || null,
     });
   }
