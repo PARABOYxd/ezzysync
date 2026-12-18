@@ -34,6 +34,7 @@ import {
   ChevronUp,
   ArrowDown,
   Lock,
+  Play,
 } from 'lucide-react';
 import Modal from '../common/Modal.jsx';
 import Button from '../ui/Button.jsx';
@@ -101,22 +102,25 @@ const AI_STATE_UI = {
   },
 };
 
-const isImageMessage = (msg) =>
+const isVisualMediaMessage = (msg) =>
   Boolean(
     msg &&
       !msg.deleted_at &&
       msg.media_url &&
       msg.direction !== 'internal' &&
       msg.sender !== 'internal_note' &&
-      (msg.message_type === 'image' || mediaTypeOf(msg).startsWith('image/'))
+      (msg.message_type === 'image' ||
+        msg.message_type === 'video' ||
+        mediaTypeOf(msg).startsWith('image/') ||
+        mediaTypeOf(msg).startsWith('video/'))
   );
 
 const isAlbumCandidate = (msg) =>
-  isImageMessage(msg) && !msg.reply_to_message_id && !msg.quoted_text;
+  isVisualMediaMessage(msg) && !msg.reply_to_message_id && !msg.quoted_text;
 
 /**
- * Groups 2+ consecutive image messages from the same sender within 2 minutes
- * into a single WhatsApp-style 2x2 photo album bubble.
+ * Groups 2+ consecutive photo/video messages from the same sender within 2 minutes
+ * into a single WhatsApp-style 2x2 media album bubble.
  */
 function groupThreadEntries(messages = []) {
   const entries = [];
@@ -1197,6 +1201,12 @@ export default function ChatThread({
                         const extraCount = groupItems.length - 4;
                         const isThreeLast = groupItems.length === 3 && imgIdx === 2;
                         const showMoreOverlay = imgIdx === 3 && extraCount > 0;
+                        const isTileVideo =
+                          item.message_type === 'video' || mediaTypeOf(item).startsWith('video/');
+                        const videoThumbSrc =
+                          isTileVideo && item.media_url && !item.media_url.includes('#')
+                            ? `${item.media_url}#t=0.1`
+                            : item.media_url;
                         return (
                           <button
                             key={item.id}
@@ -1206,17 +1216,34 @@ export default function ChatThread({
                               e.stopPropagation();
                               onViewMedia(item);
                             }}
-                            className={`relative block overflow-hidden bg-black/10 group/tile focus:outline-none ${
+                            className={`relative block overflow-hidden bg-slate-900/15 group/tile focus:outline-none ${
                               isThreeLast ? 'col-span-2 aspect-[2/1]' : 'aspect-square'
                             }`}
-                            title="Open photo gallery"
+                            title={isTileVideo ? 'Play video in gallery' : 'Open media gallery'}
                           >
-                            <img
-                              src={item.media_url}
-                              alt={item.message_text || `Photo ${imgIdx + 1}`}
-                              className="w-full h-full object-cover transition-transform duration-200 group-hover/tile:scale-[1.03]"
-                              loading="lazy"
-                            />
+                            {isTileVideo ? (
+                              <video
+                                src={videoThumbSrc}
+                                muted
+                                playsInline
+                                preload="metadata"
+                                className="w-full h-full object-cover pointer-events-none transition-transform duration-200 group-hover/tile:scale-[1.03]"
+                              />
+                            ) : (
+                              <img
+                                src={item.media_url}
+                                alt={item.message_text || `Media ${imgIdx + 1}`}
+                                className="w-full h-full object-cover transition-transform duration-200 group-hover/tile:scale-[1.03]"
+                                loading="lazy"
+                              />
+                            )}
+                            {isTileVideo && !showMoreOverlay && (
+                              <span className="absolute inset-0 flex items-center justify-center bg-black/20">
+                                <span className="w-9 h-9 rounded-full bg-slate-950/70 text-white flex items-center justify-center shadow-md">
+                                  <Play className="w-4 h-4 fill-white ml-0.5" />
+                                </span>
+                              </span>
+                            )}
                             {showMoreOverlay && (
                               <span className="absolute inset-0 bg-slate-950/60 flex items-center justify-center text-white text-lg font-extrabold tracking-tight">
                                 +{extraCount}
