@@ -41,7 +41,7 @@ export default function CustomerWorkspace({ chat, onClose, activeTab, onTabChang
   };
 
   return (
-    <div className="w-full md:w-80 h-full border-l border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col shrink-0">
+    <div className="w-full h-full border-l border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col shrink-0">
       {/* Who */}
       <div className="px-3.5 pt-3 pb-2.5 sm:px-4 sm:pt-4 sm:pb-3 border-b border-slate-100 dark:border-slate-800">
         <div className="flex items-start justify-between gap-2">
@@ -53,8 +53,9 @@ export default function CustomerWorkspace({ chat, onClose, activeTab, onTabChang
             <button
               type="button"
               onClick={onClose}
-              className="md:hidden p-1.5 -mr-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+              className="p-1.5 -mr-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
               aria-label="Close customer panel"
+              title="Close details"
             >
               <X size={18} />
             </button>

@@ -133,6 +133,7 @@ export default function ChatThread({
   onBack,
   backTarget = null,
   onOpenInfo,
+  isInfoOpen = false,
   headerExtra = null,
   hasMore = false,
   loadingEarlier = false,
@@ -785,14 +786,18 @@ export default function ChatThread({
             <Search size={16} />
           </button>
 
-          {/* Mobile Info / Customer 360° Button */}
+          {/* Customer Details / 360° Toggle Button */}
           {onOpenInfo && (
             <button
               type="button"
               onClick={onOpenInfo}
-              className="md:hidden p-1.5 rounded-lg text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer flex items-center justify-center shrink-0"
-              title="View Customer 360° details"
-              aria-label="Customer 360"
+              className={`p-1.5 rounded-lg transition cursor-pointer flex items-center justify-center shrink-0 ${
+                isInfoOpen
+                  ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
+                  : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
+              title={isInfoOpen ? 'Hide customer details' : 'Show customer details'}
+              aria-label="Toggle customer details"
             >
               <Info size={17} />
             </button>
@@ -1688,7 +1693,7 @@ export default function ChatThread({
                 }
               }
             }}
-            className={`block w-full px-3 sm:px-4 py-1.5 md:py-2.5 text-base md:text-xs leading-snug rounded-xl border focus:outline-none focus:ring-2 text-slate-800 dark:text-slate-200 resize-none max-h-32 overflow-y-hidden ${
+            className={`block w-full px-3 sm:px-4 py-1.5 md:py-2.5 text-base md:text-xs placeholder:text-xs placeholder:leading-normal leading-snug rounded-xl border focus:outline-none focus:ring-2 text-slate-800 dark:text-slate-200 resize-none max-h-32 overflow-y-hidden ${
               internalNoteMode
                 ? 'bg-amber-50/70 dark:bg-amber-950/30 border-amber-300 dark:border-amber-700 focus:ring-amber-500'
                 : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 focus:ring-emerald-500'

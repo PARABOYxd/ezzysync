@@ -172,6 +172,10 @@ export default function WhatsAppChat() {
   const [creatingLead, setCreatingLead] = useState(false);
   const [mobileView, setMobileView] = useState('list'); // 'list' | 'chat' | 'info'
   const [workspaceTab, setWorkspaceTab] = useState('lead');
+  const [wideDetailsOpen, setWideDetailsOpen] = useState(true);
+  const [compactDrawerOpen, setCompactDrawerOpen] = useState(false);
+  const [isWideScreen, setIsWideScreen] = useState(() => (typeof window !== 'undefined' ? window.innerWidth >= 1280 : true));
+  const [isMobileScreen, setIsMobileScreen] = useState(() => (typeof window !== 'undefined' ? window.innerWidth < 768 : false));
   const [typingChats, setTypingChats] = useState({}); // { [chatId]: boolean }
   const [customerTypingChats, setCustomerTypingChats] = useState({}); // { [chatId]: 'composing' | 'recording' }
   const [deleteTarget, setDeleteTarget] = useState(null);
@@ -187,11 +191,44 @@ export default function WhatsAppChat() {
   const customerTypingTimersRef = useRef({});
 
   useEffect(() => {
+    const syncBreakpoints = () => {
+      setIsWideScreen(window.innerWidth >= 1280);
+      setIsMobileScreen(window.innerWidth < 768);
+    };
+    syncBreakpoints();
+    window.addEventListener('resize', syncBreakpoints);
     return () => {
+      window.removeEventListener('resize', syncBreakpoints);
       Object.values(customerTypingTimersRef.current).forEach((t) => clearTimeout(t));
       customerTypingTimersRef.current = {};
     };
   }, []);
+
+  const isInfoOpen = isMobileScreen
+    ? mobileView === 'info'
+    : isWideScreen
+      ? wideDetailsOpen
+      : compactDrawerOpen;
+
+  const toggleInfoPanel = () => {
+    if (isMobileScreen) {
+      setMobileView((v) => (v === 'info' ? 'chat' : 'info'));
+    } else if (isWideScreen) {
+      setWideDetailsOpen((v) => !v);
+    } else {
+      setCompactDrawerOpen((v) => !v);
+    }
+  };
+
+  const closeInfoPanel = () => {
+    if (isMobileScreen) {
+      setMobileView('chat');
+    } else if (isWideScreen) {
+      setWideDetailsOpen(false);
+    } else {
+      setCompactDrawerOpen(false);
+    }
+  };
 
   useEffect(() => {
     selectedChatRef.current = selectedChat;
@@ -1187,7 +1224,7 @@ export default function WhatsAppChat() {
       {/* Main 3-Column WhatsApp Layout with Mobile View Switcher */}
       <div className="flex flex-1 min-h-0 overflow-hidden relative">
         {/* Left Column: Chat List */}
-        <div className={`w-full md:w-80 md:shrink-0 h-full flex flex-col ${mobileView === 'list' ? 'flex' : 'hidden md:flex'}`}>
+        <div className={`w-full md:w-72 xl:w-80 md:shrink-0 h-full flex flex-col ${mobileView === 'list' ? 'flex' : 'hidden md:flex'}`}>
           <ChatListPanel
             chats={chats}
             selectedChat={selectedChat}
@@ -1253,7 +1290,8 @@ export default function WhatsAppChat() {
             messagesEndRef={messagesEndRef}
             onBack={() => (returnTarget ? navigate(returnTarget.to) : setMobileView('list'))}
             backTarget={returnTarget}
-            onOpenInfo={() => setMobileView('info')}
+            onOpenInfo={toggleInfoPanel}
+            isInfoOpen={isInfoOpen}
             headerExtra={
               <LeadQuickControls
                 chat={selectedChat}
@@ -1275,9 +1313,25 @@ export default function WhatsAppChat() {
           />
         </div>
 
-        {/* Right Column: everything about this customer, without leaving the chat */}
-        {selectedChat && (
-          <div className={`${mobileView === 'info' ? 'fixed inset-0 z-40 bg-white dark:bg-slate-900 flex flex-col' : 'hidden'} md:static md:flex md:w-80 md:shrink-0 md:h-full`}>
+        {/* Backdrop for tablet/medium slide-over drawer */}
+        {selectedChat && !isMobileScreen && !isWideScreen && isInfoOpen && (
+          <div
+            className="fixed inset-0 z-30 bg-slate-900/35 backdrop-blur-[1px]"
+            onClick={closeInfoPanel}
+          />
+        )}
+
+        {/* Right Column / Responsive Drawer: everything about this customer, without leaving the chat */}
+        {selectedChat && isInfoOpen && (
+          <div
+            className={
+              isMobileScreen
+                ? 'fixed inset-0 z-40 bg-white dark:bg-slate-900 flex flex-col'
+                : !isWideScreen
+                  ? 'fixed inset-y-0 right-0 z-40 w-80 sm:w-96 max-w-full bg-white dark:bg-slate-900 shadow-2xl flex flex-col'
+                  : 'static flex w-80 shrink-0 h-full'
+            }
+          >
             <CustomerWorkspace
               chat={selectedChat}
               messages={messages}
@@ -1308,7 +1362,7 @@ export default function WhatsAppChat() {
                 // same customer record as the lead instead of creating a twin.
                 phone: selectedChat.lead_phone || phoneKey(selectedChat.phone),
               })}
-              onClose={() => setMobileView('chat')}
+              onClose={closeInfoPanel}
               onDeleteChat={(chat) => setDeleteTarget(chat)}
               deletingChat={deletingChat}
             />
