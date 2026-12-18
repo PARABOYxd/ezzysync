@@ -688,6 +688,7 @@ async function initWhatsAppSession(tenantId, forceNew = false, { resetAuth = fal
               messageId,
               messageType: media ? media.type : 'text',
               mediaUrl,
+              mediaFilename: media?.fileName || null,
               sentAt: msg.messageTimestamp ? Number(msg.messageTimestamp) : null,
               ...quotedCtx,
             });
@@ -722,6 +723,7 @@ async function initWhatsAppSession(tenantId, forceNew = false, { resetAuth = fal
             sock,
             messageType: media ? media.type : 'text',
             mediaUrl,
+            mediaFilename: media?.fileName || null,
             allowAiReply,
             sentAt: msg.messageTimestamp ? Number(msg.messageTimestamp) : null,
             ad: adReferral.fromBaileys(getRawMessage(msg)),
@@ -807,7 +809,7 @@ async function initWhatsAppSession(tenantId, forceNew = false, { resetAuth = fal
  * for every number they message from their phone would fill the CRM with
  * people who are not customers.
  */
-async function recordOwnOutgoingMessage(tenantId, { senderPhone, senderJid = null, altJid = null, messageText, messageId, messageType = 'text', mediaUrl = null, sentAt = null, replyToMessageId = null, quotedSender = null, quotedText = null, isForwarded = false }) {
+async function recordOwnOutgoingMessage(tenantId, { senderPhone, senderJid = null, altJid = null, messageText, messageId, messageType = 'text', mediaUrl = null, mediaFilename = null, sentAt = null, replyToMessageId = null, quotedSender = null, quotedText = null, isForwarded = false }) {
   const chat = await whatsappWebRepository.findChatByPhone(tenantId, senderPhone, senderJid, altJid);
   if (!chat) return;
 
@@ -820,6 +822,7 @@ async function recordOwnOutgoingMessage(tenantId, { senderPhone, senderJid = nul
     status: 'sent',
     messageType,
     mediaUrl,
+    mediaFilename,
     sentAt,
     replyToMessageId,
     quotedSender,
@@ -897,7 +900,7 @@ async function isPersonalContact(tenantId, phone) {
   return whatsappWebRepository.isSavedContact(tenantId, phone);
 }
 
-async function processInboundMessage(tenantId, { senderJid, altJid = null, senderPhone, pushName, messageText, messageId, sock, messageType = 'text', mediaUrl = null, allowAiReply = true, sentAt = null, ad = null, replyToMessageId = null, quotedSender = null, quotedText = null, isForwarded = false }) {
+async function processInboundMessage(tenantId, { senderJid, altJid = null, senderPhone, pushName, messageText, messageId, sock, messageType = 'text', mediaUrl = null, mediaFilename = null, allowAiReply = true, sentAt = null, ad = null, replyToMessageId = null, quotedSender = null, quotedText = null, isForwarded = false }) {
   // What the chat list shows. A caption when there is one, otherwise a short
   // stand-in so an attachment-only message is not a blank row.
   const preview = messageText || mediaPreview(messageType);
@@ -988,6 +991,7 @@ async function processInboundMessage(tenantId, { senderJid, altJid = null, sende
     status: 'delivered',
     messageType,
     mediaUrl,
+    mediaFilename,
     sentAt,
     replyToMessageId,
     quotedSender,
@@ -1471,6 +1475,7 @@ async function sendManualMessage(tenantId, {
     status: 'sent',
     messageType,
     mediaUrl,
+    mediaFilename: fileName || null,
     // Which team member sent it. A shared inbox that cannot answer that
     // question is not much use to whoever runs the agency.
     userId: isAiBot ? null : userId,

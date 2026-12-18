@@ -137,8 +137,25 @@ export function mediaTypeOf(msg) {
 
 export function mediaNameOf(msg) {
   if (!msg) return 'Attachment';
-  const fromUrl = String(msg.media_url || '').split('?')[0].split('/').pop();
-  return fromUrl || (msg.message_type === 'image' ? 'Photo' : 'Attachment');
+  const storedName = String(msg.media_filename || '').trim();
+  if (storedName) return storedName;
+  const fromUrl = String(msg.media_url || '').split('?')[0].split('/').pop() || '';
+  // R2 private uploads store files under a random 32-char hex storage key;
+  // fall back to a friendly label for legacy rows without media_filename.
+  if (fromUrl && !/^[a-f0-9]{24,64}(\.[a-z0-9]+)?$/i.test(fromUrl)) {
+    try {
+      return decodeURIComponent(fromUrl);
+    } catch {
+      return fromUrl;
+    }
+  }
+  const extMatch = fromUrl.match(/\.([a-z0-9]+)$/i);
+  const ext = extMatch ? extMatch[1].toLowerCase() : '';
+  if (msg.message_type === 'image') return ext ? `Photo.${ext}` : 'Photo';
+  if (msg.message_type === 'video') return ext ? `Video.${ext}` : 'Video';
+  if (msg.message_type === 'audio') return 'Voice Note / Audio';
+  if (ext) return `Document.${ext}`;
+  return 'Attachment';
 }
 
 export function formatFileSize(bytes) {
