@@ -382,6 +382,11 @@ async function listLeadsPaged(tenantId, params) {
   return { leads: result.leads.map(rowToLead), totalCount: result.totalCount };
 }
 
+async function listLeadsForExport(tenantId, params = {}) {
+  const rows = await leadRepository.listLeadsForExport({ ...params, tenantId });
+  return rows.map(rowToLead);
+}
+
 async function listLeadsForPipeline(tenantId, assignedTo) {
   const rows = await leadRepository.listLeadsForPipeline(tenantId, assignedTo);
   return rows.map(rowToLead);
@@ -697,6 +702,7 @@ module.exports = {
   listNotALeads,
   restoreFromNotALead,
   listLeadsPaged,
+  listLeadsForExport,
   listLeadsForPipeline,
   getFollowUps,
   addFollowUp,

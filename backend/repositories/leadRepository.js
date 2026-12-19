@@ -219,6 +219,22 @@ async function listLeadsPaged(params) {
 }
 
 /**
+ * Returns every non-deleted lead matching active filters without pagination limits
+ * for CSV export.
+ */
+async function listLeadsForExport(params) {
+  const { sort = 'newest' } = params;
+  const { whereSql, values } = buildLeadFilterClause(params);
+  const orderSql = leadOrderSql(sort);
+
+  const { rows } = await query(
+    `SELECT * FROM leads WHERE ${whereSql} ${orderSql}`,
+    values
+  );
+  return rows;
+}
+
+/**
  * Returns unique-phone broadcast candidates matching active lead filters
  * (preserving order, skipping invalid/duplicate phones, never skipping opted_out).
  */
@@ -796,6 +812,7 @@ module.exports = {
   insertLead,
   updateLead,
   listLeadsPaged,
+  listLeadsForExport,
   listBroadcastCandidates,
   listLeadsForPipeline,
   updateStage,

@@ -4,23 +4,38 @@ const { pageParams } = require('../utils/pagination');
 const auditService = require('../services/auditService');
 const broadcastService = require('../services/broadcastService');
 const { shouldScopeToSelf } = require('../config/permissions');
+const { buildCsv } = require('../utils/csv');
+
+function extractLeadFilterQuery(req) {
+  const {
+    stage, stages, priority, search, sort,
+    createdFrom, createdTo,
+    departureDate, departureFrom, departureTo,
+    tripName, missingTrip, missingDate, departureWindow,
+  } = req.query;
+  const assignedTo = shouldScopeToSelf(req.user, 'leads') ? req.user.name : req.query.assignedTo;
+
+  return {
+    stage, stages, priority, assignedTo, search, sort,
+    createdFrom, createdTo,
+    departureDate, departureFrom, departureTo,
+    tripName, missingTrip, missingDate, departureWindow,
+  };
+}
+
+function formatDateOnly(val) {
+  if (!val) return '';
+  const d = new Date(val);
+  return Number.isFinite(d.getTime()) ? d.toISOString().slice(0, 10) : String(val).slice(0, 10);
+}
 
 async function list(req, res, next) {
   try {
     const { page, limit } = pageParams(req.query);
-    const {
-      stage, priority, search, sort,
-      createdFrom, createdTo,
-      departureDate, departureFrom, departureTo,
-      tripName, missingTrip, missingDate, departureWindow,
-    } = req.query;
-    const assignedTo = shouldScopeToSelf(req.user, 'leads') ? req.user.name : req.query.assignedTo;
+    const filterParams = extractLeadFilterQuery(req);
 
     const result = await leadService.listLeadsPaged(req.user.tenantId, {
-      page, limit, stage, priority, assignedTo, search, sort,
-      createdFrom, createdTo,
-      departureDate, departureFrom, departureTo,
-      tripName, missingTrip, missingDate, departureWindow,
+      page, limit, ...filterParams,
     });
 
     res.json({
@@ -32,6 +47,45 @@ async function list(req, res, next) {
         limit,
       },
     });
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function exportCSV(req, res, next) {
+  try {
+    const filterParams = extractLeadFilterQuery(req);
+    const leads = await leadService.listLeadsForExport(req.user.tenantId, filterParams);
+
+    const headers = [
+      'Lead ID', 'Customer Name', 'Phone', 'Email', 'Trip / Interest',
+      'Departure Date', 'Travelers', 'Budget', 'Stage', 'Priority',
+      'Source', 'Assigned To', 'Next Follow-up', 'Converted Booking ID',
+      'Notes', 'Created At',
+    ];
+    const rows = leads.map((l) => [
+      l.leadId,
+      l.customerName,
+      l.phone,
+      l.email,
+      l.interest,
+      l.departureDate,
+      l.travelers === '' ? '' : Number(l.travelers),
+      l.budget,
+      l.stage,
+      l.priority,
+      l.source,
+      l.assignedTo,
+      formatDateOnly(l.nextFollowUpDate),
+      l.convertedBookingId || '',
+      l.notes,
+      formatDateOnly(l.createdAt),
+    ]);
+
+    const today = new Date().toISOString().slice(0, 10);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="leads-${today}.csv"`);
+    res.send(buildCsv(headers, rows, { bom: true }));
   } catch (err) {
     next(err);
   }
@@ -298,7 +352,7 @@ async function getBroadcastDetail(req, res, next) {
 }
 
 module.exports = {
-  list, pipeline, getOne, create, update, updateStage, remove,
+  list, exportCSV, pipeline, getOne, create, update, updateStage, remove,
   markNotALead, listNotALeads, restoreLead,
   convert,
   listFollowUps, createFollowUp, listPool, claimLead, bulkImport, broadcast,

@@ -1,6 +1,8 @@
 import api from './api';
 
 export const getLeads = (params) => api.get('/leads', { params }).then((r) => r.data);
+export const exportLeadsCSV = (params) =>
+  api.get('/leads/export/csv', { params, responseType: 'blob' }).then((r) => r.data);
 export const getLeadsForPipeline = () => api.get('/leads/pipeline').then((r) => r.data.leads);
 export const getLead = (id) => api.get(`/leads/${id}`).then((r) => r.data.lead);
 export const createLead = (payload) => api.post('/leads', payload).then((r) => r.data.lead);

@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { useSearchParams, useNavigate, useLocation } from 'react-router-dom';
 import { buildWhatsAppChatNav } from '../utils/whatsappMessageFormatters';
-import { Plus, List, LayoutGrid, Phone, Mail, UserCheck, Upload, Send, History, AlertTriangle, Loader2, UserX } from 'lucide-react';
+import { Plus, List, LayoutGrid, Phone, Mail, UserCheck, Upload, Download, Send, History, AlertTriangle, Loader2, UserX } from 'lucide-react';
 import { DragDropContext, Droppable, Draggable } from '@hello-pangea/dnd';
 import LeadFilters from '../components/lead/LeadFilters.jsx';
 import LeadTable from '../components/lead/LeadTable.jsx';
@@ -117,6 +117,7 @@ export default function Leads() {
   const socketRef = useRef(null);
 
   const [importOpen, setImportOpen] = useState(false);
+  const [exportingCsv, setExportingCsv] = useState(false);
   const [broadcastOpen, setBroadcastOpen] = useState(false);
   const [broadcastHistoryOpen, setBroadcastHistoryOpen] = useState(false);
   const [notALeadDrawerOpen, setNotALeadDrawerOpen] = useState(false);
@@ -231,6 +232,36 @@ export default function Leads() {
       toast.error('Could not load matching leads.');
     } finally {
       setSelectingAllMatching(false);
+    }
+  };
+
+  const handleExportCsv = async () => {
+    if (exportingCsv) return;
+    setExportingCsv(true);
+    try {
+      const exportParams = {};
+      if (viewMode === 'table') {
+        Object.entries(filters).forEach(([k, v]) => {
+          if (k === 'page' || k === 'limit') return;
+          if (v !== '' && v !== null && v !== undefined) exportParams[k] = v;
+        });
+      }
+      const blob = await leadService.exportLeadsCSV(exportParams);
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const today = new Date().toISOString().slice(0, 10);
+      const isFiltered = Object.keys(exportParams).some((k) => k !== 'sort');
+      a.href = url;
+      a.download = isFiltered ? `leads-filtered-${today}.csv` : `leads-${today}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(url);
+      toast.success(isFiltered ? 'Filtered leads exported.' : 'All leads exported.');
+    } catch {
+      toast.error('Could not export leads.');
+    } finally {
+      setExportingCsv(false);
     }
   };
 
@@ -445,6 +476,16 @@ export default function Leads() {
               <Upload size={16} /> Import
             </button>
           )}
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={handleExportCsv}
+            disabled={exportingCsv}
+            title="Export all matching leads to CSV"
+          >
+            {exportingCsv ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />}
+            <span className="hidden sm:inline">{exportingCsv ? 'Exporting...' : 'Export CSV'}</span>
+          </button>
           <button
             type="button"
             className="btn-secondary"
