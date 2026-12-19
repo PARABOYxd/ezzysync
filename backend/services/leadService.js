@@ -150,6 +150,9 @@ async function updateLead(tenantId, leadId, updates, updatedByUser) {
   if (updates.nextFollowUpDate !== undefined) {
     updates = { ...updates, nextFollowUpDate: parseOptionalDate(updates.nextFollowUpDate, 'Next follow-up date') };
   }
+  if (updates.batchId !== undefined) {
+    updates = { ...updates, batchId: updates.batchId ? String(updates.batchId).trim() : null };
+  }
   const merged = { ...existing, ...updates };
   const updatedAt = new Date().toISOString();
 
@@ -431,6 +434,7 @@ async function convertToBooking(tenantId, leadId, bookingExtras, actor) {
     teamMember: lead.assignedTo,
     travelStatus: 'Booked',
     notes: `Converted from Lead #${leadId}.` + (lead.notes ? `\n${lead.notes}` : ''),
+    batchId: bookingExtras?.batchId !== undefined ? (bookingExtras.batchId || null) : (lead.batchId || null),
     ...bookingExtras,
   }, actor || 'System');
 

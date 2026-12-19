@@ -272,6 +272,7 @@ export default function ConvertLeadDrawer({ open, onClose, lead, onConverted }) 
         customerName: form.customerName,
         paid: Number(form.paid || 0),
         sendConfirmation: Boolean(form.sendConfirmation),
+        batchId: lead.batchId || null,
         ...(assignHotel && hotelStay.hotelId ? {
           hotelsStay: [{
             hotelId: hotelStay.hotelId,

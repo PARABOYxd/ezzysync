@@ -1,6 +1,7 @@
 const batchService = require('../services/batchService');
 const { withoutProtectedFields } = require('../utils/protectedFields');
 const auditService = require('../services/auditService');
+const { buildCsv } = require('../utils/csv');
 
 async function list(req, res, next) {
   try {
@@ -52,16 +53,30 @@ async function remove(req, res, next) {
   }
 }
 
+async function candidates(req, res, next) {
+  try {
+    const data = await batchService.getBatchCandidates(req.user.tenantId, req.params.id, {
+      search: req.query.search || '',
+    });
+    res.json(data);
+  } catch (err) {
+    next(err);
+  }
+}
+
 async function link(req, res, next) {
   try {
-    const { bookingId, force } = req.body;
+    const { bookingId, force, syncTrip } = req.body;
     if (!bookingId) return res.status(400).json({ message: 'bookingId is required.' });
-    const booking = await batchService.linkBooking(req.user.tenantId, req.params.id, bookingId, { force: !!force });
+    const booking = await batchService.linkBooking(req.user.tenantId, req.params.id, bookingId, {
+      force: !!force,
+      syncTrip: !!syncTrip,
+    });
     await auditService.logAction(req, 'LINK_BOOKING_TO_BATCH', { batchId: req.params.id, bookingId, overCapacity: !!force });
     res.json({ booking });
   } catch (err) {
-    if (err.code === 'BATCH_CAPACITY_EXCEEDED') {
-      return res.status(409).json({
+    if (err.code === 'BATCH_CAPACITY_EXCEEDED' || err.code === 'BATCH_TRIP_MISMATCH') {
+      return res.status(err.code === 'BATCH_CAPACITY_EXCEEDED' ? 409 : 400).json({
         message: err.message,
         code: err.code,
         remainingSeats: err.remainingSeats,
@@ -116,4 +131,62 @@ async function unlinkLead(req, res, next) {
   }
 }
 
-module.exports = { list, getOne, create, update, remove, link, unlink, linkLead, unlinkLead };
+async function exportRosterCsv(req, res, next) {
+  try {
+    const detail = await batchService.getBatchDetail(req.user.tenantId, req.params.id);
+    if (!detail) return res.status(404).json({ message: 'Tour batch not found.' });
+
+    const { batch, bookings = [] } = detail;
+    const headers = [
+      'Booking ID', 'Customer Name', 'Phone', 'Members', 'Travel Status', 'Payment Status',
+      'Total Amount', 'Paid', 'Pending', 'Pickup Location', 'Pickup Time',
+      'Room Category', 'Vehicle Type', 'Driver Name', 'Driver Phone', 'Notes',
+    ];
+    const rows = bookings.map((b) => [
+      b.bookingId,
+      b.customerName,
+      b.phone,
+      Number(b.members || 0),
+      b.travelStatus,
+      b.paymentStatus,
+      Number(b.totalAmount || 0),
+      Number(b.paid || 0),
+      Number(b.remaining || 0),
+      b.pickupLocation || b.pickup || '',
+      b.pickupTime || '',
+      b.roomCategory || '',
+      b.vehicleType || '',
+      b.driverName || '',
+      b.driverPhone || '',
+      b.notes || '',
+    ]);
+
+    const safeDate = String(batch.departureDate || '').slice(0, 10) || 'batch';
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="roster-${batch.batchId}-${safeDate}.csv"`);
+    res.send(buildCsv(headers, rows, { bom: true }));
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function broadcast(req, res, next) {
+  try {
+    const { audience = 'roster', templateId } = req.body || {};
+    const outcome = await batchService.broadcastBatch(req.user.tenantId, req.params.id, {
+      audience,
+      templateId,
+      userId: req.user.userId,
+      sentBy: req.user.name || req.user.email,
+    });
+    await auditService.logAction(req, 'BROADCAST_BATCH', { batchId: req.params.id, audience, count: outcome.totalCount });
+    res.status(202).json(outcome);
+  } catch (err) {
+    next(err);
+  }
+}
+
+module.exports = {
+  list, getOne, candidates, exportRosterCsv, broadcast,
+  create, update, remove, link, unlink, linkLead, unlinkLead,
+};
