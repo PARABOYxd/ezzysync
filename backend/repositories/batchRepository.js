@@ -117,36 +117,25 @@ async function listLeadsForBatch(tenantId, batchUuid) {
   return rows;
 }
 
-async function listCandidateBookingsForBatch(tenantId, batchUuid, { departureDate = '', tripName = '', search = '', limit = 15 } = {}) {
+async function listCandidateBookingsForBatch(tenantId, batchUuid, { departureDate = '', tripName = '', search = '', limit = 50 } = {}) {
   const dateYmd = String(departureDate || '').slice(0, 10);
+  const cleanTrip = String(tripName || '').trim().toLowerCase();
   const q = String(search || '').trim();
-  const safeLimit = Math.min(Math.max(1, Number(limit) || 15), 30);
+  const safeLimit = Math.min(Math.max(1, Number(limit) || 50), 100);
+  if (!dateYmd || !cleanTrip) return [];
 
+  const values = [tenantId, batchUuid, dateYmd, cleanTrip];
+  let searchSql = '';
   if (q) {
-    const pattern = `%${escapeLike(q)}%`;
-    const { rows } = await query(
-      `SELECT * FROM bookings
-       WHERE tenant_id = $1
-         AND deleted = FALSE
-         AND travel_status NOT IN ('Cancelled', 'Refunded')
-         AND (batch_id IS NULL OR batch_id <> $2)
-         AND (
-           customer_name ILIKE $3 ESCAPE '\\'
-           OR phone ILIKE $3 ESCAPE '\\'
-           OR booking_id ILIKE $3 ESCAPE '\\'
-           OR trip ILIKE $3 ESCAPE '\\'
-         )
-       ORDER BY
-         CASE WHEN $4 <> '' AND LEFT(COALESCE(departure, ''), 10) = $4 THEN 0 ELSE 1 END ASC,
-         CASE WHEN $5 <> '' AND trip = $5 THEN 0 ELSE 1 END ASC,
-         booking_timestamp DESC
-       LIMIT $6`,
-      [tenantId, batchUuid, pattern, dateYmd, String(tripName || ''), safeLimit]
-    );
-    return rows;
+    values.push(`%${escapeLike(q)}%`);
+    searchSql = `AND (
+      customer_name ILIKE $5 ESCAPE '\\'
+      OR phone ILIKE $5 ESCAPE '\\'
+      OR booking_id ILIKE $5 ESCAPE '\\'
+    )`;
   }
+  values.push(safeLimit);
 
-  if (!dateYmd) return [];
   const { rows } = await query(
     `SELECT * FROM bookings
      WHERE tenant_id = $1
@@ -154,45 +143,34 @@ async function listCandidateBookingsForBatch(tenantId, batchUuid, { departureDat
        AND travel_status NOT IN ('Cancelled', 'Refunded')
        AND (batch_id IS NULL OR batch_id <> $2)
        AND LEFT(COALESCE(departure, ''), 10) = $3
-     ORDER BY
-       CASE WHEN $4 <> '' AND trip = $4 THEN 0 ELSE 1 END ASC,
-       booking_timestamp DESC
-     LIMIT $5`,
-    [tenantId, batchUuid, dateYmd, String(tripName || ''), safeLimit]
+       AND LOWER(TRIM(COALESCE(trip, ''))) = $4
+       ${searchSql}
+     ORDER BY booking_timestamp DESC
+     LIMIT $${values.length}`,
+    values
   );
   return rows;
 }
 
-async function listCandidateLeadsForBatch(tenantId, batchUuid, { departureDate = '', tripName = '', search = '', limit = 15 } = {}) {
+async function listCandidateLeadsForBatch(tenantId, batchUuid, { departureDate = '', tripName = '', search = '', limit = 50 } = {}) {
   const dateYmd = String(departureDate || '').slice(0, 10);
+  const cleanTrip = String(tripName || '').trim().toLowerCase();
   const q = String(search || '').trim();
-  const safeLimit = Math.min(Math.max(1, Number(limit) || 15), 30);
+  const safeLimit = Math.min(Math.max(1, Number(limit) || 50), 100);
+  if (!dateYmd || !cleanTrip) return [];
 
+  const values = [tenantId, batchUuid, dateYmd, cleanTrip];
+  let searchSql = '';
   if (q) {
-    const pattern = `%${escapeLike(q)}%`;
-    const { rows } = await query(
-      `SELECT * FROM leads
-       WHERE tenant_id = $1
-         AND deleted = FALSE
-         AND stage NOT IN ('Won', 'Lost')
-         AND (batch_id IS NULL OR batch_id <> $2)
-         AND (
-           customer_name ILIKE $3 ESCAPE '\\'
-           OR phone ILIKE $3 ESCAPE '\\'
-           OR lead_id ILIKE $3 ESCAPE '\\'
-           OR interest ILIKE $3 ESCAPE '\\'
-         )
-       ORDER BY
-         CASE WHEN $4 <> '' AND LEFT(COALESCE(departure_date, ''), 10) = $4 THEN 0 ELSE 1 END ASC,
-         CASE WHEN $5 <> '' AND interest = $5 THEN 0 ELSE 1 END ASC,
-         created_at DESC
-       LIMIT $6`,
-      [tenantId, batchUuid, pattern, dateYmd, String(tripName || ''), safeLimit]
-    );
-    return rows;
+    values.push(`%${escapeLike(q)}%`);
+    searchSql = `AND (
+      customer_name ILIKE $5 ESCAPE '\\'
+      OR phone ILIKE $5 ESCAPE '\\'
+      OR lead_id ILIKE $5 ESCAPE '\\'
+    )`;
   }
+  values.push(safeLimit);
 
-  if (!dateYmd) return [];
   const { rows } = await query(
     `SELECT * FROM leads
      WHERE tenant_id = $1
@@ -200,11 +178,11 @@ async function listCandidateLeadsForBatch(tenantId, batchUuid, { departureDate =
        AND stage NOT IN ('Won', 'Lost')
        AND (batch_id IS NULL OR batch_id <> $2)
        AND LEFT(COALESCE(departure_date, ''), 10) = $3
-     ORDER BY
-       CASE WHEN $4 <> '' AND interest = $4 THEN 0 ELSE 1 END ASC,
-       created_at DESC
-     LIMIT $5`,
-    [tenantId, batchUuid, dateYmd, String(tripName || ''), safeLimit]
+       AND LOWER(TRIM(COALESCE(interest, ''))) = $4
+       ${searchSql}
+     ORDER BY created_at DESC
+     LIMIT $${values.length}`,
+    values
   );
   return rows;
 }

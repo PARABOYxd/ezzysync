@@ -257,6 +257,12 @@ export default function ConvertLeadDrawer({ open, onClose, lead, onConverted }) 
       }
     }
 
+    const batchStillMatches = Boolean(
+      lead.batchId &&
+      String(form.departure || '').slice(0, 10) === String(lead.departureDate || '').slice(0, 10) &&
+      String(form.interest || '').trim().toLowerCase() === String(lead.interest || '').trim().toLowerCase()
+    );
+
     setSaving(true);
     try {
       await leadService.convertLeadToBooking(lead.leadId, {
@@ -272,7 +278,7 @@ export default function ConvertLeadDrawer({ open, onClose, lead, onConverted }) 
         customerName: form.customerName,
         paid: Number(form.paid || 0),
         sendConfirmation: Boolean(form.sendConfirmation),
-        batchId: lead.batchId || null,
+        batchId: batchStillMatches ? lead.batchId : null,
         ...(assignHotel && hotelStay.hotelId ? {
           hotelsStay: [{
             hotelId: hotelStay.hotelId,
@@ -298,9 +304,28 @@ export default function ConvertLeadDrawer({ open, onClose, lead, onConverted }) 
 
   if (!lead) return null;
 
+  const isBatchMatched = Boolean(
+    lead.batchId &&
+    String(form.departure || '').slice(0, 10) === String(lead.departureDate || '').slice(0, 10) &&
+    String(form.interest || '').trim().toLowerCase() === String(lead.interest || '').trim().toLowerCase()
+  );
+
   return (
     <Drawer open={open} onClose={onClose} title="Convert Lead to Booking">
       <form onSubmit={handleSubmit} noValidate className="space-y-5">
+        {lead.batchId && (
+          <div
+            className={`px-3 py-2 rounded-xl border text-xs font-medium ${
+              isBatchMatched
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-800 dark:bg-emerald-950/30 dark:border-emerald-800 dark:text-emerald-200'
+                : 'bg-amber-50 border-amber-200 text-amber-800 dark:bg-amber-950/30 dark:border-amber-800 dark:text-amber-200'
+            }`}
+          >
+            {isBatchMatched
+              ? 'This lead is linked to a Tour Batch — booking will automatically join that batch roster.'
+              : 'Departure date or trip changed — this booking will NOT be linked to the previous Tour Batch.'}
+          </div>
+        )}
         <FormRow>
           <Input label="Customer Name" icon={User} required placeholder="e.g. Rahul Kumar" value={form.customerName} onChange={set('customerName')} />
           <Input label="Email Address (Optional)" icon={Mail} type="email" hint="Only needed if you want invoices emailed" placeholder="e.g. rahul@gmail.com" value={form.email} onChange={set('email')} />
