@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import * as leadService from '../../services/leadService';
 import { useToast } from '../../hooks/useToast.jsx';
+import { formatRelativeDate } from '../../utils/formatters';
 
 export default function LeadPoolDrawer({ isOpen, onClose, onLeadClaimed, onPoolCountChange, poolCount }) {
   const [leads, setLeads] = useState([]);
@@ -99,8 +100,10 @@ export default function LeadPoolDrawer({ isOpen, onClose, onLeadClaimed, onPoolC
                   <div className="text-[10px] text-slate-500 dark:text-zinc-400 font-medium mt-0.5">
                     {lead.phone}
                   </div>
-                  <div className="text-[9px] text-slate-400 dark:text-zinc-500 mt-0.5 font-mono">
-                    {lead.createdAt ? new Date(lead.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
+                  <div className="text-[10px] text-slate-400 dark:text-zinc-500 mt-0.5 font-mono">
+                    {lead.createdAt
+                      ? `${formatRelativeDate(lead.createdAt)} · ${new Date(lead.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+                      : ''}
                   </div>
                 </div>
                 <button

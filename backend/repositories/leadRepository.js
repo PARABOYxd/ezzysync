@@ -18,8 +18,8 @@ async function insertLead(tenantId, leadId, data, now, createdBy, customerId) {
     `INSERT INTO leads (
        tenant_id, lead_id, customer_id, customer_name, email, phone, interest, source, stage,
        assigned_to, notes, next_follow_up_date, created_by, created_at, updated_at, deleted,
-       departure_date, travelers, budget, custom_fields, lead_sheet_id, source_record_id
-     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,FALSE,$16,$17,$18,$19::jsonb,$20,$21)
+       departure_date, travelers, budget, custom_fields, lead_sheet_id, source_record_id, batch_id
+     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,FALSE,$16,$17,$18,$19::jsonb,$20,$21,$22)
      RETURNING *`,
     [
       tenantId, leadId, customerId || null, data.customerName, data.email || '', data.phone,
@@ -29,6 +29,7 @@ async function insertLead(tenantId, leadId, data, now, createdBy, customerId) {
       data.departureDate || '', data.travelers ? Number(data.travelers) : null,
       data.budget || '', JSON.stringify(data.customFields || {}),
       data.leadSheetId || null, data.sourceRecordId || '',
+      data.batchId ? String(data.batchId).trim() : null,
     ]
   );
   return rows[0];
@@ -40,8 +41,9 @@ async function updateLead(tenantId, leadId, merged, updatedAt, customerId) {
        customer_name = $1, email = $2, phone = $3, interest = $4, source = $5, stage = $6,
        assigned_to = $7, notes = $8, next_follow_up_date = $9, updated_at = $10, deleted = $11,
        converted_booking_id = $12, customer_id = COALESCE($13, customer_id),
-       departure_date = $14, travelers = $15, budget = $16, custom_fields = $17::jsonb
-     WHERE tenant_id = $18 AND lead_id = $19
+       departure_date = $14, travelers = $15, budget = $16, custom_fields = $17::jsonb,
+       batch_id = $18
+     WHERE tenant_id = $19 AND lead_id = $20
      RETURNING *`,
     [
       merged.customerName, merged.email || '', merged.phone, merged.interest || '', merged.source || 'Manual',
@@ -49,6 +51,7 @@ async function updateLead(tenantId, leadId, merged, updatedAt, customerId) {
       updatedAt, !!merged.deleted, merged.convertedBookingId || null, customerId,
       merged.departureDate || '', merged.travelers ? Number(merged.travelers) : null,
       merged.budget || '', JSON.stringify(merged.customFields || {}),
+      merged.batchId ? String(merged.batchId).trim() : null,
       tenantId, leadId,
     ]
   );
