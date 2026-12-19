@@ -560,12 +560,16 @@ function hasLeadExtractionSignal(text, knownTitles = []) {
  * skips non-informative inbound messages when `latestMessage` has no signal.
  */
 async function autoFillFromConversation(tenantId, phone, conversationText, { latestMessage = '' } = {}) {
+  if (await leadRepository.isNonLeadPhone(tenantId, phone).catch(() => false)) {
+    return;
+  }
   let lead = await leadRepository.findByPhone(tenantId, phone);
   if (!lead) {
     try {
       const whatsappWebRepo = require('../repositories/whatsappWebRepository');
+      const savedName = await whatsappWebRepo.getSavedContactName(tenantId, phone).catch(() => '');
       const created = await whatsappWebRepo.createLeadFromWhatsapp(tenantId, {
-        customerName: 'WhatsApp Contact',
+        customerName: savedName || '',
         phone,
       });
       if (created?.id) {
@@ -671,6 +675,9 @@ async function autoFillFromConversation(tenantId, phone, conversationText, { lat
 
 /** Loads recent WhatsApp turns for a contact phone and runs auto-fill. */
 async function autoFillFromChatHistory(tenantId, phone, { latestMessage = '', limit = 12 } = {}) {
+  if (await leadRepository.isNonLeadPhone(tenantId, phone).catch(() => false)) {
+    return;
+  }
   const aiContextRepository = require('../repositories/aiContextRepository');
   const historyRows = await aiContextRepository.getChatHistoryByPhone(tenantId, phone, limit);
   const conversationText = historyRows

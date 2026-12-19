@@ -13,6 +13,8 @@ const {
   isLidUser,
   jidNormalizedUser,
   downloadMediaMessage,
+  WAMessageStubType,
+  proto,
 } = require('@whiskeysockets/baileys');
 const QRCode = require('qrcode');
 const env = require('../config/env');
@@ -660,6 +662,22 @@ async function initWhatsAppSession(tenantId, forceNew = false, { resetAuth = fal
           continue;
         }
 
+        const protocolMsg =
+          msg.message?.protocolMessage ||
+          msg.message?.editedMessage?.message?.protocolMessage ||
+          msg.message?.ephemeralMessage?.message?.protocolMessage ||
+          null;
+        if (protocolMsg?.type === proto.Message.ProtocolMessage.Type.REVOKE && protocolMsg?.key?.id) {
+          await handleRemoteRevoke(tenantId, protocolMsg.key.id);
+          continue;
+        }
+        if (protocolMsg?.type === proto.Message.ProtocolMessage.Type.MESSAGE_EDIT && protocolMsg?.key?.id) {
+          await handleRemoteEdit(tenantId, protocolMsg.key.id, {
+            editedMessage: { message: protocolMsg.editedMessage },
+          });
+          continue;
+        }
+
         const { senderJid, altJid, senderPhone, preferredSendJid } = await resolveMessageAddressing(sock, msg.key);
         const messageText = extractMessageText(msg);
         const pushName = String(msg.pushName || '').trim();
@@ -735,27 +753,43 @@ async function initWhatsAppSession(tenantId, forceNew = false, { resetAuth = fal
       }
     });
 
-    // Handle message status updates (Delivery & Blue Ticks)
+    // Handle message status ticks, edits (MESSAGE_EDIT), and revokes (REVOKE)
     sock.ev.on('messages.update', async (updates) => {
       for (const update of updates) {
+        const targetId = update.key?.id;
+        if (!targetId) continue;
+
         if (update.update?.status) {
           let statusStr = 'sent';
           if (update.update.status === 3) statusStr = 'delivered';
           if (update.update.status === 4) statusStr = 'read'; // Blue Ticks!
 
           try {
-            await whatsappWebRepository.updateMessageStatus(tenantId, update.key.id, statusStr);
+            await whatsappWebRepository.updateMessageStatus(tenantId, targetId, statusStr);
             try {
               const websocketService = require('./websocketService');
               websocketService.broadcastToTenant(tenantId, {
                 type: 'WHATSAPP_MESSAGE_STATUS',
-                messageId: update.key.id,
+                messageId: targetId,
                 status: statusStr,
               });
             } catch {}
           } catch (err) {
-            logger.warn({ err, messageId: update.key.id }, 'Error updating message status');
+            logger.warn({ err, messageId: targetId }, 'Error updating message status');
           }
+        }
+
+        const isRevoke =
+          update.update?.messageStubType === WAMessageStubType.REVOKE ||
+          (update.update?.message === null &&
+            Object.prototype.hasOwnProperty.call(update.update, 'message'));
+        if (isRevoke) {
+          await handleRemoteRevoke(tenantId, targetId);
+          continue;
+        }
+
+        if (update.update?.message?.editedMessage) {
+          await handleRemoteEdit(tenantId, targetId, update.update.message);
         }
       }
     });
@@ -1529,10 +1563,9 @@ async function sendManualMessage(tenantId, {
 }
 
 /**
- * Best-effort WhatsApp "Delete for Everyone" over the connected QR socket.
+ * Resolves live socket + canonical recipient JID for message-level actions (revoke / edit).
  */
-async function deleteMessageForEveryone(tenantId, { phone, jid: storedJid, whatsappMessageId, fromMe = true }) {
-  if (!whatsappMessageId) return false;
+async function resolveMessageActionContext(tenantId, { phone, jid: storedJid }) {
   let socketData = activeSockets.get(tenantId);
   if (!socketData?.sock?.user) {
     const stored = await whatsappWebRepository.getSession(tenantId);
@@ -1544,7 +1577,7 @@ async function deleteMessageForEveryone(tenantId, { phone, jid: storedJid, whats
     }
   }
   const sock = socketData?.sock;
-  if (!sock?.user) return false;
+  if (!sock?.user) return null;
 
   const phoneDigits = cleanPhone(phone);
   const normalizedStored = storedJid ? jidNormalizedUser(storedJid) : '';
@@ -1556,11 +1589,74 @@ async function deleteMessageForEveryone(tenantId, { phone, jid: storedJid, whats
     phoneDigits !== cleanPhone(normalizedStored.split('@')[0])
   );
   const jid = (normalizedStored && !storedIsLidForKnownPhone) ? normalizedStored : getJidFromPhone(phone);
+  return { sock, jid };
+}
+
+/**
+ * Syncs a remote WhatsApp revoke (from phone or customer) into CRM storage and live UI.
+ */
+async function handleRemoteRevoke(tenantId, whatsappMessageId) {
+  if (!whatsappMessageId) return null;
+  try {
+    const deleted = await whatsappWebRepository.softDeleteByWhatsAppMessageId(tenantId, whatsappMessageId);
+    if (!deleted) return null;
+    try {
+      const websocketService = require('./websocketService');
+      websocketService.broadcastToTenant(tenantId, {
+        type: 'WHATSAPP_MESSAGE_DELETED',
+        chatId: deleted.chat_id,
+        id: deleted.id,
+        messageId: deleted.message_id,
+        deletedAt: deleted.deleted_at,
+      });
+    } catch {}
+    return deleted;
+  } catch (err) {
+    logger.warn({ err, tenantId, whatsappMessageId }, 'Error syncing WhatsApp message revoke');
+    return null;
+  }
+}
+
+/**
+ * Syncs a remote WhatsApp message edit (from phone or customer) into CRM storage and live UI.
+ */
+async function handleRemoteEdit(tenantId, whatsappMessageId, rawMessageContent) {
+  if (!whatsappMessageId || !rawMessageContent) return null;
+  try {
+    const nextText = extractMessageText({ message: rawMessageContent });
+    if (!nextText && nextText !== '') return null;
+    const updated = await whatsappWebRepository.updateMessageTextByWhatsAppId(tenantId, whatsappMessageId, nextText);
+    if (!updated) return null;
+    try {
+      const websocketService = require('./websocketService');
+      websocketService.broadcastToTenant(tenantId, {
+        type: 'WHATSAPP_MESSAGE_EDITED',
+        chatId: updated.chat_id,
+        id: updated.id,
+        messageId: updated.message_id,
+        messageText: updated.message_text,
+        editedAt: updated.edited_at,
+      });
+    } catch {}
+    return updated;
+  } catch (err) {
+    logger.warn({ err, tenantId, whatsappMessageId }, 'Error syncing WhatsApp message edit');
+    return null;
+  }
+}
+
+/**
+ * Best-effort WhatsApp "Delete for Everyone" over the connected QR socket.
+ */
+async function deleteMessageForEveryone(tenantId, { phone, jid: storedJid, whatsappMessageId, fromMe = true }) {
+  if (!whatsappMessageId) return false;
+  const ctx = await resolveMessageActionContext(tenantId, { phone, jid: storedJid });
+  if (!ctx) return false;
 
   try {
-    await sock.sendMessage(jid, {
+    await ctx.sock.sendMessage(ctx.jid, {
       delete: {
-        remoteJid: jid,
+        remoteJid: ctx.jid,
         fromMe: Boolean(fromMe),
         id: String(whatsappMessageId),
       },
@@ -1569,6 +1665,40 @@ async function deleteMessageForEveryone(tenantId, { phone, jid: storedJid, whats
   } catch (err) {
     logger.warn({ err, tenantId, whatsappMessageId }, 'Failed to revoke WhatsApp message for everyone');
     return false;
+  }
+}
+
+/**
+ * Sends a WhatsApp text edit protocol message over the connected QR socket.
+ */
+async function editSentMessage(tenantId, { phone, jid: storedJid, whatsappMessageId, newText, fromMe = true }) {
+  if (!whatsappMessageId) {
+    const err = new Error('This message cannot be edited on WhatsApp.');
+    err.status = 400;
+    throw err;
+  }
+  const ctx = await resolveMessageActionContext(tenantId, { phone, jid: storedJid });
+  if (!ctx) {
+    const err = new Error('WhatsApp session is disconnected. Connect WhatsApp first to edit messages.');
+    err.status = 503;
+    throw err;
+  }
+
+  try {
+    await ctx.sock.sendMessage(ctx.jid, {
+      text: String(newText),
+      edit: {
+        remoteJid: ctx.jid,
+        fromMe: Boolean(fromMe),
+        id: String(whatsappMessageId),
+      },
+    });
+    return true;
+  } catch (err) {
+    logger.warn({ err, tenantId, whatsappMessageId }, 'Failed to edit WhatsApp message');
+    const outErr = new Error(err?.message || 'WhatsApp could not edit this message.');
+    outErr.status = 502;
+    throw outErr;
   }
 }
 
@@ -1965,6 +2095,9 @@ module.exports = {
   disconnectSession,
   sendManualMessage,
   deleteMessageForEveryone,
+  editSentMessage,
+  handleRemoteRevoke,
+  handleRemoteEdit,
   sendAiCatchUpMessage,
   catchUpWaitingChats,
   autoInitConnectedSessions,

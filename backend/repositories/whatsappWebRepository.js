@@ -778,16 +778,91 @@ async function findChatMessagesByIds(tenantId, chatId, messageIds = []) {
   return rows;
 }
 
+async function syncChatLastMessageIfLatest(tenantId, chatId, targetDbIds = [], previewText = '') {
+  const clean = (Array.isArray(targetDbIds) ? targetDbIds : [targetDbIds]).map(String).filter(Boolean);
+  if (!chatId || clean.length === 0) return false;
+  const { rows } = await query(
+    `SELECT id FROM whatsapp_messages
+     WHERE tenant_id = $1 AND chat_id = $2
+     ORDER BY message_timestamp DESC, seq DESC
+     LIMIT 1`,
+    [tenantId, chatId]
+  );
+  if (!rows[0] || !clean.includes(String(rows[0].id))) return false;
+  await query(
+    `UPDATE whatsapp_chats SET last_message = $1, updated_at = now() WHERE tenant_id = $2 AND id = $3`,
+    [String(previewText || '').slice(0, 500), tenantId, chatId]
+  );
+  return true;
+}
+
 async function softDeleteMessages(tenantId, chatId, messageIds = []) {
   const clean = (Array.isArray(messageIds) ? messageIds : []).map(String).filter(Boolean);
   if (clean.length === 0) return 0;
-  const { rowCount } = await query(
+  const { rows } = await query(
     `UPDATE whatsapp_messages
      SET deleted_at = now(), message_text = '', media_url = NULL, media_filename = NULL
-     WHERE tenant_id = $1 AND chat_id = $2 AND id::text = ANY($3::text[]) AND deleted_at IS NULL`,
+     WHERE tenant_id = $1 AND chat_id = $2 AND id::text = ANY($3::text[]) AND deleted_at IS NULL
+     RETURNING id`,
     [tenantId, chatId, clean]
   );
-  return rowCount;
+  if (rows.length > 0) {
+    await syncChatLastMessageIfLatest(tenantId, chatId, rows.map((r) => r.id), '🚫 Message deleted');
+  }
+  return rows.length;
+}
+
+async function softDeleteByWhatsAppMessageId(tenantId, whatsappMessageId) {
+  if (!whatsappMessageId) return null;
+  const { rows } = await query(
+    `UPDATE whatsapp_messages
+     SET deleted_at = COALESCE(deleted_at, now()),
+         message_text = '',
+         media_url = NULL,
+         media_filename = NULL
+     WHERE tenant_id = $1 AND message_id = $2 AND deleted_at IS NULL
+     RETURNING id, chat_id, message_id, direction, deleted_at`,
+    [tenantId, String(whatsappMessageId)]
+  );
+  const row = rows[0] || null;
+  if (row) {
+    await syncChatLastMessageIfLatest(tenantId, row.chat_id, [row.id], '🚫 Message deleted');
+  }
+  return row;
+}
+
+async function applyMessageEditRow(tenantId, whereClause, params, newText) {
+  const cleanText = String(newText ?? '');
+  const { rows } = await query(
+    `UPDATE whatsapp_messages
+     SET message_text = $1, edited_at = now()
+     WHERE ${whereClause} AND deleted_at IS NULL
+     RETURNING id, chat_id, message_id, direction, message_type, message_text, edited_at, message_timestamp`,
+    [cleanText, ...params]
+  );
+  const row = rows[0] || null;
+  if (row) {
+    const preview = cleanText.trim() || (row.message_type && row.message_type !== 'text' ? `[${row.message_type}]` : '');
+    if (preview) {
+      await syncChatLastMessageIfLatest(tenantId, row.chat_id, [row.id], preview);
+    }
+  }
+  return row;
+}
+
+async function updateMessageTextByWhatsAppId(tenantId, whatsappMessageId, newText) {
+  if (!whatsappMessageId) return null;
+  return applyMessageEditRow(tenantId, 'tenant_id = $2 AND message_id = $3', [tenantId, String(whatsappMessageId)], newText);
+}
+
+async function editMessageById(tenantId, chatId, dbMessageId, newText) {
+  if (!dbMessageId) return null;
+  return applyMessageEditRow(
+    tenantId,
+    'tenant_id = $2 AND chat_id = $3 AND id::text = $4',
+    [tenantId, chatId, String(dbMessageId)],
+    newText
+  );
 }
 
 /**
@@ -1251,6 +1326,9 @@ module.exports = {
   findMessagesByIds,
   findChatMessagesByIds,
   softDeleteMessages,
+  softDeleteByWhatsAppMessageId,
+  updateMessageTextByWhatsAppId,
+  editMessageById,
   listMessages,
   getLastMessage,
   getLastInboundMessage,
