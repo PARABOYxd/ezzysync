@@ -230,8 +230,8 @@ async function getChatMessages(req, res, next) {
     // Neither a chat nor any messages under this id for this tenant.
     if (!chat && messages.length === 0) return res.status(404).json({ message: 'Chat not found' });
 
-    // If chat has no linked lead, try to link an existing lead by phone
-    if (chat && !chat.lead_id) {
+    // If chat has no linked lead, try to link an existing lead by phone (skip if marked Not a Lead)
+    if (chat && !chat.lead_id && !chat.is_non_lead) {
       const leadId = await whatsappWebRepository.findLeadIdByPhone(req.user.tenantId, chat.phone);
       if (leadId) {
         await whatsappWebRepository.setChatLeadId(req.user.tenantId, chat.id, leadId);
@@ -257,9 +257,26 @@ async function createLeadFromChat(req, res, next) {
       return res.json({ message: 'Lead already linked', chat });
     }
 
+    const leadRepository = require('../repositories/leadRepository');
+    const leadService = require('../services/leadService');
+    const existingNonLead = await leadRepository.getNonLeadByPhone(req.user.tenantId, chat.phone);
+    if (existingNonLead?.lead_id) {
+      const { query } = require('../config/db');
+      const { rows } = await query(
+        `SELECT lead_id FROM leads WHERE tenant_id = $1 AND id = $2 LIMIT 1`,
+        [req.user.tenantId, existingNonLead.lead_id]
+      );
+      if (rows[0]?.lead_id) {
+        await leadService.restoreFromNotALead(req.user.tenantId, rows[0].lead_id);
+        chat = await whatsappWebRepository.getChatWithContext(req.user.tenantId, chat.id);
+        return res.status(201).json({ message: 'Lead restored and linked', chat });
+      }
+    }
+    await leadRepository.removeNonLeadByPhone(req.user.tenantId, chat.phone).catch(() => {});
+
     const assignedTo = chat.assigned_to || (req.user?.role === 'TEAM_MEMBER' ? req.user.name : null);
     const created = await whatsappWebRepository.createLeadFromWhatsapp(req.user.tenantId, {
-      customerName: chat.customer_name || 'WhatsApp Contact',
+      customerName: chat.saved_contact_name || chat.customer_name || '',
       phone: chat.phone,
       assignedTo,
     });

@@ -9,6 +9,7 @@ import MediaGalleryTab from './MediaGalleryTab.jsx';
 import { dueState } from './helpers';
 import { resolveChatDisplayName } from '../../../utils/whatsappMessageFormatters';
 import { useToast } from '../../../hooks/useToast.jsx';
+import { scrollFocusedInputIntoView } from '../../../hooks/useMobileViewport.js';
 
 const TABS = [
   { key: 'lead', label: 'Lead', icon: Briefcase },
@@ -137,7 +138,13 @@ export default function CustomerWorkspace({ chat, onClose, activeTab, onTabChang
         </div>
       </div>
 
-      <div id="ws-panel" role="tabpanel" aria-labelledby={`ws-tab-${tab}`} className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-4">
+      <div
+        id="ws-panel"
+        role="tabpanel"
+        aria-labelledby={`ws-tab-${tab}`}
+        onFocusCapture={scrollFocusedInputIntoView}
+        className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 sm:p-4 pb-[max(2rem,env(safe-area-inset-bottom))] scroll-pb-24"
+      >
         {tab === 'lead' && <LeadTab chat={chat} onGoToTab={setTab} {...props} />}
         {tab === 'details' && <DetailsTab chat={chat} {...props} />}
         {tab === 'trip' && <TripTab chat={chat} {...props} />}

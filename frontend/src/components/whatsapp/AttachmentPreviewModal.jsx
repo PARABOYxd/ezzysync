@@ -4,6 +4,7 @@ import {
   ChevronLeft, ChevronRight, Play,
 } from 'lucide-react';
 import { downloadMediaFile } from '../../utils/downloadMedia.js';
+import { useMobileViewport } from '../../hooks/useMobileViewport.js';
 
 /**
  * Centred attachment viewer, used for both halves of the job:
@@ -46,6 +47,7 @@ export default function AttachmentPreviewModal({
 }) {
   const [downloading, setDownloading] = useState(false);
   const thumbRefs = useRef([]);
+  const viewportBox = useMobileViewport();
 
   const isCompose = mode === 'compose';
   const activeGalleryIdx = !isCompose && activeMediaId && Array.isArray(galleryItems)
@@ -128,11 +130,12 @@ export default function AttachmentPreviewModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/70 backdrop-blur-sm"
+      style={viewportBox ? { height: `${viewportBox.height}px`, top: `${viewportBox.top}px`, bottom: 'auto' } : undefined}
+      className={`fixed ${viewportBox ? 'inset-x-0' : 'inset-0'} z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/70 backdrop-blur-sm overflow-hidden`}
       onClick={() => !sending && onClose?.()}
     >
       <div
-        className="relative w-full max-w-2xl max-h-[92dvh] sm:max-h-[88vh] flex flex-col bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden"
+        className={`relative w-full max-w-2xl ${viewportBox ? 'max-h-[96%]' : 'max-h-[92dvh] sm:max-h-[88vh]'} flex flex-col bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}

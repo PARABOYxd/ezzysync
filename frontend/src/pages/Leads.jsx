@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { useSearchParams, useNavigate, useLocation } from 'react-router-dom';
 import { buildWhatsAppChatNav } from '../utils/whatsappMessageFormatters';
-import { Plus, List, LayoutGrid, Phone, Mail, UserCheck, Upload, Send, History, AlertTriangle, Loader2 } from 'lucide-react';
+import { Plus, List, LayoutGrid, Phone, Mail, UserCheck, Upload, Send, History, AlertTriangle, Loader2, UserX } from 'lucide-react';
 import { DragDropContext, Droppable, Draggable } from '@hello-pangea/dnd';
 import LeadFilters from '../components/lead/LeadFilters.jsx';
 import LeadTable from '../components/lead/LeadTable.jsx';
@@ -12,6 +12,7 @@ import ConfirmDialog from '../components/common/ConfirmDialog.jsx';
 import ImportLeadsDrawer from '../components/lead/ImportLeadsDrawer.jsx';
 import BroadcastLeadsDrawer from '../components/lead/BroadcastLeadsDrawer.jsx';
 import BroadcastHistoryDrawer from '../components/lead/BroadcastHistoryDrawer.jsx';
+import NotALeadDrawer from '../components/lead/NotALeadDrawer.jsx';
 import Pagination from '../components/common/Pagination.jsx';
 import { LeadPriorityBadge } from '../components/common/StatusBadge.jsx';
 import * as leadService from '../services/leadService';
@@ -20,13 +21,14 @@ import { usePermission } from '../hooks/usePermission.js';
 import { useAuth } from '../hooks/useAuth.jsx';
 import { resolveWebSocketUrl } from '../hooks/useTenantWebSocket';
 
-const STAGES = ['New', 'Contacted', 'Qualified', 'Negotiating', 'Won', 'Lost'];
+const STAGES = ['New', 'Contacted', 'Qualified', 'Negotiating', 'Future Plan', 'Won', 'Lost'];
 
 const STAGE_HEADER_STYLES = {
   New: 'bg-blue-50/50 dark:bg-zinc-900 text-blue-700 dark:text-blue-400 border-blue-100 dark:border-zinc-800',
   Contacted: 'bg-indigo-50/50 dark:bg-zinc-900 text-indigo-700 dark:text-indigo-400 border-indigo-100 dark:border-zinc-800',
   Qualified: 'bg-amber-50/50 dark:bg-zinc-900 text-amber-700 dark:text-amber-400 border-amber-100 dark:border-zinc-800',
   Negotiating: 'bg-[#FFF7ED] dark:bg-zinc-900 text-[#F97316] border-[#FFEDD5] dark:border-zinc-800',
+  'Future Plan': 'bg-sky-50/50 dark:bg-zinc-900 text-sky-700 dark:text-sky-400 border-sky-100 dark:border-zinc-800',
   Won: 'bg-emerald-50/50 dark:bg-zinc-900 text-emerald-700 dark:text-emerald-400 border-emerald-100 dark:border-zinc-800',
   Lost: 'bg-red-50/50 dark:bg-zinc-900 text-red-700 dark:text-red-400 border-red-100 dark:border-zinc-800',
 };
@@ -117,6 +119,10 @@ export default function Leads() {
   const [importOpen, setImportOpen] = useState(false);
   const [broadcastOpen, setBroadcastOpen] = useState(false);
   const [broadcastHistoryOpen, setBroadcastHistoryOpen] = useState(false);
+  const [notALeadDrawerOpen, setNotALeadDrawerOpen] = useState(false);
+  const [notALeadCount, setNotALeadCount] = useState(0);
+  const [notALeadTarget, setNotALeadTarget] = useState(null);
+  const [markingNotALead, setMarkingNotALead] = useState(false);
   const [selectedMap, setSelectedMap] = useState(() => new Map());
   const [selectingAllMatching, setSelectingAllMatching] = useState(false);
   const [selectionWarning, setSelectionWarning] = useState('');
@@ -128,9 +134,14 @@ export default function Leads() {
     leadService.getBroadcastQuota().then(setBroadcastQuota).catch(() => {});
   }, []);
 
+  const refreshNotALeadCount = useCallback(() => {
+    leadService.getNotALeads().then((rows) => setNotALeadCount(Array.isArray(rows) ? rows.length : 0)).catch(() => {});
+  }, []);
+
   useEffect(() => {
     refreshQuota();
-  }, [refreshQuota]);
+    refreshNotALeadCount();
+  }, [refreshQuota, refreshNotALeadCount]);
 
   const selectedIds = useMemo(() => new Set(selectedMap.keys()), [selectedMap]);
   const selectedLeads = useMemo(() => Array.from(selectedMap.values()), [selectedMap]);
@@ -306,6 +317,24 @@ export default function Leads() {
     }
   };
 
+  const handleMarkNotALead = async () => {
+    if (!notALeadTarget) return;
+    setMarkingNotALead(true);
+    try {
+      await leadService.markNotALead(notALeadTarget.leadId);
+      toast.success('Marked as Not a Lead. WhatsApp chat stays intact.');
+      if (viewingLead?.leadId === notALeadTarget.leadId) setViewingLead(null);
+      setNotALeadTarget(null);
+      window.dispatchEvent(new Event('followups:updated'));
+      refreshNotALeadCount();
+      load();
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Could not mark as Not a Lead.');
+    } finally {
+      setMarkingNotALead(false);
+    }
+  };
+
   const handleDragEnd = async (result) => {
     const { destination, source, draggableId } = result;
     if (!destination) return;
@@ -416,6 +445,20 @@ export default function Leads() {
               <Upload size={16} /> Import
             </button>
           )}
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => setNotALeadDrawerOpen(true)}
+            title="View & restore contacts marked as Not a Lead"
+          >
+            <UserX size={16} />
+            <span className="hidden sm:inline">Not a Lead</span>
+            {notALeadCount > 0 && (
+              <span className="ml-0.5 px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-slate-200 dark:bg-zinc-700 text-slate-700 dark:text-zinc-200">
+                {notALeadCount}
+              </span>
+            )}
+          </button>
           <button type="button" className="btn-secondary" onClick={() => setBroadcastHistoryOpen(true)} aria-label="Broadcast History" title="Broadcast History">
             <History size={16} /> <span className="hidden sm:inline">Broadcast History</span>
           </button>
@@ -496,6 +539,7 @@ export default function Leads() {
             onView={setViewingLead}
             onEdit={(l) => { setEditingLead(l); setFormOpen(true); }}
             onDelete={setDeleteTarget}
+            onNotALead={setNotALeadTarget}
             onOpenChat={handleOpenChat}
             onStageChange={handleQuickStageChange}
           />
@@ -611,6 +655,7 @@ export default function Leads() {
         lead={viewingLead}
         onClose={() => setViewingLead(null)}
         onRefresh={load}
+        onNotALead={setNotALeadTarget}
         onEdit={(l) => {
           setViewingLead(null);
           setEditingLead(l);
@@ -637,7 +682,25 @@ export default function Leads() {
         onConfirm={handleDelete}
         loading={deleting}
         title="Delete lead?"
-        message={`This will remove "${deleteTarget?.customerName}"'s lead from the active pipeline.`}
+        message={`This will remove "${deleteTarget?.customerName || deleteTarget?.phone || 'this contact'}"'s lead from the active pipeline.`}
+      />
+      <ConfirmDialog
+        open={!!notALeadTarget}
+        onClose={() => !markingNotALead && setNotALeadTarget(null)}
+        onConfirm={handleMarkNotALead}
+        loading={markingNotALead}
+        title="Mark as Not a Lead?"
+        message={`Remove "${notALeadTarget?.customerName || notALeadTarget?.phone || 'this contact'}" from Leads & Follow-ups? Its WhatsApp conversation stays intact, and you can restore it anytime from Not a Lead.`}
+        confirmText="Mark Not a Lead"
+      />
+      <NotALeadDrawer
+        open={notALeadDrawerOpen}
+        onClose={() => setNotALeadDrawerOpen(false)}
+        onRestored={() => {
+          refreshNotALeadCount();
+          load();
+          window.dispatchEvent(new Event('followups:updated'));
+        }}
       />
       <BroadcastLeadsDrawer
         open={broadcastOpen}

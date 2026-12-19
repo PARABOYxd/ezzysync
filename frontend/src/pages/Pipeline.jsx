@@ -6,13 +6,14 @@ import LeadViewDrawer from '../components/lead/LeadViewDrawer.jsx';
 import ConvertLeadDrawer from '../components/lead/ConvertLeadDrawer.jsx';
 import { useToast } from '../hooks/useToast.jsx';
 
-const STAGES = ['New', 'Contacted', 'Qualified', 'Negotiating', 'Won', 'Lost'];
+const STAGES = ['New', 'Contacted', 'Qualified', 'Negotiating', 'Future Plan', 'Won', 'Lost'];
 
 const STAGE_HEADER_COLORS = {
   New: 'border-t-blue-500 text-blue-700 bg-blue-50/40',
   Contacted: 'border-t-indigo-500 text-indigo-700 bg-indigo-50/40',
   Qualified: 'border-t-amber-500 text-amber-700 bg-amber-50/40',
   Negotiating: 'border-t-brand-500 text-brand-700 bg-brand-50/40',
+  'Future Plan': 'border-t-sky-500 text-sky-700 bg-sky-50/40',
   Won: 'border-t-emerald-500 text-emerald-700 bg-emerald-50/40',
   Lost: 'border-t-rose-500 text-rose-700 bg-rose-50/40',
 };

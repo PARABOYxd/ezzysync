@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { X, Layers, Edit3, Search, Compass, ExternalLink, FileText, Copy, Loader2, Calculator } from 'lucide-react';
 import { formatCurrency } from '../../utils/formatters';
 import { getItineraryImage } from '../../utils/whatsappMessageFormatters';
+import { useMobileViewport, scrollFocusedInputIntoView } from '../../hooks/useMobileViewport.js';
 
 function CatalogQuotationCard({
   q,
@@ -265,6 +266,7 @@ export default function ItineraryShareModal({
   sendingItinerary,
   onSendItinerary,
 }) {
+  const viewportBox = useMobileViewport();
   if (!open) return null;
 
   const filteredQuotations = catalogQuotations.filter((q) => {
@@ -278,8 +280,12 @@ export default function ItineraryShareModal({
   });
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-slate-900/80 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="w-full max-w-2xl bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden flex flex-col max-h-[90dvh] sm:max-h-[88vh]">
+    <div
+      style={viewportBox ? { height: `${viewportBox.height}px`, top: `${viewportBox.top}px`, bottom: 'auto' } : undefined}
+      onFocusCapture={scrollFocusedInputIntoView}
+      className={`fixed ${viewportBox ? 'inset-x-0' : 'inset-0'} z-50 flex items-center justify-center p-2.5 sm:p-4 bg-slate-900/80 backdrop-blur-sm animate-in fade-in duration-200 overflow-hidden`}
+    >
+      <div className={`w-full max-w-2xl bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden flex flex-col ${viewportBox ? 'max-h-[96%]' : 'max-h-[90dvh] sm:max-h-[88vh]'}`}>
 
         {/* Modal Header */}
         <div className="px-3.5 py-3 sm:px-5 sm:py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0 bg-slate-50/50 dark:bg-slate-800/30">

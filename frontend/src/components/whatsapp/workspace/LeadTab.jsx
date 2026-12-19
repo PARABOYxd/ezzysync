@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Briefcase, CalendarPlus, Loader2, Pencil, Users, CalendarDays, Target, FileText, MapPin, Trash2 } from 'lucide-react';
+import { Briefcase, CalendarPlus, Loader2, Pencil, Users, CalendarDays, Target, FileText, MapPin, Trash2, UserX } from 'lucide-react';
 import * as leadService from '../../../services/leadService';
 import { mediaTypeOf, mediaNameOf } from '../../../utils/whatsappMessageFormatters';
 import LeadQuickControls from './LeadQuickControls.jsx';
@@ -20,7 +20,7 @@ function Detail({ icon: Icon, label, value }) {
 
 export default function LeadTab({
   chat, users, refreshToken, onChanged, onCreateLead, creatingLead, onCreateBooking, creatingBooking, onConvertToWon, chatMediaFiles, onViewMedia,
-  waitingSince, onGoToTab, onDeleteChat, deletingChat = false,
+  waitingSince, onGoToTab, onDeleteChat, deletingChat = false, onMarkNotALead, markingNotALead = false,
 }) {
   const leadId = chat.formatted_lead_id;
   const [lead, setLead] = useState(null);
@@ -51,22 +51,41 @@ export default function LeadTab({
       <AtAGlance chat={chat} waitingSince={waitingSince} onGoToTab={onGoToTab} onChanged={onChanged} />
 
       {!leadId ? (
-        <div className="p-4 rounded-xl border border-dashed border-amber-300 dark:border-amber-800 bg-amber-50/40 dark:bg-amber-950/20 text-center space-y-2.5">
-          <Briefcase className="w-6 h-6 mx-auto text-amber-500" />
-          <div className="space-y-0.5">
-            <p className="text-xs font-bold text-slate-800 dark:text-slate-100">No CRM Lead Linked</p>
-            <p className="text-[11px] text-slate-600 dark:text-slate-300">Rectify this conversation by creating and linking a CRM lead so follow-ups, quotes, and trip stages are tracked.</p>
+        chat.is_non_lead ? (
+          <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 text-center space-y-2.5">
+            <UserX className="w-5 h-5 mx-auto text-slate-400" />
+            <div className="space-y-0.5">
+              <p className="text-xs font-bold text-slate-800 dark:text-slate-100">Not a Lead (B2B / Personal)</p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">Hidden from Leads &amp; Follow-ups. Auto-lead is paused for this number.</p>
+            </div>
+            <button
+              type="button"
+              disabled={creatingLead}
+              onClick={onCreateLead}
+              className="w-full flex items-center justify-center gap-1.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition disabled:opacity-50 cursor-pointer shadow-xs"
+            >
+              {creatingLead ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Briefcase className="w-3.5 h-3.5" />}
+              Add as Lead
+            </button>
           </div>
-          <button
-            type="button"
-            disabled={creatingLead}
-            onClick={onCreateLead}
-            className="w-full flex items-center justify-center gap-1.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition disabled:opacity-50 cursor-pointer shadow-xs"
-          >
-            {creatingLead ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Briefcase className="w-3.5 h-3.5" />}
-            Rectify &amp; Add CRM Lead
-          </button>
-        </div>
+        ) : (
+          <div className="p-4 rounded-xl border border-dashed border-amber-300 dark:border-amber-800 bg-amber-50/40 dark:bg-amber-950/20 text-center space-y-2.5">
+            <Briefcase className="w-6 h-6 mx-auto text-amber-500" />
+            <div className="space-y-0.5">
+              <p className="text-xs font-bold text-slate-800 dark:text-slate-100">No CRM Lead Linked</p>
+              <p className="text-[11px] text-slate-600 dark:text-slate-300">Rectify this conversation by creating and linking a CRM lead so follow-ups, quotes, and trip stages are tracked.</p>
+            </div>
+            <button
+              type="button"
+              disabled={creatingLead}
+              onClick={onCreateLead}
+              className="w-full flex items-center justify-center gap-1.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition disabled:opacity-50 cursor-pointer shadow-xs"
+            >
+              {creatingLead ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Briefcase className="w-3.5 h-3.5" />}
+              Rectify &amp; Add CRM Lead
+            </button>
+          </div>
+        )
       ) : (
         <>
           {/* Status banner verifying lead is added */}
@@ -128,16 +147,30 @@ export default function LeadTab({
           </div>
 
           {!hasLinkedBooking ? (
-            <button
-              type="button"
-              disabled={creatingBooking}
-              onClick={onCreateBooking}
-              className="w-full flex items-center justify-center gap-1.5 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition disabled:opacity-50 cursor-pointer"
-              title="Convert this lead into a booking, pre-filled from what's already known"
-            >
-              {creatingBooking ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CalendarPlus className="w-3.5 h-3.5" />}
-              Convert to booking
-            </button>
+            <div className="space-y-2">
+              <button
+                type="button"
+                disabled={creatingBooking}
+                onClick={onCreateBooking}
+                className="w-full flex items-center justify-center gap-1.5 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition disabled:opacity-50 cursor-pointer"
+                title="Convert this lead into a booking, pre-filled from what's already known"
+              >
+                {creatingBooking ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CalendarPlus className="w-3.5 h-3.5" />}
+                Convert to booking
+              </button>
+              {onMarkNotALead && (
+                <button
+                  type="button"
+                  disabled={markingNotALead}
+                  onClick={() => onMarkNotALead(chat)}
+                  className="w-full flex items-center justify-center gap-1.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/60 hover:bg-amber-50 dark:hover:bg-amber-950/30 text-slate-600 dark:text-slate-300 hover:text-amber-700 dark:hover:text-amber-300 text-xs font-semibold transition disabled:opacity-50 cursor-pointer"
+                  title="Remove from Leads & Follow-ups while keeping WhatsApp chat intact"
+                >
+                  {markingNotALead ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <UserX className="w-3.5 h-3.5" />}
+                  Not a Lead (B2B / Personal)
+                </button>
+              )}
+            </div>
           ) : (
             <button
               type="button"

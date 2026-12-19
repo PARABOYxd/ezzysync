@@ -40,6 +40,7 @@ const LEAD_STAGE_STYLES = {
   Contacted: 'badge-contacted',
   Qualified: 'badge-quoted',
   Negotiating: 'badge-followup',
+  'Future Plan': 'badge-lost',
   Won: 'badge-confirmed',
   Lost: 'badge-lost',
 };
@@ -58,7 +59,7 @@ const LEAD_PRIORITY_STYLES = {
  * activity (see backend leadRepository.recomputeAllPriorities), not set by
  * hand, so this is read-only everywhere it's shown. */
 export function LeadPriorityBadge({ priority, stage }) {
-  if (stage === 'Won' || stage === 'Lost' || !priority) {
+  if (stage === 'Won' || stage === 'Lost' || stage === 'Future Plan' || !priority) {
     return <span className="text-xs text-slate-400">—</span>;
   }
   return <span className={`badge-tint ${LEAD_PRIORITY_STYLES[priority] || 'badge-lost'}`}>{priority}</span>;

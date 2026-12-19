@@ -313,6 +313,70 @@ async function softDeleteLead(tenantId, leadId, updatedByUser) {
   return result;
 }
 
+async function markAsNotALead(tenantId, leadId, markedBy = '') {
+  const existingRow = await leadRepository.getLeadById(tenantId, leadId);
+  if (!existingRow) {
+    const err = new Error('Lead not found.');
+    err.status = 404;
+    throw err;
+  }
+  if (existingRow.converted_booking_id) {
+    const err = new Error('This lead is already converted to a Booking and cannot be marked as Not a Lead.');
+    err.status = 400;
+    throw err;
+  }
+
+  const updated = await leadRepository.markLeadNotALead(tenantId, existingRow, markedBy);
+
+  try {
+    const followUpRepository = require('../repositories/followUpRepository');
+    await followUpRepository.cancelPendingFollowUpsForEntity(tenantId, { leadUuid: existingRow.id });
+    const hotelRepository = require('../repositories/hotelRepository');
+    await hotelRepository.deleteLeadHoldAllocations(tenantId, existingRow.id).catch(() => {});
+
+    // Keep the WhatsApp conversation intact, just unlink the lead and pause AI autopilot
+    const digits = String(existingRow.phone || '').replace(/\D/g, '');
+    const phoneKey = digits.length >= 10 ? digits.slice(-10) : digits;
+    await query(
+      `UPDATE whatsapp_chats
+          SET lead_id = NULL, ai_enabled = FALSE, needs_human = FALSE, updated_at = now()
+        WHERE tenant_id = $1 AND (lead_id = $2 OR ($3 <> '' AND phone_key = $3))`,
+      [tenantId, existingRow.id, phoneKey]
+    );
+
+    const websocketService = require('./websocketService');
+    websocketService.broadcastToTenant(tenantId, { type: 'WHATSAPP_CHATS_UPDATED' });
+    websocketService.broadcastToTenant(tenantId, { type: 'LEAD_UPDATED', leadId: existingRow.id, leadCode: existingRow.lead_id });
+  } catch (e) {}
+
+  return rowToLead(updated);
+}
+
+async function listNotALeads(tenantId) {
+  const rows = await leadRepository.listNotALeads(tenantId);
+  return rows.map((r) => ({
+    ...rowToLead(r),
+    notALeadAt: r.not_a_lead_at || null,
+    markedBy: r.marked_by || '',
+  }));
+}
+
+async function restoreFromNotALead(tenantId, leadId) {
+  const restored = await leadRepository.restoreNotALead(tenantId, leadId);
+  if (!restored) {
+    const err = new Error('Marked lead not found.');
+    err.status = 404;
+    throw err;
+  }
+  await leadRepository.recomputeAllPriorities().catch(() => {});
+  try {
+    const websocketService = require('./websocketService');
+    websocketService.broadcastToTenant(tenantId, { type: 'WHATSAPP_CHATS_UPDATED' });
+    websocketService.broadcastToTenant(tenantId, { type: 'LEAD_UPDATED', leadId: restored.id, leadCode: restored.lead_id });
+  } catch {}
+  return rowToLead(restored);
+}
+
 async function listLeadsPaged(tenantId, params) {
   const result = await leadRepository.listLeadsPaged({ ...params, tenantId });
   return { leads: result.leads.map(rowToLead), totalCount: result.totalCount };
@@ -622,6 +686,9 @@ module.exports = {
   updateLead,
   updateStage,
   softDeleteLead,
+  markAsNotALead,
+  listNotALeads,
+  restoreFromNotALead,
   listLeadsPaged,
   listLeadsForPipeline,
   getFollowUps,

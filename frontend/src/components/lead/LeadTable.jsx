@@ -1,5 +1,5 @@
 import React from 'react';
-import { Eye, Trash2, Edit2, MessageSquare } from 'lucide-react';
+import { Eye, Trash2, Edit2, MessageSquare, UserX } from 'lucide-react';
 import { formatRelativeDate, formatDate, daysUntil, dueLabel } from '../../utils/formatters';
 import { LeadStageBadge, LeadPriorityBadge } from '../common/StatusBadge.jsx';
 import { SkeletonTableRows } from '../common/Skeleton.jsx';
@@ -8,12 +8,13 @@ import EmptyState from '../common/EmptyState.jsx';
 import { usePermission } from '../../hooks/usePermission.js';
 import { useAuth } from '../../hooks/useAuth.jsx';
 
-const LEAD_STAGES = ['New', 'Contacted', 'Qualified', 'Negotiating', 'Won', 'Lost'];
+const LEAD_STAGES = ['New', 'Contacted', 'Qualified', 'Negotiating', 'Future Plan', 'Won', 'Lost'];
 const STAGE_SELECT_STYLES = {
   New: 'badge-new',
   Contacted: 'badge-contacted',
   Qualified: 'badge-quoted',
   Negotiating: 'badge-followup',
+  'Future Plan': 'badge-lost',
   Won: 'badge-confirmed',
   Lost: 'badge-lost',
 };
@@ -24,6 +25,7 @@ export default function LeadTable({
   onView,
   onEdit,
   onDelete,
+  onNotALead,
   onOpenChat,
   onStageChange,
   selectedIds,
@@ -167,6 +169,16 @@ export default function LeadTable({
                         <Edit2 size={14} />
                       </button>
                     )}
+                    {canEdit && onNotALead && !l.convertedBookingId && (
+                      <button
+                        type="button"
+                        onClick={() => onNotALead(l)}
+                        className="btn-icon text-amber-600 hover:bg-amber-50 dark:text-amber-400 dark:hover:bg-amber-950/30"
+                        title="Mark as Not a Lead (B2B / Personal)"
+                      >
+                        <UserX size={14} />
+                      </button>
+                    )}
                     {canDelete && (
                       <button onClick={() => onDelete(l)} className="btn-icon text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30" title="Delete Lead">
                         <Trash2 size={14} />
@@ -300,6 +312,16 @@ export default function LeadTable({
                     title="Open WhatsApp Chat"
                   >
                     <MessageSquare size={16} />
+                  </button>
+                )}
+                {canEdit && onNotALead && !l.convertedBookingId && (
+                  <button
+                    type="button"
+                    onClick={() => onNotALead(l)}
+                    className="p-1.5 rounded-lg text-amber-600 hover:bg-amber-50 dark:text-amber-400 dark:hover:bg-amber-950/30 transition min-h-[36px] min-w-[36px] flex items-center justify-center cursor-pointer"
+                    title="Mark as Not a Lead (B2B / Personal)"
+                  >
+                    <UserX size={16} />
                   </button>
                 )}
                 {canEdit && (

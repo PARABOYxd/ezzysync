@@ -906,16 +906,19 @@ async function isPersonalContact(tenantId, phone) {
 
 async function processInboundMessage(tenantId, { senderJid, altJid = null, senderPhone, pushName = '', messageText, messageId, sock, messageType = 'text', mediaUrl = null, mediaFilename = null, allowAiReply = true, sentAt = null, ad = null, replyToMessageId = null, quotedSender = null, quotedText = null, isForwarded = false }) {
   const cleanPushName = String(pushName || '').trim();
-  const savedContactName = await whatsappWebRepository.getSavedContactName(tenantId, senderPhone);
+  const [savedContactName, isNonLead] = await Promise.all([
+    whatsappWebRepository.getSavedContactName(tenantId, senderPhone),
+    leadRepository.isNonLeadPhone(tenantId, senderPhone).catch(() => false),
+  ]);
   // What the chat list shows. A caption when there is one, otherwise a short
   // stand-in so an attachment-only message is not a blank row.
   const preview = messageText || mediaPreview(messageType);
   let chat = await whatsappWebRepository.findChatByPhone(tenantId, senderPhone, senderJid, altJid);
 
   if (!chat) {
-    let leadId = await whatsappWebRepository.findLeadIdByPhone(tenantId, senderPhone);
+    let leadId = isNonLead ? null : await whatsappWebRepository.findLeadIdByPhone(tenantId, senderPhone);
 
-    if (!leadId) {
+    if (!isNonLead && !leadId) {
       // Family and friends write to the same number customers do. A number
       // saved in the phone, never seen by the CRM, is not an enquiry: no chat
       // and no lead are made. An ad click is the exception - whoever taps an
@@ -932,7 +935,7 @@ async function processInboundMessage(tenantId, { senderJid, altJid = null, sende
       } catch (e) {
         logger.warn({ err: e }, 'Failed to auto-create lead from WhatsApp');
       }
-    } else if (ad) {
+    } else if (!isNonLead && ad) {
       // A returning customer tapped an ad: keep the lead, note which trip.
       try {
         await leadRepository.bulkInsertFollowUps(tenantId, [{ leadUuid: leadId, note: adReferral.describe(ad), createdBy: 'WhatsApp' }]);
@@ -942,9 +945,8 @@ async function processInboundMessage(tenantId, { senderJid, altJid = null, sende
     }
 
     // A brand-new chat inherits the tenant's "autopilot for new chats" default
-    // rather than being switched on unconditionally. From here on, this chat's
-    // own flag is what decides - the tenant setting never reaches back in.
-    const aiDefault = await whatsappWebRepository.getAutopilotDefault(tenantId);
+    // rather than being switched on unconditionally. Non-lead chats never enable AI.
+    const aiDefault = isNonLead ? false : await whatsappWebRepository.getAutopilotDefault(tenantId);
 
     chat = await whatsappWebRepository.createChat(tenantId, {
       phone: senderPhone,
@@ -956,8 +958,8 @@ async function processInboundMessage(tenantId, { senderJid, altJid = null, sende
       aiEnabled: aiDefault,
     });
   } else {
-    // If an existing chat has no linked lead yet, find or auto-create it now
-    if (!chat.lead_id) {
+    // If an existing chat has no linked lead yet, find or auto-create it now (unless marked Not a Lead)
+    if (!isNonLead && !chat.lead_id) {
       let leadId = await whatsappWebRepository.findLeadIdByPhone(tenantId, senderPhone);
       if (!leadId) {
         try {
@@ -1039,9 +1041,9 @@ async function processInboundMessage(tenantId, { senderJid, altJid = null, sende
     return;
   }
 
-  // An earlier opt-out still stands, whatever the flags say.
-  if (chat.opted_out === true) {
-    logger.debug({ tenantId, chatId: chat.id }, 'Chat is opted out; not replying automatically');
+  // An earlier opt-out or Not-a-Lead mark still stands: keep chat live, skip automation.
+  if (chat.opted_out === true || isNonLead) {
+    logger.debug({ tenantId, chatId: chat.id, isNonLead }, 'Chat is opted out or Not a Lead; skipping automated reply');
     return;
   }
 

@@ -25,6 +25,7 @@ import QuotationFormModal from '../components/quotation/QuotationFormModal.jsx';
 import { getUsers } from '../services/userService';
 import { mergeLatestPage, prependOlderPage, threadKey } from '../utils/chatThreadMerge';
 import { useTenantWebSocket } from '../hooks/useTenantWebSocket.js';
+import { useMobileViewport } from '../hooks/useMobileViewport.js';
 
 // Messages per page. Polls fetch only this newest page; older ones load on demand.
 const PAGE_SIZE = 50;
@@ -237,6 +238,9 @@ export default function WhatsAppChat() {
   const [customerTypingChats, setCustomerTypingChats] = useState({}); // { [chatId]: 'composing' | 'recording' }
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deletingChat, setDeletingChat] = useState(false);
+  const [notALeadTarget, setNotALeadTarget] = useState(null);
+  const [markingNotALead, setMarkingNotALead] = useState(false);
+  const viewportBox = useMobileViewport();
 
   const isSelectedIg = selectedChat?.phone?.startsWith('IG_') || selectedChat?.chat_id?.startsWith('IG_');
   const selectedIgHandle = isSelectedIg ? selectedChat?.phone?.replace('IG_', '') : '';
@@ -1262,6 +1266,23 @@ export default function WhatsAppChat() {
     }
   };
 
+  const handleConfirmMarkNotALead = async () => {
+    if (!notALeadTarget?.formatted_lead_id || markingNotALead) return;
+    setMarkingNotALead(true);
+    try {
+      await leadService.markNotALead(notALeadTarget.formatted_lead_id);
+      toast.success('Marked as Not a Lead. WhatsApp chat stays intact.');
+      const targetId = notALeadTarget.id;
+      setNotALeadTarget(null);
+      window.dispatchEvent(new Event('followups:updated'));
+      await Promise.all([loadChats(), loadChatMessages(targetId)]);
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Could not mark as Not a Lead.');
+    } finally {
+      setMarkingNotALead(false);
+    }
+  };
+
   return (
     <div className="flex flex-col h-full flex-1 min-h-0 bg-white dark:bg-slate-950 rounded-none sm:rounded-2xl border-0 sm:border border-slate-200 dark:border-slate-800 overflow-hidden relative shadow-xs">
       {/* Top Banner: WhatsApp Channel Info & Master AI Status (hidden on mobile once connected so chats get full height) */}
@@ -1450,11 +1471,12 @@ export default function WhatsAppChat() {
         {/* Right Column / Responsive Drawer: everything about this customer, without leaving the chat */}
         {selectedChat && isInfoOpen && (
           <div
+            style={!isWideScreen && viewportBox ? { height: `${viewportBox.height}px`, top: `${viewportBox.top}px`, bottom: 'auto' } : undefined}
             className={
               isMobileScreen
-                ? 'fixed inset-0 z-40 bg-white dark:bg-slate-900 flex flex-col'
+                ? `fixed ${viewportBox ? 'inset-x-0' : 'inset-0'} z-40 bg-white dark:bg-slate-900 flex flex-col overflow-hidden`
                 : !isWideScreen
-                  ? 'fixed inset-y-0 right-0 z-40 w-80 sm:w-96 max-w-full bg-white dark:bg-slate-900 shadow-2xl flex flex-col'
+                  ? `fixed ${viewportBox ? 'top-0' : 'inset-y-0'} right-0 z-40 w-80 sm:w-96 max-w-full bg-white dark:bg-slate-900 shadow-2xl flex flex-col overflow-hidden`
                   : 'static flex w-80 shrink-0 h-full'
             }
           >
@@ -1491,6 +1513,8 @@ export default function WhatsAppChat() {
               onClose={closeInfoPanel}
               onDeleteChat={(chat) => setDeleteTarget(chat)}
               deletingChat={deletingChat}
+              onMarkNotALead={(chat) => setNotALeadTarget(chat)}
+              markingNotALead={markingNotALead}
             />
           </div>
         )}
@@ -1615,6 +1639,16 @@ export default function WhatsAppChat() {
         title="Delete Chat?"
         message={`Delete this conversation with "${resolveChatDisplayName(deleteTarget) || (deleteTarget?.phone ? `+${deleteTarget.phone}` : 'this contact')}" from Live Chat?\n\nIts CRM message history will be removed. Your linked Lead/Booking and phone WhatsApp history remain intact.`}
         confirmText="Delete Chat"
+      />
+
+      <ConfirmDialog
+        open={Boolean(notALeadTarget)}
+        onClose={() => !markingNotALead && setNotALeadTarget(null)}
+        onConfirm={handleConfirmMarkNotALead}
+        loading={markingNotALead}
+        title="Mark as Not a Lead?"
+        message={`Remove "${resolveChatDisplayName(notALeadTarget) || (notALeadTarget?.phone ? `+${notALeadTarget.phone}` : 'this contact')}" from Leads & Follow-ups? Its WhatsApp conversation stays intact, and you can add it back anytime.`}
+        confirmText="Mark Not a Lead"
       />
 
       <ForwardMessagesModal

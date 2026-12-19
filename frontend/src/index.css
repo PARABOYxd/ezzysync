@@ -227,3 +227,18 @@ input::-webkit-date-and-time-value {
 .mb-safe {
   margin-bottom: env(safe-area-inset-bottom, 0.75rem);
 }
+
+@media (max-width: 767px) {
+  input,
+  textarea,
+  select {
+    scroll-margin-top: 4.5rem;
+    scroll-margin-bottom: 6rem;
+  }
+
+  .fixed.inset-0 {
+    top: var(--app-vv-top, 0px);
+    height: var(--app-vvh, 100dvh);
+    bottom: auto;
+  }
+}
