@@ -345,6 +345,34 @@ export default function WhatsAppChat() {
           prev.map((m) => (m.message_id === msg.messageId ? { ...m, status: msg.status } : m))
         );
       }
+    } else if (msg?.type === 'WHATSAPP_MESSAGE_EDITED') {
+      setMessages((prev) =>
+        prev.map((m) =>
+          (msg.id && m.id === msg.id) || (msg.messageId && m.message_id === msg.messageId)
+            ? {
+                ...m,
+                message_text: msg.messageText ?? m.message_text,
+                edited_at: msg.editedAt || new Date().toISOString(),
+              }
+            : m
+        )
+      );
+      loadChats();
+    } else if (msg?.type === 'WHATSAPP_MESSAGE_DELETED') {
+      setMessages((prev) =>
+        prev.map((m) =>
+          (msg.id && m.id === msg.id) || (msg.messageId && m.message_id === msg.messageId)
+            ? {
+                ...m,
+                deleted_at: msg.deletedAt || new Date().toISOString(),
+                message_text: '',
+                media_url: null,
+                media_filename: null,
+              }
+            : m
+        )
+      );
+      loadChats();
     } else if (msg?.type === 'WHATSAPP_MESSAGE_RECEIVED') {
       const eventChatId = msg.chatId || msg.chat?.id;
       if (eventChatId && msg.message?.direction !== 'out' && msg.message?.direction !== 'internal') {
@@ -849,6 +877,30 @@ export default function WhatsAppChat() {
       toast.success(msgsToDelete.length === 1 ? 'Message deleted.' : `${msgsToDelete.length} messages deleted.`);
     } catch (err) {
       toast.error(err.response?.data?.message || 'Could not delete messages.');
+    }
+  };
+
+  const handleEditMessage = async (msg, nextText) => {
+    if (!selectedChat?.id || !msg?.id) return;
+    try {
+      const res = await whatsappWebService.editMessage(selectedChat.id, msg.id, nextText);
+      const updated = res?.message;
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === msg.id
+            ? {
+                ...m,
+                message_text: updated?.message_text ?? nextText,
+                edited_at: updated?.edited_at || new Date().toISOString(),
+              }
+            : m
+        )
+      );
+      loadChats();
+      toast.success('Message updated.');
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Could not edit message.');
+      throw err;
     }
   };
 
@@ -1456,6 +1508,7 @@ export default function WhatsAppChat() {
             onSetReplyingTo={setReplyingTo}
             onForwardMessages={(msgs) => setForwardTargets(msgs || [])}
             onDeleteMessages={handleDeleteMessages}
+            onEditMessage={handleEditMessage}
             onAddInternalNote={handleAddInternalNote}
           />
         </div>

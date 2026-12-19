@@ -41,6 +41,7 @@ router.post('/chats/:chatId/create-lead', ctrl.createLeadFromChat);
 router.post('/chats/:chatId/send', upload.array('files', MAX_ATTACHMENTS), ctrl.sendMessage);
 router.post('/chats/:chatId/internal-note', ctrl.addInternalNote);
 router.post('/chats/:chatId/messages/delete', ctrl.deleteMessages);
+router.patch('/chats/:chatId/messages/:messageId', ctrl.editMessage);
 router.post('/messages/forward', ctrl.forwardMessages);
 // Ready-made messages, for when the 24-hour window has closed.
 router.get('/templates', ctrl.listSendableTemplates);

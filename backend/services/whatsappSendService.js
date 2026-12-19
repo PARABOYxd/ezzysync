@@ -651,7 +651,95 @@ async function deleteMessages(tenantId, { chat, messageIds = [], forEveryone = t
     targetMsgs.map((m) => m.id)
   );
 
+  if (deletedCount > 0) {
+    try {
+      const websocketService = require('./websocketService');
+      const nowIso = new Date().toISOString();
+      for (const m of targetMsgs) {
+        websocketService.broadcastToTenant(tenantId, {
+          type: 'WHATSAPP_MESSAGE_DELETED',
+          chatId: chat.id,
+          id: m.id,
+          messageId: m.message_id || null,
+          deletedAt: nowIso,
+        });
+      }
+    } catch {}
+  }
+
   return { deletedCount, revokedCount };
+}
+
+const WHATSAPP_EDIT_WINDOW_MS = 15 * 60 * 1000;
+
+/**
+ * Edits a recently sent outbound text message on WhatsApp (QR sessions, <= 15 min)
+ * and updates CRM storage + live chat clients.
+ */
+async function editMessage(tenantId, { chat, dbMessageId, newText }) {
+  const cleanText = String(newText || '').trim();
+  if (!cleanText) {
+    const err = new Error('Message text cannot be empty.');
+    err.status = 400;
+    throw err;
+  }
+  if (chat.transport === 'cloud_api') {
+    const err = new Error('WhatsApp Cloud API does not support editing sent messages.');
+    err.status = 400;
+    throw err;
+  }
+
+  const msg = await whatsappWebRepository.findMessageByRef(tenantId, chat.id, dbMessageId);
+  if (!msg || msg.deleted_at) {
+    const err = new Error('Message not found or already deleted.');
+    err.status = 404;
+    throw err;
+  }
+  if (msg.direction !== 'outbound' || msg.sender === 'internal_note') {
+    const err = new Error('Only your own sent messages can be edited.');
+    err.status = 400;
+    throw err;
+  }
+  if (msg.media_url || (msg.message_type && msg.message_type !== 'text')) {
+    const err = new Error('Only plain text messages can be edited.');
+    err.status = 400;
+    throw err;
+  }
+
+  const sentMs = msg.message_timestamp ? new Date(msg.message_timestamp).getTime() : 0;
+  if (!sentMs || Date.now() - sentMs > WHATSAPP_EDIT_WINDOW_MS) {
+    const err = new Error('WhatsApp only allows editing messages within 15 minutes of sending.');
+    err.status = 400;
+    throw err;
+  }
+
+  if (cleanText === String(msg.message_text || '').trim()) {
+    return msg;
+  }
+
+  await whatsappWebService.editSentMessage(tenantId, {
+    phone: chat.phone,
+    jid: chat.jid,
+    whatsappMessageId: msg.message_id,
+    newText: cleanText,
+    fromMe: true,
+  });
+
+  const updated = await whatsappWebRepository.editMessageById(tenantId, chat.id, msg.id, cleanText);
+  if (updated) {
+    try {
+      const websocketService = require('./websocketService');
+      websocketService.broadcastToTenant(tenantId, {
+        type: 'WHATSAPP_MESSAGE_EDITED',
+        chatId: chat.id,
+        id: updated.id,
+        messageId: updated.message_id,
+        messageText: updated.message_text,
+        editedAt: updated.edited_at,
+      });
+    } catch {}
+  }
+  return updated;
 }
 
 module.exports = {
@@ -662,6 +750,7 @@ module.exports = {
   sendQuotationPdf,
   forwardMessages,
   deleteMessages,
+  editMessage,
   chooseTransportForNewChat,
   toWhatsAppNumber,
   findOrStartChat,

@@ -101,6 +101,11 @@ export const whatsappWebService = {
     return res.data;
   },
 
+  editMessage: async (chatId, messageId, messageText) => {
+    const res = await api.patch(`/whatsapp-web/chats/${chatId}/messages/${messageId}`, { messageText });
+    return res.data;
+  },
+
   pinChat: async (chatId, pinned = true) => {
     const res = await api.patch(`/whatsapp-web/chats/${chatId}/pin`, { pinned });
     return res.data;

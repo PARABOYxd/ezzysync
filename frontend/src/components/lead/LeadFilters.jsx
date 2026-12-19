@@ -74,72 +74,69 @@ export default function LeadFilters({ filters, onChange }) {
 
   return (
     <div className="w-full">
-      {/* Sleek Single-Line Command Bar */}
-      <div className="flex flex-wrap items-start sm:items-center justify-between gap-2.5 w-full">
-        {/* Left: Search input + Quick Stage Filter Pills */}
-        <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[260px]">
-          {/* Search Box with instant clear button */}
-          <div className="relative w-full sm:w-64 lg:w-72">
-            <span className="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none text-slate-400">
-              <Search size={14} />
-            </span>
-            <input
-              type="text"
-              className="input pl-8 pr-7 !h-8 !text-xs placeholder:text-xs w-full bg-white dark:bg-zinc-800 hover:bg-slate-50 dark:hover:bg-zinc-700/50 focus:bg-white border-slate-200 dark:border-zinc-700"
-              placeholder="Search by name, ID, phone, email…"
-              value={localSearch}
-              onChange={(e) => setLocalSearch(e.target.value)}
-            />
-            {localSearch && (
-              <button
-                type="button"
-                onClick={() => {
-                  setLocalSearch('');
-                  onChange({ ...filters, search: '', page: 1 });
-                }}
-                className="absolute inset-y-0 right-0 pr-2 flex items-center text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200"
-                title="Clear search"
-              >
-                <X size={13} />
-              </button>
-            )}
-          </div>
-
-          {/* Quick Stage Filter Pills (Single-Select) */}
-          <div className="flex items-center gap-1 overflow-x-auto no-scrollbar py-0.5">
+      {/* Sleek Responsive Command Bar */}
+      <div className="flex flex-wrap items-center gap-2 w-full">
+        {/* Search Box with instant clear button */}
+        <div className="order-1 relative flex-1 min-w-0 sm:flex-none sm:w-64 lg:w-72">
+          <span className="absolute inset-y-0 left-0 pl-2.5 flex items-center pointer-events-none text-slate-400">
+            <Search size={14} />
+          </span>
+          <input
+            type="text"
+            className="input pl-8 pr-7 !h-8 !text-xs placeholder:text-xs w-full bg-white dark:bg-zinc-800 hover:bg-slate-50 dark:hover:bg-zinc-700/50 focus:bg-white border-slate-200 dark:border-zinc-700"
+            placeholder="Search by name, ID, phone, email…"
+            value={localSearch}
+            onChange={(e) => setLocalSearch(e.target.value)}
+          />
+          {localSearch && (
             <button
               type="button"
-              onClick={() => onChange({ ...filters, stage: '', page: 1 })}
-              className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap transition cursor-pointer ${
-                !filters.stage
-                  ? 'bg-slate-800 text-white dark:bg-zinc-200 dark:text-zinc-900 shadow-xs'
-                  : 'bg-slate-100 hover:bg-slate-200 text-slate-600 dark:bg-zinc-800 dark:hover:bg-zinc-700 dark:text-zinc-400'
-              }`}
+              onClick={() => {
+                setLocalSearch('');
+                onChange({ ...filters, search: '', page: 1 });
+              }}
+              className="absolute inset-y-0 right-0 pr-2 flex items-center text-slate-400 hover:text-slate-600 dark:hover:text-zinc-200"
+              title="Clear search"
             >
-              All Stages
+              <X size={13} />
             </button>
-            {LEAD_STAGES.map((stg) => {
-              const isActive = filters.stage === stg;
-              return (
-                <button
-                  key={stg}
-                  type="button"
-                  onClick={() => onChange({ ...filters, stage: isActive ? '' : stg, page: 1 })}
-                  className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap transition cursor-pointer ${
-                    isActive
-                      ? 'bg-brand-600 text-white shadow-xs'
-                      : 'bg-slate-100 hover:bg-slate-200 text-slate-600 dark:bg-zinc-800 dark:hover:bg-zinc-700 dark:text-zinc-400'
-                  }`}
-                >
-                  {stg}
-                </button>
-              );
-            })}
-          </div>
+          )}
+        </div>
+
+        {/* Quick Stage Filter Pills: full-width row on mobile, inline on desktop */}
+        <div className="order-3 lg:order-2 w-full lg:w-auto lg:flex-1 min-w-0 flex items-center gap-1 overflow-x-auto no-scrollbar py-0.5">
+          <button
+            type="button"
+            onClick={() => onChange({ ...filters, stage: '', page: 1 })}
+            className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap shrink-0 transition cursor-pointer ${
+              !filters.stage
+                ? 'bg-slate-800 text-white dark:bg-zinc-200 dark:text-zinc-900 shadow-xs'
+                : 'bg-slate-100 hover:bg-slate-200 text-slate-600 dark:bg-zinc-800 dark:hover:bg-zinc-700 dark:text-zinc-400'
+            }`}
+          >
+            All Stages
+          </button>
+          {LEAD_STAGES.map((stg) => {
+            const isActive = filters.stage === stg;
+            return (
+              <button
+                key={stg}
+                type="button"
+                onClick={() => onChange({ ...filters, stage: isActive ? '' : stg, page: 1 })}
+                className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap shrink-0 transition cursor-pointer ${
+                  isActive
+                    ? 'bg-brand-600 text-white shadow-xs'
+                    : 'bg-slate-100 hover:bg-slate-200 text-slate-600 dark:bg-zinc-800 dark:hover:bg-zinc-700 dark:text-zinc-400'
+                }`}
+              >
+                {stg}
+              </button>
+            );
+          })}
         </div>
 
         {/* Right: "Upper se Slider" Toggle Button & Reset */}
-        <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+        <div className="order-2 lg:order-3 flex items-center gap-1.5 shrink-0 ml-auto">
           {activeCount > 0 && (
             <button
               type="button"
