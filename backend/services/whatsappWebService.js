@@ -662,7 +662,7 @@ async function initWhatsAppSession(tenantId, forceNew = false, { resetAuth = fal
 
         const { senderJid, altJid, senderPhone, preferredSendJid } = await resolveMessageAddressing(sock, msg.key);
         const messageText = extractMessageText(msg);
-        const pushName = msg.pushName || 'WhatsApp Contact';
+        const pushName = String(msg.pushName || '').trim();
         const messageId = (msg.key?.id && String(msg.key.id).trim())
           ? String(msg.key.id).trim()
           : `in_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
@@ -865,7 +865,7 @@ async function recordOwnOutgoingMessage(tenantId, { senderPhone, senderJid = nul
  * from a Meta ad is filed as Meta Ads, resolving the trip name from the ad's
  * headline, primary text (`body`), and first message against active packages.
  */
-async function captureLeadFromWhatsapp(tenantId, { pushName, senderPhone, messageText, ad }) {
+async function captureLeadFromWhatsapp(tenantId, { savedContactName = '', senderPhone, messageText, ad }) {
   let adInterest = '';
   if (ad) {
     const aiContextRepository = require('../repositories/aiContextRepository');
@@ -873,15 +873,19 @@ async function captureLeadFromWhatsapp(tenantId, { pushName, senderPhone, messag
     adInterest = adReferral.resolveAdTripInterest(ad, messageText, knownTitles);
   }
 
+  // Never copy random WhatsApp profile pushNames into leads.customer_name;
+  // keep blank unless the phone contact is saved, entered manually, or AI-extracted.
+  const cleanCustomerName = String(savedContactName || '').trim();
+
   const created = await whatsappWebRepository.createLeadFromWhatsapp(tenantId, ad
     ? {
-      customerName: pushName,
+      customerName: cleanCustomerName,
       phone: senderPhone,
       source: adReferral.AD_SOURCE,
       interest: adInterest,
       notes: adReferral.notesFor(ad, messageText),
     }
-    : { customerName: pushName, phone: senderPhone });
+    : { customerName: cleanCustomerName, phone: senderPhone });
 
   if (ad && created.id) {
     await leadRepository.bulkInsertFollowUps(tenantId, [
@@ -900,7 +904,9 @@ async function isPersonalContact(tenantId, phone) {
   return whatsappWebRepository.isSavedContact(tenantId, phone);
 }
 
-async function processInboundMessage(tenantId, { senderJid, altJid = null, senderPhone, pushName, messageText, messageId, sock, messageType = 'text', mediaUrl = null, mediaFilename = null, allowAiReply = true, sentAt = null, ad = null, replyToMessageId = null, quotedSender = null, quotedText = null, isForwarded = false }) {
+async function processInboundMessage(tenantId, { senderJid, altJid = null, senderPhone, pushName = '', messageText, messageId, sock, messageType = 'text', mediaUrl = null, mediaFilename = null, allowAiReply = true, sentAt = null, ad = null, replyToMessageId = null, quotedSender = null, quotedText = null, isForwarded = false }) {
+  const cleanPushName = String(pushName || '').trim();
+  const savedContactName = await whatsappWebRepository.getSavedContactName(tenantId, senderPhone);
   // What the chat list shows. A caption when there is one, otherwise a short
   // stand-in so an attachment-only message is not a blank row.
   const preview = messageText || mediaPreview(messageType);
@@ -920,7 +926,7 @@ async function processInboundMessage(tenantId, { senderJid, altJid = null, sende
       }
 
       try {
-        const created = await captureLeadFromWhatsapp(tenantId, { pushName, senderPhone, messageText, ad });
+        const created = await captureLeadFromWhatsapp(tenantId, { savedContactName, senderPhone, messageText, ad });
         leadId = created.id;
         logger.info({ tenantId, leadId: created.leadCode, phone: senderPhone, fromAd: Boolean(ad) }, 'Auto-created new lead from WhatsApp');
       } catch (e) {
@@ -943,7 +949,8 @@ async function processInboundMessage(tenantId, { senderJid, altJid = null, sende
     chat = await whatsappWebRepository.createChat(tenantId, {
       phone: senderPhone,
       jid: senderJid,
-      customerName: pushName,
+      customerName: '',
+      pushName: cleanPushName,
       leadId,
       lastMessage: preview,
       aiEnabled: aiDefault,
@@ -955,7 +962,7 @@ async function processInboundMessage(tenantId, { senderJid, altJid = null, sende
       if (!leadId) {
         try {
           const created = await captureLeadFromWhatsapp(tenantId, {
-            pushName: pushName || chat.customer_name || 'WhatsApp Contact',
+            savedContactName,
             senderPhone,
             messageText,
             ad,
@@ -977,7 +984,7 @@ async function processInboundMessage(tenantId, { senderJid, altJid = null, sende
     // @lid) picks up a routable address the first time the customer writes in.
     await whatsappWebRepository.recordInboundOnChat(chat.id, {
       lastMessage: preview,
-      pushName,
+      pushName: cleanPushName,
       jid: senderJid,
     });
   }
@@ -1016,7 +1023,7 @@ async function processInboundMessage(tenantId, { senderJid, altJid = null, sende
       type: 'WHATSAPP_MESSAGE_RECEIVED',
       chatId: chat.id,
       phone: senderPhone,
-      customerName: pushName || chat.customer_name || 'Customer',
+      customerName: savedContactName || chat.customer_name || '',
       message: stored.message || stored,
     });
   } catch (wsErr) {

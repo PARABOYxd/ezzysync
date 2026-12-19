@@ -1,15 +1,37 @@
 import { API_BASE_URL } from '../services/api';
 
+const IGNORED_CHAT_NAMES = new Set(['WhatsApp Contact', 'Guest', 'New Inquiry', 'EZZYSYNC']);
+
 /**
- * Best display name for a conversation: real WhatsApp/contact name first,
- * falling back to linked CRM lead or booking customer name, ignoring placeholders.
+ * Best display name for a conversation:
+ *  1. Saved phone contact name (`whatsapp_saved_contacts`), so saving a number on
+ *     the user's phone reflects immediately in the CRM.
+ *  2. Manually entered / AI-extracted CRM Lead, Booking, or Chat name (ignoring
+ *     generic placeholders and ignoring raw WhatsApp `push_name`).
+ *  Returns '' for unsaved numbers so the UI displays the raw phone number.
  */
 export function resolveChatDisplayName(chat) {
   if (!chat) return '';
-  const waName = String(chat.customer_name || '').trim();
-  const realWaName = waName && waName !== 'WhatsApp Contact' && waName !== 'Guest' ? waName : '';
-  const crmName = String(chat.lead_name || chat.booking_name || '').trim();
-  return realWaName || crmName || '';
+  const savedPhoneName = String(chat.saved_contact_name || '').trim();
+  if (savedPhoneName && !IGNORED_CHAT_NAMES.has(savedPhoneName)) {
+    return savedPhoneName;
+  }
+
+  const pushName = String(chat.push_name || '').trim();
+  const cleanIfReal = (raw) => {
+    const val = String(raw || '').trim();
+    if (!val || IGNORED_CHAT_NAMES.has(val)) return '';
+    if (pushName && val === pushName) return '';
+    if (/^\+?\d{7,15}$/.test(val.replace(/[\s\-()]/g, ''))) return '';
+    return val;
+  };
+
+  return (
+    cleanIfReal(chat.lead_name) ||
+    cleanIfReal(chat.booking_name) ||
+    cleanIfReal(chat.customer_name) ||
+    ''
+  );
 }
 
 const WHATSAPP_RETURN_LABELS = {

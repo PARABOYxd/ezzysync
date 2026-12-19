@@ -64,8 +64,11 @@ describe('WhatsApp leads from ads and personal contacts', () => {
       await inbound(tenant.tenantId, { ad: AD });
 
       const [lead] = await leadsOf(tenant.tenantId);
-      expect(lead).toMatchObject({ source: 'Meta Ads', interest: 'Chopta Tungnath Trek', customer_name: 'Sneha' });
+      expect(lead).toMatchObject({ source: 'Meta Ads', interest: 'Chopta Tungnath Trek', customer_name: '' });
       expect(lead.notes).toContain('Ad: Chopta Tungnath Trek');
+
+      const [chat] = await chatsOf(tenant.tenantId);
+      expect(chat.push_name).toBe('Sneha');
 
       const { rows } = await query('SELECT note FROM follow_up_logs WHERE lead_id = $1', [lead.id]);
       expect(rows[0].note).toBe('Started this chat from a Meta ad: "Chopta Tungnath Trek"');

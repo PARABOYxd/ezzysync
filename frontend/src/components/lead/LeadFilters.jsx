@@ -42,6 +42,9 @@ export default function LeadFilters({ filters, onChange }) {
     Boolean(filters.stage),
     Boolean(filters.departureFrom || filters.departureTo),
     Boolean(filters.tripName),
+    Boolean(filters.missingTrip),
+    Boolean(filters.missingDate),
+    Boolean(filters.departureWindow),
     Boolean(filters.priority),
     Boolean(filters.assignedTo),
     Boolean(filters.createdFrom || filters.createdTo),
@@ -57,6 +60,9 @@ export default function LeadFilters({ filters, onChange }) {
       departureFrom: '',
       departureTo: '',
       tripName: '',
+      missingTrip: '',
+      missingDate: '',
+      departureWindow: '',
       priority: '',
       assignedTo: '',
       createdFrom: '',
@@ -168,6 +174,74 @@ export default function LeadFilters({ filters, onChange }) {
         </div>
       </div>
 
+      {/* Peak-Season Quick Targeting Strip: Missing Info & Close Departures */}
+      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-zinc-500 mr-0.5">
+          Focus:
+        </span>
+        <button
+          type="button"
+          onClick={() => onChange({ ...filters, missingTrip: filters.missingTrip ? '' : '1', page: 1 })}
+          className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold border transition cursor-pointer ${
+            filters.missingTrip
+              ? 'bg-amber-100 border-amber-300 text-amber-800 dark:bg-amber-950/50 dark:border-amber-700 dark:text-amber-300'
+              : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50 dark:bg-zinc-900 dark:border-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-800'
+          }`}
+        >
+          No Trip
+        </button>
+        <button
+          type="button"
+          onClick={() => onChange({ ...filters, missingDate: filters.missingDate ? '' : '1', page: 1 })}
+          className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold border transition cursor-pointer ${
+            filters.missingDate
+              ? 'bg-amber-100 border-amber-300 text-amber-800 dark:bg-amber-950/50 dark:border-amber-700 dark:text-amber-300'
+              : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50 dark:bg-zinc-900 dark:border-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-800'
+          }`}
+        >
+          No Date
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            onChange({
+              ...filters,
+              departureWindow: filters.departureWindow === 'this_weekend' ? '' : 'this_weekend',
+              page: 1,
+            })
+          }
+          className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold border transition cursor-pointer ${
+            filters.departureWindow === 'this_weekend'
+              ? 'bg-emerald-100 border-emerald-300 text-emerald-800 dark:bg-emerald-950/50 dark:border-emerald-700 dark:text-emerald-300'
+              : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50 dark:bg-zinc-900 dark:border-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-800'
+          }`}
+        >
+          This Weekend
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            onChange({
+              ...filters,
+              departureWindow: filters.departureWindow === 'next_7_days' ? '' : 'next_7_days',
+              page: 1,
+            })
+          }
+          className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold border transition cursor-pointer ${
+            filters.departureWindow === 'next_7_days'
+              ? 'bg-emerald-100 border-emerald-300 text-emerald-800 dark:bg-emerald-950/50 dark:border-emerald-700 dark:text-emerald-300'
+              : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50 dark:bg-zinc-900 dark:border-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-800'
+          }`}
+        >
+          Next 7 Days
+        </button>
+        {filters.missingTrip && filters.missingDate && (
+          <span className="text-[10px] text-amber-700 dark:text-amber-400 font-medium ml-1">
+            (No trip OR no date)
+          </span>
+        )}
+      </div>
+
       {/* Upper se Slider (Collapsible Top Filter Panel) */}
       {showFilters && (
         <div className="mt-2.5 p-3.5 bg-slate-50 dark:bg-zinc-900 border border-slate-200/80 dark:border-zinc-800 rounded-xl flex flex-wrap items-end gap-3 animate-fade-in shadow-xs">
@@ -224,14 +298,18 @@ export default function LeadFilters({ filters, onChange }) {
             onClear={() => onChange({ ...filters, createdFrom: '', createdTo: '' })}
           />
 
-          <div className="w-36">
+          <div className="w-44">
             <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wide mb-1">Sort Order</label>
             <Select
               className="w-full"
               inputClassName="w-full h-8 text-xs py-0 bg-white dark:bg-zinc-800"
               value={filters.sort}
               onChange={set('sort')}
-              options={[{ value: 'newest', label: 'Newest First' }, { value: 'oldest', label: 'Oldest First' }]}
+              options={[
+                { value: 'newest', label: 'Newest First' },
+                { value: 'oldest', label: 'Oldest First' },
+                { value: 'departure_asc', label: 'Departure: Soonest First' },
+              ]}
             />
           </div>
 

@@ -12,7 +12,7 @@ async function list(req, res, next) {
       stage, priority, search, sort,
       createdFrom, createdTo,
       departureDate, departureFrom, departureTo,
-      tripName,
+      tripName, missingTrip, missingDate, departureWindow,
     } = req.query;
     const assignedTo = shouldScopeToSelf(req.user, 'leads') ? req.user.name : req.query.assignedTo;
 
@@ -20,7 +20,7 @@ async function list(req, res, next) {
       page, limit, stage, priority, assignedTo, search, sort,
       createdFrom, createdTo,
       departureDate, departureFrom, departureTo,
-      tripName,
+      tripName, missingTrip, missingDate, departureWindow,
     });
 
     res.json({
@@ -192,14 +192,15 @@ async function getBroadcastCandidates(req, res, next) {
       stage, priority, search, sort,
       createdFrom, createdTo,
       departureDate, departureFrom, departureTo,
-      tripName, cap,
+      tripName, missingTrip, missingDate, departureWindow, cap,
     } = req.query;
     const assignedTo = shouldScopeToSelf(req.user, 'leads') ? req.user.name : req.query.assignedTo;
     const data = await leadRepository.listBroadcastCandidates(
       req.user.tenantId,
       {
         stage, priority, assignedTo, search, sort,
-        createdFrom, createdTo, departureDate, departureFrom, departureTo, tripName,
+        createdFrom, createdTo, departureDate, departureFrom, departureTo,
+        tripName, missingTrip, missingDate, departureWindow,
       },
       { cap: cap || 200 }
     );

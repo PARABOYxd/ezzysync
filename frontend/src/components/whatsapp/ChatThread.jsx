@@ -813,14 +813,12 @@ export default function ChatThread({
             )}
           </div>
           <div className="min-w-0 flex-1 cursor-pointer md:cursor-default" onClick={onOpenInfo}>
-            <h3 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1 min-w-0">
-              <span className="truncate max-w-[95px] xs:max-w-[140px] sm:max-w-none">{displayName || (isSelectedIg ? `@${selectedIgHandle}` : `+${selectedChat.phone}`)}</span>
-              {isSelectedIg ? (
+            <h3 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1.5 min-w-0">
+              <span className="truncate">{displayName || (isSelectedIg ? `@${selectedIgHandle}` : `+${selectedChat.phone}`)}</span>
+              {isSelectedIg && (
                 <span className="text-[9px] sm:text-[10px] font-extrabold bg-pink-100 text-pink-700 px-1.5 py-0.5 rounded-full border border-pink-200 flex items-center gap-0.5 shrink-0">
                   <Instagram size={9} /> <span className="hidden sm:inline">Instagram</span> Direct
                 </span>
-              ) : (
-                <span className="text-[10px] sm:text-xs font-normal text-slate-400 whitespace-nowrap shrink-0 hidden xs:inline">+{selectedChat.phone}</span>
               )}
             </h3>
             {/* Stage and owner sit on the name's second line, not beside it:
@@ -833,19 +831,9 @@ export default function ChatThread({
                 <Sparkles size={11} className="shrink-0 animate-spin" />
                 <span>AI Auto-Pilot is replying...</span>
               </p>
-            ) : customerTyping ? (
+            ) : customerTyping && (
               <p className="text-[10px] sm:text-[11px] font-bold text-[#128C7E] dark:text-[#25D366] truncate animate-pulse">
                 {customerTyping === 'recording' ? 'recording audio…' : 'typing…'}
-              </p>
-            ) : (
-              <p className={`text-[10px] sm:text-[11px] text-slate-400 truncate ${headerExtra ? 'lg:hidden' : ''}`}>
-                {selectedChat.formatted_lead_id
-                  ? `CRM: ${selectedChat.formatted_lead_id}`
-                  : selectedChat.booking_trip
-                  ? `Booking: ${selectedChat.booking_trip}`
-                  : isSelectedIg
-                  ? `@${selectedIgHandle}`
-                  : `+${selectedChat.phone}`}
               </p>
             )}
           </div>

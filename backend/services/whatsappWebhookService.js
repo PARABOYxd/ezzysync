@@ -155,10 +155,11 @@ async function processIncomingWebhook(body) {
 
         if (!leadExists && !bookingExists) {
           const leadService = require('./leadService');
+          const savedContactName = await whatsappWebRepository.getSavedContactName(tenantId, cleanPhone).catch(() => '');
           await leadService.createLead(
             tenantId,
             {
-              customerName: contactName || 'WhatsApp Contact',
+              customerName: savedContactName || '',
               phone: cleanPhone,
               interest: adTripInterest || 'Inquiry via WhatsApp',
               source: ad ? adReferral.AD_SOURCE : 'WhatsApp',

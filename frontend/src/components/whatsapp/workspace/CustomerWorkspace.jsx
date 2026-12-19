@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, Briefcase, FileEdit, Plane, Wallet, ListChecks, FolderOpen } from 'lucide-react';
+import { X, Briefcase, FileEdit, Plane, Wallet, ListChecks, FolderOpen, Copy, Check } from 'lucide-react';
 import LeadTab from './LeadTab.jsx';
 import DetailsTab from './DetailsTab.jsx';
 import TripTab from './TripTab.jsx';
@@ -8,6 +8,7 @@ import TasksTab from './TasksTab.jsx';
 import MediaGalleryTab from './MediaGalleryTab.jsx';
 import { dueState } from './helpers';
 import { resolveChatDisplayName } from '../../../utils/whatsappMessageFormatters';
+import { useToast } from '../../../hooks/useToast.jsx';
 
 const TABS = [
   { key: 'lead', label: 'Lead', icon: Briefcase },
@@ -27,10 +28,31 @@ const TABS = [
  * request for the visible tab rather than all of them.
  */
 export default function CustomerWorkspace({ chat, onClose, activeTab, onTabChange, messages = [], ...props }) {
+  const toast = useToast();
   // Kept across chats on purpose: an agent working through payments stays on Money.
   const [internalTab, setInternalTab] = useState('lead');
+  const [copiedPhone, setCopiedPhone] = useState(false);
   const tab = activeTab ?? internalTab;
   const setTab = onTabChange || setInternalTab;
+
+  const isIg = chat?.transport === 'instagram' || String(chat?.jid || '').startsWith('ig:');
+  const igHandle = isIg ? String(chat?.jid || '').replace(/^ig:/, '') || chat?.phone : '';
+  const displayName = resolveChatDisplayName(chat);
+  const pushName = String(chat?.push_name || '').trim();
+  const showPushName = pushName && pushName !== displayName && pushName !== 'WhatsApp Contact' && pushName !== 'Guest';
+  const rawPhone = chat?.phone ? `+${String(chat.phone).replace(/^\+/, '')}` : '';
+
+  const handleCopyPhone = async () => {
+    if (!rawPhone) return;
+    try {
+      await navigator.clipboard.writeText(rawPhone);
+      setCopiedPhone(true);
+      toast.success('Phone number copied');
+      setTimeout(() => setCopiedPhone(false), 1800);
+    } catch {
+      toast.error('Could not copy phone number');
+    }
+  };
 
   const due = dueState(chat.lead_next_follow_up_date);
   const mediaCount = (props.chatMediaFiles || []).filter((m) => !m.deleted_at).length;
@@ -45,9 +67,31 @@ export default function CustomerWorkspace({ chat, onClose, activeTab, onTabChang
       {/* Who */}
       <div className="px-3.5 pt-3 pb-2.5 sm:px-4 sm:pt-4 sm:pb-3 border-b border-slate-100 dark:border-slate-800">
         <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <p className="font-bold text-sm text-slate-900 dark:text-white truncate">{resolveChatDisplayName(chat) || 'Guest'}</p>
-            <p className="text-xs text-slate-500 mt-0.5">+{chat.phone}</p>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+              <p className="font-bold text-sm text-slate-900 dark:text-white truncate">
+                {displayName || (isIg ? `@${igHandle}` : rawPhone || 'Guest')}
+              </p>
+              {showPushName && (
+                <span className="text-[11px] text-slate-400 dark:text-slate-500 truncate" title="WhatsApp profile name">
+                  ~{pushName}
+                </span>
+              )}
+            </div>
+            {!isIg && rawPhone && (
+              <div className="flex items-center gap-1.5 mt-0.5">
+                <p className="text-xs text-slate-500 dark:text-slate-400 font-mono">{rawPhone}</p>
+                <button
+                  type="button"
+                  onClick={handleCopyPhone}
+                  className="inline-flex items-center justify-center p-1 rounded-md text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+                  title="Copy phone number"
+                  aria-label="Copy phone number"
+                >
+                  {copiedPhone ? <Check size={12} className="text-emerald-600" /> : <Copy size={12} />}
+                </button>
+              </div>
+            )}
           </div>
           {onClose && (
             <button

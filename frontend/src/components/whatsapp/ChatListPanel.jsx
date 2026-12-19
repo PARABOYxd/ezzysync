@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { MessageSquare, Search, User, AlertCircle, PlusCircle, Instagram, Bot, Flame, Clock, Pin, PinOff, MoreVertical, MailCheck, Mail } from 'lucide-react';
+import { MessageSquare, Search, User, AlertCircle, PlusCircle, Instagram, Bot, Clock, Pin, PinOff, MoreVertical, MailCheck, Mail } from 'lucide-react';
 import { formatDate, resolveChatDisplayName } from '../../utils/whatsappMessageFormatters';
 import { dueState, STAGE_STYLES } from './workspace/helpers';
 
@@ -8,14 +8,54 @@ import { dueState, STAGE_STYLES } from './workspace/helpers';
  * the start of a shift: who is waiting, which chats are mine, who did I
  * promise to call today, which leads are hot.
  */
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function todayIstIso() {
+  const ist = new Date(Date.now() + 330 * 60 * 1000);
+  return ist.toISOString().slice(0, 10);
+}
+
+function addDaysIso(baseIso, days) {
+  const d = new Date(`${baseIso}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+function chatTripOf(c) {
+  return String(c?.lead_interest || c?.booking_trip || '').trim();
+}
+
+function chatDepartureIsoOf(c) {
+  const raw = String(c?.lead_departure_date || c?.booking_departure || '').trim().slice(0, 10);
+  return ISO_DATE_RE.test(raw) ? raw : '';
+}
+
+function isOpenStage(c) {
+  return c?.lead_stage !== 'Won' && c?.lead_stage !== 'Lost';
+}
+
+function isSoonDeparture(c) {
+  if (!isOpenStage(c)) return false;
+  const dep = chatDepartureIsoOf(c);
+  if (!dep) return false;
+  const today = todayIstIso();
+  const in7 = addDaysIso(today, 7);
+  return dep >= today && dep <= in7;
+}
+
 const FILTERS = [
   { key: 'all', label: 'All', match: () => true },
+  {
+    key: 'waiting',
+    label: 'Waiting',
+    match: (c) => c.last_message_direction === 'inbound' && !c.opted_out,
+  },
   { key: 'unread', label: 'Unread', match: (c) => c.unread_count > 0 || c.needs_human },
   { key: 'needs_human', label: 'Needs You', match: (c) => Boolean(c.needs_human) },
-  { key: 'unassigned', label: 'Unassigned', match: (c) => !c.lead_assigned_to && !c.assigned_to },
-  { key: 'mine', label: 'Mine', match: (c, me) => Boolean(me) && c.lead_assigned_to === me },
   { key: 'due', label: 'Due', match: (c) => ['overdue', 'today'].includes(dueState(c.lead_next_follow_up_date)) },
   { key: 'hot', label: 'Hot', match: (c) => c.lead_priority === 'Hot' },
+  { key: 'mine', label: 'Mine', match: (c, me) => Boolean(me) && c.lead_assigned_to === me },
+  { key: 'unassigned', label: 'Unassigned', match: (c) => !c.lead_assigned_to && !c.assigned_to },
 ];
 
 export default function ChatListPanel({
@@ -38,14 +78,44 @@ export default function ChatListPanel({
   onToggleUnreadChat,
 }) {
   const [filter, setFilter] = useState('all');
+  const [focusNoTrip, setFocusNoTrip] = useState(false);
+  const [focusNoDate, setFocusNoDate] = useState(false);
+  const [focusSoon, setFocusSoon] = useState(false);
   const [openMenuChatId, setOpenMenuChatId] = useState(null);
 
   // True when the search query looks like a phone number (≥8 digits)
   const isPhoneSearch = /^[\d\s+()-]{8,}$/.test(searchQuery.trim());
 
   const active = FILTERS.find((f) => f.key === filter) || FILTERS[0];
-  const filteredChats = chats.filter((c) => active.match(c, currentUserName));
   const counts = Object.fromEntries(FILTERS.map((f) => [f.key, chats.filter((c) => f.match(c, currentUserName)).length]));
+  const noTripCount = chats.filter((c) => isOpenStage(c) && !chatTripOf(c)).length;
+  const noDateCount = chats.filter((c) => isOpenStage(c) && !chatDepartureIsoOf(c)).length;
+  const soonCount = chats.filter((c) => isSoonDeparture(c)).length;
+
+  let filteredChats = chats.filter((c) => {
+    if (!active.match(c, currentUserName)) return false;
+    if (focusSoon && !isSoonDeparture(c)) return false;
+    if (focusNoTrip && focusNoDate) {
+      return isOpenStage(c) && (!chatTripOf(c) || !chatDepartureIsoOf(c));
+    }
+    if (focusNoTrip) return isOpenStage(c) && !chatTripOf(c);
+    if (focusNoDate) return isOpenStage(c) && !chatDepartureIsoOf(c);
+    return true;
+  });
+
+  if (focusSoon) {
+    filteredChats = [...filteredChats].sort((a, b) =>
+      chatDepartureIsoOf(a).localeCompare(chatDepartureIsoOf(b))
+    );
+  }
+
+  const hasAnyFocus = focusNoTrip || focusNoDate || focusSoon;
+  const clearAllFilters = () => {
+    setFilter('all');
+    setFocusNoTrip(false);
+    setFocusNoDate(false);
+    setFocusSoon(false);
+  };
 
   return (
     <div className="w-full md:w-80 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col shrink-0 h-full">
@@ -63,7 +133,7 @@ export default function ChatListPanel({
           />
         </div>
 
-        <div className="grid grid-cols-4 gap-1" role="tablist" aria-label="Chat filters">
+        <div className="flex items-center gap-1 overflow-x-auto no-scrollbar pb-0.5" role="tablist" aria-label="Chat filters">
           {FILTERS.map((f) => {
             const isActive = filter === f.key;
             return (
@@ -74,19 +144,56 @@ export default function ChatListPanel({
                 aria-selected={isActive}
                 onClick={() => setFilter(f.key)}
                 title={`${f.label} (${counts[f.key]})`}
-                className={`flex flex-col items-center justify-center px-1 py-1 rounded-lg leading-tight transition cursor-pointer ${
+                className={`shrink-0 flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold transition cursor-pointer ${
                   isActive
                     ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
                     : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700'
                 }`}
               >
-                <span className="text-[10px] font-bold truncate max-w-full">{f.label}</span>
-                <span className={`text-[10px] font-semibold ${isActive ? 'opacity-80' : counts[f.key] && f.key !== 'all' ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'}`}>
+                <span>{f.label}</span>
+                <span className={`text-[10px] font-bold ${isActive ? 'opacity-80' : counts[f.key] && f.key !== 'all' ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'}`}>
                   {counts[f.key]}
                 </span>
               </button>
             );
           })}
+        </div>
+
+        {/* Peak-season focus pills (combinable No Trip / No Date + 7-day departures) */}
+        <div className="flex items-center gap-1 flex-wrap">
+          <button
+            type="button"
+            onClick={() => setFocusNoTrip((v) => !v)}
+            className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border transition cursor-pointer ${
+              focusNoTrip
+                ? 'bg-amber-100 border-amber-300 text-amber-800 dark:bg-amber-950/50 dark:border-amber-700 dark:text-amber-300'
+                : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50 dark:bg-slate-800/60 dark:border-slate-700 dark:text-slate-400'
+            }`}
+          >
+            No Trip · {noTripCount}
+          </button>
+          <button
+            type="button"
+            onClick={() => setFocusNoDate((v) => !v)}
+            className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border transition cursor-pointer ${
+              focusNoDate
+                ? 'bg-amber-100 border-amber-300 text-amber-800 dark:bg-amber-950/50 dark:border-amber-700 dark:text-amber-300'
+                : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50 dark:bg-slate-800/60 dark:border-slate-700 dark:text-slate-400'
+            }`}
+          >
+            No Date · {noDateCount}
+          </button>
+          <button
+            type="button"
+            onClick={() => setFocusSoon((v) => !v)}
+            className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border transition cursor-pointer ${
+              focusSoon
+                ? 'bg-emerald-100 border-emerald-300 text-emerald-800 dark:bg-emerald-950/50 dark:border-emerald-700 dark:text-emerald-300'
+                : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50 dark:bg-slate-800/60 dark:border-slate-700 dark:text-slate-400'
+            }`}
+          >
+            Soon (7d) · {soonCount}
+          </button>
         </div>
       </div>
 
@@ -96,10 +203,10 @@ export default function ChatListPanel({
           <div className="text-center py-12 px-4 text-slate-400">
             <MessageSquare className="w-8 h-8 mx-auto mb-2 text-slate-300 dark:text-slate-700" />
             <p className="text-xs font-medium">
-              {filter === 'all' ? 'No conversations found.' : `Nothing in "${active.label}" right now.`}
+              {filter === 'all' && !hasAnyFocus ? 'No conversations found.' : 'No matching conversations right now.'}
             </p>
-            {filter !== 'all' ? (
-              <button type="button" onClick={() => setFilter('all')} className="mt-2 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer">
+            {filter !== 'all' || hasAnyFocus ? (
+              <button type="button" onClick={clearAllFilters} className="mt-2 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer">
                 Show all chats
               </button>
             ) : isPhoneSearch && (sessionStatus === 'connected' || cloudApiConfigured) ? (
@@ -264,41 +371,52 @@ export default function ChatListPanel({
                     )}
                   </div>
 
-                  {/* CRM context at a glance */}
-                  {(stage || chat.booking_trip || isIg || due || chat.lead_priority === 'Hot') && (
-                    <div className="flex items-center gap-1 mt-1.5 flex-wrap">
-                      {isIg && (
-                        <span className="px-1.5 py-0.5 text-[9px] font-extrabold rounded bg-pink-100 dark:bg-pink-950 text-pink-700 dark:text-pink-300 flex items-center gap-1">
-                          <Instagram size={9} /> Instagram
-                        </span>
-                      )}
-                      {stage && (
-                        <span className={`px-1.5 py-0.5 text-[9px] font-bold rounded border ${STAGE_STYLES[stage] || STAGE_STYLES.New}`}>
-                          {stage}
-                        </span>
-                      )}
-                      {chat.lead_priority === 'Hot' && (
-                        <span className="px-1.5 py-0.5 text-[9px] font-bold rounded bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-300 flex items-center gap-0.5">
-                          <Flame size={9} /> Hot
-                        </span>
-                      )}
-                      {(due === 'overdue' || due === 'today') && (
-                        <span className={`px-1.5 py-0.5 text-[9px] font-bold rounded flex items-center gap-0.5 ${due === 'overdue' ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300' : 'bg-amber-100 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300'}`}>
-                          <Clock size={9} /> {due === 'overdue' ? 'Overdue' : 'Due today'}
-                        </span>
-                      )}
-                      {chat.booking_trip && (
-                        <span className="px-1.5 py-0.5 text-[9px] font-semibold rounded bg-teal-50 dark:bg-teal-950 text-teal-700 dark:text-teal-300 truncate max-w-[140px]" title={chat.booking_trip}>
-                          ✈ {chat.booking_trip}
-                        </span>
-                      )}
-                      {chat.lead_assigned_to && (
-                        <span className="text-[9px] text-slate-400 truncate max-w-[90px]" title={`Owner: ${chat.lead_assigned_to}`}>
-                          · {chat.lead_assigned_to === currentUserName ? 'You' : chat.lead_assigned_to.split(' ')[0]}
-                        </span>
-                      )}
-                    </div>
-                  )}
+                  {/* Clean high-signal CRM context row */}
+                  {(() => {
+                    const trip = chatTripOf(chat);
+                    const depIso = chatDepartureIsoOf(chat);
+                    const depLabel = depIso ? formatDate(depIso) : '';
+                    const isSoon = isSoonDeparture(chat);
+                    const hasContext = Boolean(stage || trip || depLabel || isIg || due === 'overdue' || due === 'today');
+                    if (!hasContext) return null;
+                    return (
+                      <div className="flex items-center gap-1.5 mt-1.5 min-w-0 overflow-hidden">
+                        {isIg && (
+                          <span className="shrink-0 px-1.5 py-0.5 text-[9px] font-extrabold rounded bg-pink-100 dark:bg-pink-950 text-pink-700 dark:text-pink-300 flex items-center gap-0.5">
+                            <Instagram size={9} /> IG
+                          </span>
+                        )}
+                        {stage && (
+                          <span className={`shrink-0 px-1.5 py-0.5 text-[9px] font-bold rounded border ${STAGE_STYLES[stage] || STAGE_STYLES.New}`}>
+                            {stage}
+                          </span>
+                        )}
+                        {(trip || depLabel) && (
+                          <span
+                            className={`truncate text-[10px] font-medium px-1.5 py-0.5 rounded ${
+                              isSoon
+                                ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300 font-semibold'
+                                : 'text-slate-600 dark:text-slate-300 bg-slate-100/80 dark:bg-slate-800/80'
+                            }`}
+                            title={[trip, depLabel].filter(Boolean).join(' · ')}
+                          >
+                            {[trip, depLabel].filter(Boolean).join(' · ')}
+                          </span>
+                        )}
+                        {(due === 'overdue' || due === 'today') && (
+                          <span
+                            className={`shrink-0 px-1.5 py-0.5 text-[9px] font-bold rounded flex items-center gap-0.5 ml-auto ${
+                              due === 'overdue'
+                                ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300'
+                                : 'bg-amber-100 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300'
+                            }`}
+                          >
+                            <Clock size={9} /> {due === 'overdue' ? 'Overdue' : 'Due'}
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
             );

@@ -55,9 +55,49 @@ async function updateLead(tenantId, leadId, merged, updatedAt, customerId) {
   return rows[0];
 }
 
+function istDepartureWindowBounds(windowKey) {
+  const key = String(windowKey || '').trim().toLowerCase();
+  if (!key) return null;
+  const istNow = new Date(Date.now() + 330 * 60 * 1000);
+  const iso = (d) => d.toISOString().slice(0, 10);
+  const addDays = (d, n) => {
+    const copy = new Date(d.getTime());
+    copy.setUTCDate(copy.getUTCDate() + n);
+    return copy;
+  };
+  if (key === 'next_7_days') {
+    return { from: iso(istNow), to: iso(addDays(istNow, 7)) };
+  }
+  if (key === 'this_weekend') {
+    const dow = istNow.getUTCDay();
+    if (dow === 0) return { from: iso(istNow), to: iso(istNow) };
+    if (dow === 6) return { from: iso(istNow), to: iso(addDays(istNow, 1)) };
+    if (dow === 5) return { from: iso(istNow), to: iso(addDays(istNow, 2)) };
+    return { from: iso(addDays(istNow, 5 - dow)), to: iso(addDays(istNow, 7 - dow)) };
+  }
+  return null;
+}
+
+function leadOrderSql(sort) {
+  if (sort === 'oldest') return 'ORDER BY created_at ASC, id ASC';
+  if (sort === 'departure_asc') {
+    return `ORDER BY
+      CASE
+        WHEN departure_date ~ '^\\d{4}-\\d{2}-\\d{2}' AND LEFT(departure_date, 10) >= to_char((now() AT TIME ZONE 'Asia/Kolkata')::date, 'YYYY-MM-DD') THEN 0
+        WHEN departure_date ~ '^\\d{4}-\\d{2}-\\d{2}' THEN 1
+        ELSE 2
+      END ASC,
+      NULLIF(LEFT(departure_date, 10), '') ASC NULLS LAST,
+      created_at DESC,
+      id DESC`;
+  }
+  return 'ORDER BY created_at DESC, id DESC';
+}
+
 function buildLeadFilterClause({
   tenantId, search = '', stage = '', stages = '', priority = '', assignedTo = '', includeDeleted = false,
   createdFrom = '', createdTo = '', departureDate = '', departureFrom = '', departureTo = '', tripName = '',
+  missingTrip = false, missingDate = false, departureWindow = '',
 }) {
   const values = [tenantId];
   let paramIndex = 2;
@@ -79,16 +119,36 @@ function buildLeadFilterClause({
       values.push(stageFilter);
     }
   }
+
+  const win = istDepartureWindowBounds(departureWindow);
+  if (win && !stageFilter) {
+    whereClauses.push("stage NOT IN ('Won', 'Lost')");
+  }
+
   const prevLen = values.length;
   appendDepartureDateFilter({
     columnExpr: 'departure_date',
     whereClauses,
     values,
     departureDate,
-    departureFrom,
-    departureTo,
+    departureFrom: departureFrom || win?.from || '',
+    departureTo: departureTo || win?.to || '',
   });
   paramIndex += values.length - prevLen;
+
+  const isTrue = (v) => v === true || v === 'true' || v === '1';
+  const wantMissingTrip = isTrue(missingTrip);
+  const wantMissingDate = isTrue(missingDate);
+  if (wantMissingTrip && wantMissingDate) {
+    whereClauses.push(
+      "(COALESCE(TRIM(interest), '') = '' OR NOT (COALESCE(departure_date, '') ~ '^\\d{4}-\\d{2}-\\d{2}'))"
+    );
+  } else if (wantMissingTrip) {
+    whereClauses.push("COALESCE(TRIM(interest), '') = ''");
+  } else if (wantMissingDate) {
+    whereClauses.push("NOT (COALESCE(departure_date, '') ~ '^\\d{4}-\\d{2}-\\d{2}')");
+  }
+
   if (tripName && tripName.trim()) {
     whereClauses.push(`interest ILIKE $${paramIndex++} ESCAPE '\\'`);
     values.push(`%${escapeLike(tripName.trim())}%`);
@@ -131,7 +191,7 @@ async function listLeadsPaged(params) {
   const { page = 1, limit = 10, sort = 'newest' } = params;
   const { whereSql, values, paramIndex: nextIdx } = buildLeadFilterClause(params);
   let paramIndex = nextIdx;
-  const orderSql = sort === 'oldest' ? 'ORDER BY created_at ASC, id ASC' : 'ORDER BY created_at DESC, id DESC';
+  const orderSql = leadOrderSql(sort);
 
   const countRes = await query(`SELECT COUNT(*)::int as count FROM leads WHERE ${whereSql}`, values);
   const totalCount = countRes.rows[0]?.count || 0;
@@ -157,7 +217,7 @@ async function listLeadsPaged(params) {
 async function listBroadcastCandidates(tenantId, params = {}, { cap = 200 } = {}) {
   const safeCap = Math.min(Math.max(1, Number.parseInt(cap, 10) || 200), 200);
   const { whereSql, values } = buildLeadFilterClause({ ...params, tenantId });
-  const orderSql = params.sort === 'oldest' ? 'ORDER BY created_at ASC, id ASC' : 'ORDER BY created_at DESC, id DESC';
+  const orderSql = leadOrderSql(params.sort);
 
   const { rows } = await query(
     `SELECT lead_id, customer_name, phone, interest, assigned_to

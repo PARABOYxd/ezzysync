@@ -95,6 +95,16 @@ async function isSavedContact(tenantId, phone) {
   return rows.length > 0;
 }
 
+async function getSavedContactName(tenantId, phone) {
+  const key = phoneKeyOf(phone);
+  if (key.length < 7) return '';
+  const { rows } = await query(
+    `SELECT name FROM whatsapp_saved_contacts WHERE tenant_id = $1 AND phone_key = $2 LIMIT 1`,
+    [tenantId, key]
+  );
+  return String(rows[0]?.name || '').trim();
+}
+
 async function countSavedContacts(tenantId) {
   const { rows } = await query(`SELECT COUNT(*)::int AS n FROM whatsapp_saved_contacts WHERE tenant_id = $1`, [tenantId]);
   return rows[0].n;
@@ -214,11 +224,11 @@ async function findChatById(tenantId, chatId) {
  * Stamping last_inbound_at here told the window check a closed conversation
  * was open, and Meta then refused the send.
  */
-async function createChat(tenantId, { phone, jid, customerName, leadId, lastMessage, aiEnabled, transport = 'web', openedByUs = false }) {
+async function createChat(tenantId, { phone, jid, customerName = '', pushName = '', leadId, lastMessage, aiEnabled, transport = 'web', openedByUs = false }) {
   const { rows } = await query(
     `INSERT INTO whatsapp_chats
-       (tenant_id, phone, jid, customer_name, lead_id, last_message, last_message_timestamp, last_inbound_at, unread_count, ai_enabled, transport, created_at, updated_at)
-     VALUES ($1, $2, $3, $4, $5, $6, now(),
+       (tenant_id, phone, jid, customer_name, push_name, lead_id, last_message, last_message_timestamp, last_inbound_at, unread_count, ai_enabled, transport, created_at, updated_at)
+     VALUES ($1, $2, $3, $4, $10, $5, $6, now(),
              CASE WHEN $9::boolean THEN NULL ELSE now() END,
              CASE WHEN $9::boolean THEN 0 ELSE 1 END,
              $7, $8, now(), now())
@@ -228,10 +238,11 @@ async function createChat(tenantId, { phone, jid, customerName, leadId, lastMess
        last_inbound_at = CASE WHEN $9::boolean THEN whatsapp_chats.last_inbound_at ELSE now() END,
        updated_at = now(),
        customer_name = COALESCE(NULLIF(whatsapp_chats.customer_name, ''), EXCLUDED.customer_name),
+       push_name = COALESCE(NULLIF(EXCLUDED.push_name, ''), whatsapp_chats.push_name),
        lead_id = COALESCE(whatsapp_chats.lead_id, EXCLUDED.lead_id),
        jid = COALESCE(NULLIF(whatsapp_chats.jid, ''), EXCLUDED.jid)
      RETURNING *`,
-    [tenantId, phone, jid, customerName, leadId, lastMessage, aiEnabled, transport, openedByUs]
+    [tenantId, phone, jid, customerName || '', leadId, lastMessage, aiEnabled, transport, openedByUs, pushName || '']
   );
   return rows[0];
 }
@@ -247,7 +258,7 @@ async function recordInboundOnChat(chatId, { lastMessage, pushName, jid }) {
          -- customer message restarts it, including a quick-reply button tap.
          last_inbound_at = now(),
          unread_count = unread_count + 1,
-         customer_name = COALESCE(NULLIF(customer_name, ''), $2),
+         push_name = COALESCE(NULLIF($2, ''), push_name),
          jid = $4,
          -- The message physically arrived on the QR socket, so that is the
          -- connection replies must go back out on. Without this a chat first
@@ -258,7 +269,7 @@ async function recordInboundOnChat(chatId, { lastMessage, pushName, jid }) {
          transport = 'web',
          updated_at = now()
      WHERE id = $3`,
-    [lastMessage, pushName, chatId, jid]
+    [lastMessage, pushName || '', chatId, jid]
   );
 }
 
@@ -419,8 +430,10 @@ const { shouldScopeToSelf } = require('../config/permissions');
 async function listChats(tenantId, search, user = null, { limit = 100, offset = 0 } = {}) {
   let sql = `
     SELECT c.*,
+           sc.name AS saved_contact_name,
            l.lead_id AS formatted_lead_id, l.customer_name AS lead_name,
            l.stage AS lead_stage, l.interest AS lead_interest,
+           l.departure_date AS lead_departure_date, l.travelers AS lead_travelers,
            l.converted_booking_id AS lead_converted_booking_id,
            COALESCE(l.assigned_to, c.assigned_to) AS lead_assigned_to, l.priority AS lead_priority,
            nf.id AS next_follow_up_id,
@@ -428,10 +441,20 @@ async function listChats(tenantId, search, user = null, { limit = 100, offset = 
            nf.note AS next_follow_up_note, nf.activity_type AS next_follow_up_type,
            nf.source_type AS next_follow_up_source_type,
            b.id AS booking_uuid, b.booking_id AS formatted_booking_id, b.customer_name AS booking_name,
-           b.trip AS booking_trip, b.travel_status AS booking_travel_status, b.payment_status AS booking_payment_status,
-           b.pickup AS booking_pickup
+           b.trip AS booking_trip, b.departure AS booking_departure, b.members AS booking_members,
+           b.travel_status AS booking_travel_status, b.payment_status AS booking_payment_status,
+           b.pickup AS booking_pickup,
+           lm.last_message_direction
     FROM whatsapp_chats c
+    LEFT JOIN whatsapp_saved_contacts sc ON sc.tenant_id = c.tenant_id AND sc.phone_key = c.phone_key
     LEFT JOIN leads l ON l.id = c.lead_id AND l.deleted = FALSE
+    LEFT JOIN LATERAL (
+      SELECT m.direction AS last_message_direction
+        FROM whatsapp_messages m
+       WHERE m.tenant_id = c.tenant_id AND m.chat_id = c.id AND m.deleted_at IS NULL
+       ORDER BY m.message_timestamp DESC, m.seq DESC
+       LIMIT 1
+    ) lm ON TRUE
     LEFT JOIN LATERAL (
       SELECT b1.*
         FROM bookings b1
@@ -499,7 +522,7 @@ async function listChats(tenantId, search, user = null, { limit = 100, offset = 
       const pdIdx = params.length;
       phoneClause = ` OR regexp_replace(COALESCE(c.phone, ''), '[^0-9]', '', 'g') LIKE $${pdIdx}`;
     }
-    sql += ` AND (c.customer_name ILIKE $${sIdx} ESCAPE '\\' OR l.customer_name ILIKE $${sIdx} ESCAPE '\\' OR b.customer_name ILIKE $${sIdx} ESCAPE '\\' OR c.phone ILIKE $${sIdx} ESCAPE '\\' OR c.last_message ILIKE $${sIdx} ESCAPE '\\'${phoneClause})`;
+    sql += ` AND (c.customer_name ILIKE $${sIdx} ESCAPE '\\' OR c.push_name ILIKE $${sIdx} ESCAPE '\\' OR sc.name ILIKE $${sIdx} ESCAPE '\\' OR l.customer_name ILIKE $${sIdx} ESCAPE '\\' OR b.customer_name ILIKE $${sIdx} ESCAPE '\\' OR c.phone ILIKE $${sIdx} ESCAPE '\\' OR c.last_message ILIKE $${sIdx} ESCAPE '\\'${phoneClause})`;
   }
 
   const safeLimit = Math.min(Math.max(Number.parseInt(limit, 10) || 100, 1), 250);
@@ -583,6 +606,7 @@ async function listChatFollowUps(tenantId, chatId) {
 async function getChatWithContext(tenantId, chatId) {
   const { rows } = await query(
     `SELECT c.*,
+            sc.name AS saved_contact_name,
             l.id AS lead_uuid, l.lead_id AS formatted_lead_id, l.customer_name AS lead_name,
             l.stage AS lead_stage, l.interest AS lead_interest, l.notes AS lead_notes,
             l.converted_booking_id AS lead_converted_booking_id,
@@ -608,6 +632,7 @@ async function getChatWithContext(tenantId, chatId) {
             b.transports AS booking_transports, b.hotels_stay AS booking_hotels_stay,
             b.pickup AS booking_pickup
      FROM whatsapp_chats c
+     LEFT JOIN whatsapp_saved_contacts sc ON sc.tenant_id = c.tenant_id AND sc.phone_key = c.phone_key
      LEFT JOIN leads l ON l.id = c.lead_id
      LEFT JOIN LATERAL (
        SELECT b1.*
@@ -1194,6 +1219,7 @@ module.exports = {
   removeSavedContact,
   isSavedContact,
   countSavedContacts,
+  getSavedContactName,
   saveQrCode,
   markConnected,
   markLoggedOut,
