@@ -423,19 +423,43 @@ async function convertToBooking(tenantId, leadId, bookingExtras, actor) {
     throw err;
   }
 
+  const resolvedTrip = bookingExtras?.trip || bookingExtras?.interest || lead.interest || '';
+  const resolvedDeparture = bookingExtras?.departure || lead.departureDate || new Date().toISOString().slice(0, 10);
+  let effectiveBatchId = bookingExtras?.batchId !== undefined ? (bookingExtras.batchId || null) : (lead.batchId || null);
+
+  if (effectiveBatchId) {
+    const { rows: tbRows } = await query(
+      `SELECT id, trip_name, departure_date
+       FROM tour_batches
+       WHERE tenant_id = $1 AND id = $2 AND deleted = FALSE
+       LIMIT 1`,
+      [tenantId, effectiveBatchId]
+    );
+    const linkedBatch = tbRows[0];
+    const sameDate =
+      linkedBatch &&
+      String(resolvedDeparture).slice(0, 10) === String(linkedBatch.departure_date || '').slice(0, 10);
+    const sameTrip =
+      linkedBatch &&
+      String(resolvedTrip).trim().toLowerCase() === String(linkedBatch.trip_name || '').trim().toLowerCase();
+    if (!linkedBatch || !sameDate || !sameTrip) {
+      effectiveBatchId = null;
+    }
+  }
+
   const booking = await bookingService.createBooking(tenantId, {
     customerName: lead.customerName,
     email: lead.email,
     phone: lead.phone,
-    trip: bookingExtras?.trip || bookingExtras?.interest || lead.interest,
-    departure: bookingExtras?.departure || lead.departureDate || new Date().toISOString().slice(0, 10),
+    trip: resolvedTrip,
+    departure: resolvedDeparture,
     members: bookingExtras?.members || (lead.travelers ? Number(lead.travelers) : 1),
     pricePerPerson: bookingExtras?.pricePerPerson || 0,
     teamMember: lead.assignedTo,
     travelStatus: 'Booked',
     notes: `Converted from Lead #${leadId}.` + (lead.notes ? `\n${lead.notes}` : ''),
-    batchId: bookingExtras?.batchId !== undefined ? (bookingExtras.batchId || null) : (lead.batchId || null),
     ...bookingExtras,
+    batchId: effectiveBatchId,
   }, actor || 'System');
 
   await leadRepository.updateLead(
@@ -448,6 +472,7 @@ async function convertToBooking(tenantId, leadId, bookingExtras, actor) {
       interest: booking.trip || lead.interest,
       departureDate: booking.departure || lead.departureDate,
       travelers: Number(booking.members || lead.travelers || 1),
+      batchId: effectiveBatchId,
       stage: 'Won',
       convertedBookingId: booking.bookingId,
     },

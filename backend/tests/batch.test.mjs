@@ -108,16 +108,28 @@ describe('Group Tour batches', () => {
         {
           customerName: 'Pranav',
           phone: '9821816377',
-          interest: 'Harshil',
+          interest: batch.trip_name,
           departureDate: '2026-12-24',
           travelers: 5,
         },
         'agent@test.com'
       );
+      const otherTripLead = await leadService.createLead(
+        tenant.tenantId,
+        {
+          customerName: 'Other Trip',
+          phone: '9821816399',
+          interest: 'TEST',
+          departureDate: '2026-12-24',
+          travelers: 2,
+        },
+        'agent@test.com'
+      );
 
-      // Same-date unlinked lead appears automatically in batch suggestions.
+      // Only unlinked leads matching BOTH tripName AND departureDate appear in suggestions.
       const beforeLink = await batchService.getBatchDetail(tenant.tenantId, batch.batch_id);
       expect(beforeLink.suggestedLeads.some((l) => l.leadId === lead.leadId)).toBe(true);
+      expect(beforeLink.suggestedLeads.some((l) => l.leadId === otherTripLead.leadId)).toBe(false);
 
       // Updating lead with batchId persists across reload.
       const updatedLead = await leadService.updateLead(
@@ -134,7 +146,30 @@ describe('Group Tour batches', () => {
       const duringPipeline = await batchService.getBatchDetail(tenant.tenantId, batch.batch_id);
       expect(duringPipeline.leads.map((l) => l.leadId)).toContain(lead.leadId);
 
-      // Converting lead to booking auto-links the booking to the batch and removes it from Lead Pipeline.
+      // Changing departure date during conversion unlinks from the 24 Dec batch instead of wrongly linking!
+      const rescheduledLead = await leadService.createLead(
+        tenant.tenantId,
+        {
+          customerName: 'Moved Date',
+          phone: '9821816388',
+          interest: batch.trip_name,
+          departureDate: '2026-12-24',
+          travelers: 2,
+          batchId: batch.id,
+        },
+        'agent@test.com'
+      );
+      const { booking: movedBooking } = await leadService.convertToBooking(
+        tenant.tenantId,
+        rescheduledLead.leadId,
+        { departure: '2026-12-25', pricePerPerson: 5000, members: 2 },
+        'agent@test.com'
+      );
+      expect(movedBooking.batchId).toBeNull();
+      const reloadedMovedLead = await leadService.getLeadById(tenant.tenantId, rescheduledLead.leadId);
+      expect(reloadedMovedLead.batchId).toBeNull();
+
+      // Converting lead with matching trip & date auto-links the booking to the batch.
       const { booking } = await leadService.convertToBooking(
         tenant.tenantId,
         lead.leadId,
