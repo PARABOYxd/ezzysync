@@ -65,7 +65,7 @@ describe('Assigned & Unassigned filtering across Leads, Bookings, and Follow-ups
     expect(exportUnassigned.map((l) => l.leadId)).toEqual([unassigned.leadId]);
 
     const pipelineUnassigned = await leadService.listLeadsForPipeline(tenant.tenantId, '__unassigned__');
-    expect(pipelineUnassigned.map((l) => l.lead_id)).toEqual([unassigned.leadId]);
+    expect(pipelineUnassigned.map((l) => l.leadId)).toEqual([unassigned.leadId]);
 
     const pagedAssigned = await leadService.listLeadsPaged(tenant.tenantId, {
       assignedTo: 'Payal jain',
