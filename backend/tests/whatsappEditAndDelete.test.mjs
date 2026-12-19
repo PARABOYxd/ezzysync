@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
+import crypto from 'node:crypto';
 import { db, appRequire, helpers } from './app.mjs';
 
 const { query } = db;
@@ -69,6 +70,56 @@ describe('WhatsApp message edit and delete sync', () => {
 
     const refreshedChat = await webRepo.findChatById(tenant.tenantId, chat.id);
     expect(refreshedChat.last_message).toBe('Trip starts Saturday');
+  });
+
+  it('decrypts WhatsApp SecretEncryptedMessage (MESSAGE_EDIT = 2) using stored messageSecret', async () => {
+    const { proto } = appRequire('@whiskeysockets/baileys');
+    const secretBuf = crypto.randomBytes(32);
+    const targetMsgId = '3EB0SECRETEDIT001';
+    const customerJid = '919876543210@s.whatsapp.net';
+    const key0 = crypto.createHmac('sha256', Buffer.alloc(32)).update(secretBuf).digest();
+    const sign = Buffer.concat([
+      Buffer.from(targetMsgId),
+      Buffer.from(customerJid),
+      Buffer.from(customerJid),
+      Buffer.from('Message Edit'),
+      Buffer.from([1]),
+    ]);
+    const encKey = crypto.createHmac('sha256', key0).update(sign).digest();
+    const iv = crypto.randomBytes(12);
+    const innerProto = proto.Message.encode({
+      editedMessage: { message: { conversation: 'Hi updated via SecretEncryptedMessage' } },
+    }).finish();
+    const cipher = crypto.createCipheriv('aes-256-gcm', encKey, iv);
+    cipher.setAAD(Buffer.from(`${targetMsgId}\u0000${customerJid}`));
+    const encPayload = Buffer.concat([cipher.update(innerProto), cipher.final(), cipher.getAuthTag()]);
+
+    const { chat } = await seedChatWithMessage({
+      direction: 'inbound',
+      sender: 'customer',
+      messageText: 'Hi',
+      messageId: targetMsgId,
+    });
+    await webRepo.saveMessageSecret(tenant.tenantId, targetMsgId, secretBuf.toString('base64'));
+
+    const res = await webService.handleSecretEncryptedEdit(
+      tenant.tenantId,
+      { user: { id: '919999999999:1@s.whatsapp.net' } },
+      { key: { remoteJid: customerJid, fromMe: false } },
+      {
+        targetMessageKey: { id: targetMsgId, remoteJid: customerJid, fromMe: false },
+        encPayload,
+        encIv: iv,
+        secretEncType: 2,
+      }
+    );
+
+    expect(res).toBeTruthy();
+    expect(res.message_text).toBe('Hi updated via SecretEncryptedMessage');
+    expect(res.edited_at).toBeTruthy();
+
+    const refreshedChat = await webRepo.findChatById(tenant.tenantId, chat.id);
+    expect(refreshedChat.last_message).toBe('Hi updated via SecretEncryptedMessage');
   });
 
   it('syncs remote phone/customer REVOKE deletes into CRM soft-delete state', async () => {
