@@ -5,6 +5,7 @@ import * as quotationService from '../../../services/quotationService';
 import { useToast } from '../../../hooks/useToast.jsx';
 import { isValidPhone } from '../../../utils/validators';
 import { inputCls, sectionTitleCls } from './helpers';
+import { resolveChatDisplayName } from '../../../utils/whatsappMessageFormatters';
 
 function todayLocal() {
   const now = new Date();
@@ -95,8 +96,17 @@ export default function DetailsTab({
   useEffect(() => {
     if (dirty) return;
     const interest = lead?.interest ?? chat?.lead_interest ?? '';
+    const resolvedChatName = resolveChatDisplayName(chat);
+    const cleanLeadName = String(lead?.customerName || '').trim();
+    const usableLeadName =
+      cleanLeadName &&
+      cleanLeadName !== 'WhatsApp Contact' &&
+      cleanLeadName !== 'Guest' &&
+      cleanLeadName !== 'New Inquiry'
+        ? cleanLeadName
+        : '';
     setForm({
-      customerName: lead?.customerName || chat?.lead_name || chat?.customer_name || '',
+      customerName: usableLeadName || resolvedChatName || '',
       phone: lead?.phone || chat?.lead_phone || chat?.phone || '',
       interest,
       departureDate: lead?.departureDate || '',
@@ -109,7 +119,7 @@ export default function DetailsTab({
     } else if (!interest) {
       setInterestOther(false);
     }
-  }, [lead, chat?.id, chat?.lead_name, chat?.customer_name, chat?.lead_phone, chat?.phone, chat?.lead_interest, chat?.lead_notes, itineraries, loadingItineraries, dirty]);
+  }, [lead, chat, itineraries, loadingItineraries, dirty]);
 
   const setField = (key) => (e) => {
     let val = e.target.value;

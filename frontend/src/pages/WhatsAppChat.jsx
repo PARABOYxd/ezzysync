@@ -890,7 +890,7 @@ export default function WhatsAppChat() {
     try {
       const res = await bookingService.sendVoucherToWhatsApp(bookingId, { type });
       if (res.sentToWhatsApp) {
-        toast.success(`Official ${type === 'hotel' ? 'Hotel' : 'Transport'} Voucher PDF dispatched to ${selectedChat.customer_name || selectedChat.lead_name || selectedChat.booking_name || 'customer'}!`);
+        toast.success(`Official ${type === 'hotel' ? 'Hotel' : 'Transport'} Voucher PDF dispatched to ${resolveChatDisplayName(selectedChat) || 'customer'}!`);
       } else if (res.whatsappError) {
         toast.error(res.whatsappError);
       } else {
@@ -1087,7 +1087,7 @@ export default function WhatsAppChat() {
     const nights = daysLen > 1 ? daysLen - 1 : 0;
     const duration = daysLen > 0 ? ` (${daysLen}D / ${nights}N)` : '';
 
-    let msg = `Hi ${selectedChat?.customer_name || 'there'}! Here is the customized travel itinerary for *${q.tripName}*${duration} ✈️\n\n`;
+    let msg = `Hi ${resolveChatDisplayName(selectedChat) || 'there'}! Here is the customized travel itinerary for *${q.tripName}*${duration} ✈️\n\n`;
     msg += `🌐 *Interactive Itinerary Link:*\n${link}\n`;
 
     if (pricing && pricing.perPerson > 0 && pricing.pax >= 1) {
@@ -1483,7 +1483,7 @@ export default function WhatsAppChat() {
               sharingQuoteId={sendingQuotationId}
               onNewQuote={() => setNewQuotePrefill({
                 tripName: selectedChat.lead_interest || '',
-                customerName: selectedChat.customer_name || '',
+                customerName: resolveChatDisplayName(selectedChat) || '',
                 // The lead's own spelling of the number, so the quote joins the
                 // same customer record as the lead instead of creating a twin.
                 phone: selectedChat.lead_phone || phoneKey(selectedChat.phone),
