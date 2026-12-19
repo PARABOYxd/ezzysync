@@ -1,9 +1,11 @@
 import React, { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
+import { useMobileViewport, scrollFocusedInputIntoView } from '../../hooks/useMobileViewport.js';
 
 export default function Drawer({ open, onClose, title, children, size = 'md' }) {
   const drawerRef = useRef(null);
+  const viewportBox = useMobileViewport();
 
   const sizeClasses = {
     sm: 'w-full max-w-[400px]',
@@ -45,7 +47,10 @@ export default function Drawer({ open, onClose, title, children, size = 'md' }) 
   if (!open) return null;
 
   return createPortal(
-    <div className="fixed inset-0 z-50 flex justify-end items-stretch">
+    <div
+      style={viewportBox ? { height: `${viewportBox.height}px`, top: `${viewportBox.top}px`, bottom: 'auto' } : undefined}
+      className={`fixed ${viewportBox ? 'inset-x-0' : 'inset-0'} z-50 flex justify-end items-stretch overflow-hidden`}
+    >
       {/* Scrim: 50% black background */}
       <div 
         className="absolute inset-0 bg-black/50 backdrop-blur-xs transition-opacity duration-200" 
@@ -58,23 +63,28 @@ export default function Drawer({ open, onClose, title, children, size = 'md' }) 
         role="dialog"
         aria-modal="true"
         aria-label={typeof title === 'string' ? title : 'Side Drawer'}
-        className={`relative bg-white dark:bg-zinc-900 border-l border-slate-200 dark:border-zinc-800 h-full flex flex-col shadow-2xl transition-transform duration-200 ease-out transform translate-x-0 ${widthClass}`}
+        className={`relative bg-white dark:bg-zinc-900 border-l border-slate-200 dark:border-zinc-800 h-full max-h-full flex flex-col shadow-2xl transition-transform duration-200 ease-out transform translate-x-0 overflow-hidden ${widthClass}`}
       >
-        {/* Header: 64px tall */}
-        <div className="flex items-center justify-between px-4 sm:px-6 h-16 border-b border-slate-100 dark:border-zinc-800/80 shrink-0">
-          <h3 className="text-base font-bold text-slate-800 dark:text-zinc-100">{title}</h3>
+        {/* Header: grows cleanly if mobile title wraps onto 2 lines */}
+        <div className="flex items-start justify-between gap-2 px-4 sm:px-6 py-3 min-h-[3.5rem] sm:min-h-[4rem] border-b border-slate-100 dark:border-zinc-800/80 shrink-0 bg-white dark:bg-zinc-900">
+          <div className="flex-1 min-w-0 text-sm sm:text-base font-bold text-slate-800 dark:text-zinc-100 leading-snug pt-1">
+            {title}
+          </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close panel"
-            className="w-11 h-11 shrink-0 flex items-center justify-center rounded-lg hover:bg-slate-50 dark:hover:bg-zinc-800 active:bg-slate-100 dark:active:bg-zinc-700 text-slate-400 dark:text-zinc-500 transition-colors duration-150 drawer-close-btn"
+            className="w-10 h-10 shrink-0 flex items-center justify-center rounded-lg hover:bg-slate-50 dark:hover:bg-zinc-800 active:bg-slate-100 dark:active:bg-zinc-700 text-slate-400 dark:text-zinc-500 transition-colors duration-150 drawer-close-btn cursor-pointer"
           >
             <X size={18} />
           </button>
         </div>
         
-        {/* Scrollable Body: 24px padding */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-6 no-scrollbar">
+        {/* Scrollable Body with keyboard & safe-area bottom room */}
+        <div
+          onFocusCapture={scrollFocusedInputIntoView}
+          className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-6 pb-[max(2.5rem,env(safe-area-inset-bottom))] scroll-pb-24 no-scrollbar"
+        >
           {children}
         </div>
       </div>

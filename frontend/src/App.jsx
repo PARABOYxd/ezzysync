@@ -8,6 +8,7 @@ import DashboardLayout from './layouts/DashboardLayout.jsx';
 import SuperAdminLayout from './layouts/SuperAdminLayout.jsx';
 import PageLoader from './components/common/PageLoader.jsx';
 import lazyPage from './utils/lazyPage.js';
+import { scrollFocusedInputIntoView } from './hooks/useMobileViewport.js';
 
 // Loaded up front: the two pages nearly every visit starts on.
 import Login from './pages/Login.jsx';
@@ -84,10 +85,41 @@ function RouteTitleSync() {
   return null;
 }
 
+function MobileKeyboardSync() {
+  useEffect(() => {
+    const vv = typeof window !== 'undefined' ? window.visualViewport : null;
+    const sync = () => {
+      if (typeof document === 'undefined') return;
+      if (vv && window.innerWidth < 768) {
+        document.documentElement.style.setProperty('--app-vvh', `${Math.round(vv.height)}px`);
+        document.documentElement.style.setProperty('--app-vv-top', `${Math.max(0, Math.round(vv.offsetTop))}px`);
+      } else {
+        document.documentElement.style.removeProperty('--app-vvh');
+        document.documentElement.style.removeProperty('--app-vv-top');
+      }
+    };
+    const onFocusIn = (e) => scrollFocusedInputIntoView(e);
+
+    sync();
+    vv?.addEventListener('resize', sync);
+    vv?.addEventListener('scroll', sync);
+    window.addEventListener('resize', sync);
+    document.addEventListener('focusin', onFocusIn);
+    return () => {
+      vv?.removeEventListener('resize', sync);
+      vv?.removeEventListener('scroll', sync);
+      window.removeEventListener('resize', sync);
+      document.removeEventListener('focusin', onFocusIn);
+    };
+  }, []);
+  return null;
+}
+
 export default function App() {
   return (
     <>
       <RouteTitleSync />
+      <MobileKeyboardSync />
       {/* Pages inside the CRM layout suspend inside the layout's own boundary,
           so the sidebar stays put; this one covers the standalone pages. */}
       <Suspense fallback={<PageLoader fullScreen />}>

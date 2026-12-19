@@ -31,6 +31,7 @@ const LEAD_STAGE_OPTIONS = [
   { value: 'New', label: 'New' },
   { value: 'Contacted', label: 'Contacted' },
   { value: 'Negotiating', label: 'Negotiating' },
+  { value: 'Future Plan', label: 'Future Plan' },
   { value: 'Won', label: 'Won (Booked)' },
   { value: 'Lost', label: 'Lost / Not Interested' },
 ];

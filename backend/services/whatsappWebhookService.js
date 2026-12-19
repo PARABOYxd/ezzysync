@@ -135,14 +135,17 @@ async function processIncomingWebhook(body) {
         continue;
       }
 
+      let isNonLead = false;
       // Auto-capture Lead if it doesn't exist in CRM leads or bookings
       try {
         const cleanPhone = normalizePhone(from);
 
-        const [leadExists, bookingExists] = await Promise.all([
+        const [leadExists, bookingExists, nonLeadFlag] = await Promise.all([
           leadRepository.existsByPhone(tenantId, cleanPhone),
           bookingRepository.existsByPhone(tenantId, cleanPhone),
+          leadRepository.isNonLeadPhone(tenantId, cleanPhone).catch(() => false),
         ]);
+        isNonLead = nonLeadFlag;
 
         // A message from a Meta "Click to WhatsApp" ad names the ad it came from.
         const ad = adReferral.fromCloud(message.referral);
@@ -153,7 +156,7 @@ async function processIncomingWebhook(body) {
           adTripInterest = adReferral.resolveAdTripInterest(ad, text, knownTitles);
         }
 
-        if (!leadExists && !bookingExists) {
+        if (!isNonLead && !leadExists && !bookingExists) {
           const leadService = require('./leadService');
           const savedContactName = await whatsappWebRepository.getSavedContactName(tenantId, cleanPhone).catch(() => '');
           await leadService.createLead(
@@ -204,6 +207,11 @@ async function processIncomingWebhook(body) {
         chat: saved.chat,
         message: saved.message
       });
+
+      if (isNonLead) {
+        logger.debug({ tenantId, phone: from }, '[WhatsApp Webhook] Contact is marked Not a Lead; skipping automated reply');
+        continue;
+      }
 
       // Send tenant's configured Default Welcome Message once on a brand-new
       // Cloud API conversation before AI auto-reply (no double-reply on msg 1).

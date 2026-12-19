@@ -7,6 +7,9 @@ export const createLead = (payload) => api.post('/leads', payload).then((r) => r
 export const updateLead = (id, payload) => api.put(`/leads/${id}`, payload).then((r) => r.data.lead);
 export const updateLeadStage = (id, stage) => api.patch(`/leads/${id}/stage`, { stage }).then((r) => r.data.lead);
 export const deleteLead = (id) => api.delete(`/leads/${id}`).then((r) => r.data);
+export const markNotALead = (id) => api.post(`/leads/${id}/not-a-lead`).then((r) => r.data);
+export const getNotALeads = () => api.get('/leads/not-a-lead').then((r) => r.data.leads || []);
+export const restoreLead = (id) => api.post(`/leads/${id}/restore-lead`).then((r) => r.data);
 export const convertLeadToBooking = (id, payload) => api.post(`/leads/${id}/convert`, payload).then((r) => r.data);
 
 export const getLeadFollowUps = (id) => api.get(`/leads/${id}/follow-ups`).then((r) => r.data.followUps);

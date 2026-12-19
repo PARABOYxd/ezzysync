@@ -103,6 +103,35 @@ async function remove(req, res, next) {
   }
 }
 
+async function markNotALead(req, res, next) {
+  try {
+    const lead = await leadService.markAsNotALead(req.user.tenantId, req.params.id, req.user.name || req.user.email);
+    await auditService.logAction(req, 'MARK_NOT_A_LEAD', { leadId: req.params.id });
+    res.json({ lead, message: 'Marked as Not a Lead.' });
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function listNotALeads(req, res, next) {
+  try {
+    const leads = await leadService.listNotALeads(req.user.tenantId);
+    res.json({ leads });
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function restoreLead(req, res, next) {
+  try {
+    const lead = await leadService.restoreFromNotALead(req.user.tenantId, req.params.id);
+    await auditService.logAction(req, 'RESTORE_NOT_A_LEAD', { leadId: req.params.id });
+    res.json({ lead, message: 'Lead restored.' });
+  } catch (err) {
+    next(err);
+  }
+}
+
 async function convert(req, res, next) {
   try {
     const result = await leadService.convertToBooking(req.user.tenantId, req.params.id, req.body, req.user.name || req.user.email);
@@ -269,7 +298,9 @@ async function getBroadcastDetail(req, res, next) {
 }
 
 module.exports = {
-  list, pipeline, getOne, create, update, updateStage, remove, convert,
+  list, pipeline, getOne, create, update, updateStage, remove,
+  markNotALead, listNotALeads, restoreLead,
+  convert,
   listFollowUps, createFollowUp, listPool, claimLead, bulkImport, broadcast,
   cancelBroadcast, getBroadcastCandidates,
   listBroadcasts, getBroadcastDetail, getBroadcastQuota,

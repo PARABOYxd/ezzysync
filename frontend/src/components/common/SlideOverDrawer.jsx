@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
+import { useMobileViewport, scrollFocusedInputIntoView } from '../../hooks/useMobileViewport.js';
 
 export default function SlideOverDrawer({
   open,
@@ -13,6 +14,7 @@ export default function SlideOverDrawer({
 }) {
   const previousActiveElement = useRef(null);
   const drawerRef = useRef(null);
+  const viewportBox = useMobileViewport();
 
   useEffect(() => {
     if (!open) return;
@@ -64,7 +66,8 @@ export default function SlideOverDrawer({
 
   return (
     <div
-      className="fixed inset-0 z-50 overflow-hidden"
+      style={viewportBox ? { height: `${viewportBox.height}px`, top: `${viewportBox.top}px`, bottom: 'auto' } : undefined}
+      className={`fixed ${viewportBox ? 'inset-x-0' : 'inset-0'} z-50 overflow-hidden`}
       role="dialog"
       aria-modal="true"
       aria-labelledby="slideover-title"
@@ -76,10 +79,13 @@ export default function SlideOverDrawer({
         aria-hidden="true"
       />
 
-      <div className="fixed inset-y-0 right-0 flex max-w-full pl-0 sm:pl-10">
+      <div
+        style={viewportBox ? { height: `${viewportBox.height}px`, top: `${viewportBox.top}px`, bottom: 'auto' } : undefined}
+        className={`fixed ${viewportBox ? 'top-0' : 'inset-y-0'} right-0 flex max-w-full pl-0 sm:pl-10 overflow-hidden`}
+      >
         <div
           ref={drawerRef}
-          className={`w-screen max-w-full ${sizeClasses[size] || sizeClasses.md} bg-white shadow-2xl flex flex-col animate-slide-in-right border-l border-slate-200/80`}
+          className={`w-screen max-w-full h-full max-h-full ${sizeClasses[size] || sizeClasses.md} bg-white shadow-2xl flex flex-col animate-slide-in-right border-l border-slate-200/80 overflow-hidden`}
         >
           {/* Header */}
           <div className="flex items-center justify-between px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-100 bg-white sticky top-0 z-10 shrink-0">
@@ -103,13 +109,16 @@ export default function SlideOverDrawer({
           </div>
 
           {/* Scrollable Content Body */}
-          <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 sm:py-5 no-scrollbar overscroll-contain">
+          <div
+            onFocusCapture={scrollFocusedInputIntoView}
+            className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-4 sm:py-5 pb-[max(2rem,env(safe-area-inset-bottom))] scroll-pb-24 no-scrollbar overscroll-contain"
+          >
             {children}
           </div>
 
           {/* Optional Sticky Footer */}
           {footer && (
-            <div className="px-4 sm:px-6 py-3 sm:py-3.5 bg-slate-50/90 backdrop-blur border-t border-slate-100 sticky bottom-0 z-10 flex items-center justify-between gap-2 sm:gap-3 shrink-0">
+            <div className="px-4 sm:px-6 py-3 sm:py-3.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-slate-50/90 backdrop-blur border-t border-slate-100 sticky bottom-0 z-10 flex items-center justify-between gap-2 sm:gap-3 shrink-0">
               {footer}
             </div>
           )}

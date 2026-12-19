@@ -8,7 +8,7 @@ import Button from '../ui/Button.jsx';
 import { LeadStageBadge } from '../common/StatusBadge.jsx';
 import * as leadService from '../../services/leadService';
 import QuickFollowUpChips from '../common/QuickFollowUpChips.jsx';
-import { Phone, MessageSquare, Mail, Calendar, FileText, User, Info, MapPin, Tag, UserCheck, Edit2 } from 'lucide-react';
+import { Phone, MessageSquare, Mail, Calendar, FileText, User, Info, MapPin, Tag, UserCheck, Edit2, UserX } from 'lucide-react';
 import { useToast } from '../../hooks/useToast.jsx';
 import { useAuth } from '../../hooks/useAuth.jsx';
 
@@ -40,7 +40,7 @@ function getActivityBg(type) {
   }
 }
 
-export default function LeadViewDrawer({ open, onClose, lead, onRefresh, onEdit }) {
+export default function LeadViewDrawer({ open, onClose, lead, onRefresh, onEdit, onNotALead }) {
   const { user } = useAuth();
   const isTeamMember = user?.role === 'TEAM_MEMBER';
   const toast = useToast();
@@ -179,6 +179,15 @@ export default function LeadViewDrawer({ open, onClose, lead, onRefresh, onEdit 
                   className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 hover:text-brand-600 hover:underline cursor-pointer"
                 >
                   <Edit2 size={12} /> Edit
+                </button>
+              )}
+              {onNotALead && !currentLead.convertedBookingId && (
+                <button
+                  type="button"
+                  onClick={() => onNotALead(currentLead)}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-amber-600 hover:text-amber-700 hover:underline cursor-pointer"
+                >
+                  <UserX size={12} /> Not a Lead
                 </button>
               )}
               {currentLead.customerId && (

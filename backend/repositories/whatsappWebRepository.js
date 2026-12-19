@@ -431,6 +431,7 @@ async function listChats(tenantId, search, user = null, { limit = 100, offset = 
   let sql = `
     SELECT c.*,
            sc.name AS saved_contact_name,
+           (nl.phone_key IS NOT NULL) AS is_non_lead,
            l.lead_id AS formatted_lead_id, l.customer_name AS lead_name,
            l.stage AS lead_stage, l.interest AS lead_interest,
            l.departure_date AS lead_departure_date, l.travelers AS lead_travelers,
@@ -447,6 +448,7 @@ async function listChats(tenantId, search, user = null, { limit = 100, offset = 
            lm.last_message_direction
     FROM whatsapp_chats c
     LEFT JOIN whatsapp_saved_contacts sc ON sc.tenant_id = c.tenant_id AND sc.phone_key = c.phone_key
+    LEFT JOIN whatsapp_non_leads nl ON nl.tenant_id = c.tenant_id AND nl.phone_key = c.phone_key
     LEFT JOIN leads l ON l.id = c.lead_id AND l.deleted = FALSE
     LEFT JOIN LATERAL (
       SELECT m.direction AS last_message_direction
@@ -607,6 +609,7 @@ async function getChatWithContext(tenantId, chatId) {
   const { rows } = await query(
     `SELECT c.*,
             sc.name AS saved_contact_name,
+            (nl.phone_key IS NOT NULL) AS is_non_lead,
             l.id AS lead_uuid, l.lead_id AS formatted_lead_id, l.customer_name AS lead_name,
             l.stage AS lead_stage, l.interest AS lead_interest, l.notes AS lead_notes,
             l.converted_booking_id AS lead_converted_booking_id,
@@ -633,6 +636,7 @@ async function getChatWithContext(tenantId, chatId) {
             b.pickup AS booking_pickup
      FROM whatsapp_chats c
      LEFT JOIN whatsapp_saved_contacts sc ON sc.tenant_id = c.tenant_id AND sc.phone_key = c.phone_key
+     LEFT JOIN whatsapp_non_leads nl ON nl.tenant_id = c.tenant_id AND nl.phone_key = c.phone_key
      LEFT JOIN leads l ON l.id = c.lead_id
      LEFT JOIN LATERAL (
        SELECT b1.*

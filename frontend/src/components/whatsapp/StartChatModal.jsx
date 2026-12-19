@@ -1,5 +1,6 @@
 import React from 'react';
 import { MessageSquare, X, Loader2, Send } from 'lucide-react';
+import { useMobileViewport, scrollFocusedInputIntoView } from '../../hooks/useMobileViewport.js';
 
 export default function StartChatModal({
   open,
@@ -11,12 +12,17 @@ export default function StartChatModal({
   onSubmit,
   starting,
 }) {
+  const viewportBox = useMobileViewport();
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 bg-black/40 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-      <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl w-full max-w-sm border border-slate-200 dark:border-slate-700">
-        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 dark:border-slate-800">
+    <div
+      style={viewportBox ? { height: `${viewportBox.height}px`, top: `${viewportBox.top}px`, bottom: 'auto' } : undefined}
+      onFocusCapture={scrollFocusedInputIntoView}
+      className={`fixed ${viewportBox ? 'inset-x-0' : 'inset-0'} bg-black/40 backdrop-blur-sm z-50 flex items-center justify-center p-3 sm:p-4 overflow-hidden`}
+    >
+      <div className={`bg-white dark:bg-slate-900 rounded-2xl shadow-2xl w-full max-w-sm border border-slate-200 dark:border-slate-700 flex flex-col ${viewportBox ? 'max-h-[96%]' : 'max-h-[92dvh]'} overflow-hidden`}>
+        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 dark:border-slate-800 shrink-0">
           <div className="flex items-center gap-2">
             <div className="w-8 h-8 rounded-full bg-emerald-100 dark:bg-emerald-950 flex items-center justify-center">
               <MessageSquare size={15} className="text-emerald-600 dark:text-emerald-400" />
@@ -27,7 +33,7 @@ export default function StartChatModal({
             <X size={16} />
           </button>
         </div>
-        <form onSubmit={onSubmit} className="p-5 space-y-4">
+        <form onSubmit={onSubmit} className="p-5 space-y-4 overflow-y-auto overscroll-contain flex-1 min-h-0">
           <div>
             <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">Phone Number</label>
             <input

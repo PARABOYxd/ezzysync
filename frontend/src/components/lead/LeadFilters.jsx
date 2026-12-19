@@ -7,7 +7,7 @@ import TeamMemberSelect from '../common/TeamMemberSelect.jsx';
 import DateRangeField from '../common/DateRangeField.jsx';
 import { useAuth } from '../../hooks/useAuth.jsx';
 
-const LEAD_STAGES = ['New', 'Contacted', 'Qualified', 'Negotiating', 'Won', 'Lost'];
+const LEAD_STAGES = ['New', 'Contacted', 'Qualified', 'Negotiating', 'Future Plan', 'Won', 'Lost'];
 const LEAD_PRIORITIES = ['Hot', 'Warm', 'Cold'];
 
 export default function LeadFilters({ filters, onChange }) {
@@ -234,6 +234,23 @@ export default function LeadFilters({ filters, onChange }) {
           }`}
         >
           Next 7 Days
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            onChange({
+              ...filters,
+              departureWindow: filters.departureWindow === 'past' ? '' : 'past',
+              page: 1,
+            })
+          }
+          className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold border transition cursor-pointer ${
+            filters.departureWindow === 'past'
+              ? 'bg-rose-100 border-rose-300 text-rose-800 dark:bg-rose-950/50 dark:border-rose-700 dark:text-rose-300'
+              : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50 dark:bg-zinc-900 dark:border-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-800'
+          }`}
+        >
+          Past Date
         </button>
         {filters.missingTrip && filters.missingDate && (
           <span className="text-[10px] text-amber-700 dark:text-amber-400 font-medium ml-1">

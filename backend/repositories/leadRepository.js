@@ -120,9 +120,17 @@ function buildLeadFilterClause({
     }
   }
 
-  const win = istDepartureWindowBounds(departureWindow);
-  if (win && !stageFilter) {
-    whereClauses.push("stage NOT IN ('Won', 'Lost')");
+  const depWin = String(departureWindow || '').trim().toLowerCase();
+  const win = istDepartureWindowBounds(depWin);
+  const isPastWin = depWin === 'past';
+  if ((win || isPastWin) && !stageFilter) {
+    whereClauses.push("stage NOT IN ('Won', 'Lost', 'Future Plan')");
+  }
+
+  if (isPastWin) {
+    whereClauses.push(
+      "departure_date ~ '^\\d{4}-\\d{2}-\\d{2}' AND LEFT(departure_date, 10) < to_char((now() AT TIME ZONE 'Asia/Kolkata')::date, 'YYYY-MM-DD')"
+    );
   }
 
   const prevLen = values.length;
@@ -473,6 +481,8 @@ async function recomputeAllPriorities() {
   const { rowCount } = await query(`
     UPDATE leads
     SET priority = CASE
+      WHEN stage = 'Future Plan'
+        THEN 'Cold'
       WHEN departure_date ~ '^\\d{4}-\\d{2}-\\d{2}$'
         AND departure_date::date >= CURRENT_DATE
         AND departure_date::date <= CURRENT_DATE + INTERVAL '7 days'
@@ -659,6 +669,117 @@ async function bulkInsertFollowUps(tenantId, entries) {
   );
 }
 
+function nonLeadPhoneKey(phone) {
+  const digits = String(phone || '').replace(/\D/g, '');
+  if (digits.length >= 10) return digits.slice(-10);
+  if (digits.length >= 7) return digits;
+  return String(phone || '').trim().toLowerCase();
+}
+
+async function isNonLeadPhone(tenantId, phone) {
+  const key = nonLeadPhoneKey(phone);
+  if (!key) return false;
+  const { rows } = await query(
+    `SELECT 1 FROM whatsapp_non_leads WHERE tenant_id = $1 AND phone_key = $2 LIMIT 1`,
+    [tenantId, key]
+  );
+  return rows.length > 0;
+}
+
+async function getNonLeadByPhone(tenantId, phone) {
+  const key = nonLeadPhoneKey(phone);
+  if (!key) return null;
+  const { rows } = await query(
+    `SELECT * FROM whatsapp_non_leads WHERE tenant_id = $1 AND phone_key = $2 LIMIT 1`,
+    [tenantId, key]
+  );
+  return rows[0] || null;
+}
+
+async function removeNonLeadByPhone(tenantId, phone) {
+  const key = nonLeadPhoneKey(phone);
+  if (!key) return;
+  await query(
+    `DELETE FROM whatsapp_non_leads WHERE tenant_id = $1 AND phone_key = $2`,
+    [tenantId, key]
+  );
+}
+
+async function markLeadNotALead(tenantId, leadRow, markedBy = '') {
+  const { rows } = await query(
+    `UPDATE leads
+        SET deleted = TRUE,
+            not_a_lead = TRUE,
+            not_a_lead_at = now(),
+            updated_at = now()
+      WHERE tenant_id = $1 AND id = $2
+      RETURNING *`,
+    [tenantId, leadRow.id]
+  );
+  const key = nonLeadPhoneKey(leadRow.phone);
+  if (key) {
+    await query(
+      `INSERT INTO whatsapp_non_leads (tenant_id, phone_key, phone, customer_name, lead_id, marked_by)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       ON CONFLICT (tenant_id, phone_key) DO UPDATE SET
+         phone = EXCLUDED.phone,
+         customer_name = COALESCE(NULLIF(EXCLUDED.customer_name, ''), whatsapp_non_leads.customer_name),
+         lead_id = COALESCE(EXCLUDED.lead_id, whatsapp_non_leads.lead_id),
+         marked_by = EXCLUDED.marked_by,
+         created_at = now()`,
+      [tenantId, key, leadRow.phone || '', leadRow.customer_name || '', leadRow.id, markedBy || '']
+    );
+  }
+  return rows[0] || null;
+}
+
+async function listNotALeads(tenantId) {
+  const { rows } = await query(
+    `SELECT l.*, COALESCE(nl.marked_by, '') AS marked_by
+       FROM leads l
+       LEFT JOIN whatsapp_non_leads nl ON nl.tenant_id = l.tenant_id AND nl.lead_id = l.id
+      WHERE l.tenant_id = $1 AND l.not_a_lead = TRUE
+      ORDER BY l.not_a_lead_at DESC NULLS LAST, l.updated_at DESC`,
+    [tenantId]
+  );
+  return rows;
+}
+
+async function restoreNotALead(tenantId, leadId) {
+  const { rows } = await query(
+    `UPDATE leads
+        SET deleted = FALSE,
+            not_a_lead = FALSE,
+            not_a_lead_at = NULL,
+            updated_at = now()
+      WHERE tenant_id = $1 AND lead_id = $2 AND not_a_lead = TRUE
+      RETURNING *`,
+    [tenantId, leadId]
+  );
+  const restored = rows[0] || null;
+  if (!restored) return null;
+
+  const key = nonLeadPhoneKey(restored.phone);
+  if (key) {
+    await query(
+      `DELETE FROM whatsapp_non_leads WHERE tenant_id = $1 AND (lead_id = $2 OR phone_key = $3)`,
+      [tenantId, restored.id, key]
+    );
+    await query(
+      `UPDATE whatsapp_chats
+          SET lead_id = $1, updated_at = now()
+        WHERE tenant_id = $2 AND phone_key = $3 AND lead_id IS NULL`,
+      [restored.id, tenantId, key]
+    );
+  } else {
+    await query(
+      `DELETE FROM whatsapp_non_leads WHERE tenant_id = $1 AND lead_id = $2`,
+      [tenantId, restored.id]
+    );
+  }
+  return restored;
+}
+
 module.exports = {
   countLeadsByAssignee,
   listPhoneKeys,
@@ -686,4 +807,10 @@ module.exports = {
   findActiveByPhone,
   findByPhone,
   recomputeAllPriorities,
+  isNonLeadPhone,
+  getNonLeadByPhone,
+  removeNonLeadByPhone,
+  markLeadNotALead,
+  listNotALeads,
+  restoreNotALead,
 };

@@ -31,7 +31,19 @@ function chatDepartureIsoOf(c) {
 }
 
 function isOpenStage(c) {
-  return c?.lead_stage !== 'Won' && c?.lead_stage !== 'Lost';
+  return (
+    !c?.is_non_lead &&
+    c?.lead_stage !== 'Won' &&
+    c?.lead_stage !== 'Lost' &&
+    c?.lead_stage !== 'Future Plan'
+  );
+}
+
+function isPastDeparture(c) {
+  if (!isOpenStage(c)) return false;
+  const dep = chatDepartureIsoOf(c);
+  if (!dep) return false;
+  return dep < todayIstIso();
 }
 
 function isSoonDeparture(c) {
@@ -81,6 +93,7 @@ export default function ChatListPanel({
   const [focusNoTrip, setFocusNoTrip] = useState(false);
   const [focusNoDate, setFocusNoDate] = useState(false);
   const [focusSoon, setFocusSoon] = useState(false);
+  const [focusPast, setFocusPast] = useState(false);
   const [openMenuChatId, setOpenMenuChatId] = useState(null);
 
   // True when the search query looks like a phone number (≥8 digits)
@@ -91,10 +104,12 @@ export default function ChatListPanel({
   const noTripCount = chats.filter((c) => isOpenStage(c) && !chatTripOf(c)).length;
   const noDateCount = chats.filter((c) => isOpenStage(c) && !chatDepartureIsoOf(c)).length;
   const soonCount = chats.filter((c) => isSoonDeparture(c)).length;
+  const pastCount = chats.filter((c) => isPastDeparture(c)).length;
 
   let filteredChats = chats.filter((c) => {
     if (!active.match(c, currentUserName)) return false;
     if (focusSoon && !isSoonDeparture(c)) return false;
+    if (focusPast && !isPastDeparture(c)) return false;
     if (focusNoTrip && focusNoDate) {
       return isOpenStage(c) && (!chatTripOf(c) || !chatDepartureIsoOf(c));
     }
@@ -103,18 +118,19 @@ export default function ChatListPanel({
     return true;
   });
 
-  if (focusSoon) {
+  if (focusSoon || focusPast) {
     filteredChats = [...filteredChats].sort((a, b) =>
       chatDepartureIsoOf(a).localeCompare(chatDepartureIsoOf(b))
     );
   }
 
-  const hasAnyFocus = focusNoTrip || focusNoDate || focusSoon;
+  const hasAnyFocus = focusNoTrip || focusNoDate || focusSoon || focusPast;
   const clearAllFilters = () => {
     setFilter('all');
     setFocusNoTrip(false);
     setFocusNoDate(false);
     setFocusSoon(false);
+    setFocusPast(false);
   };
 
   return (
@@ -185,7 +201,10 @@ export default function ChatListPanel({
           </button>
           <button
             type="button"
-            onClick={() => setFocusSoon((v) => !v)}
+            onClick={() => {
+              setFocusPast(false);
+              setFocusSoon((v) => !v);
+            }}
             className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border transition cursor-pointer ${
               focusSoon
                 ? 'bg-emerald-100 border-emerald-300 text-emerald-800 dark:bg-emerald-950/50 dark:border-emerald-700 dark:text-emerald-300'
@@ -193,6 +212,20 @@ export default function ChatListPanel({
             }`}
           >
             Soon (7d) · {soonCount}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setFocusSoon(false);
+              setFocusPast((v) => !v);
+            }}
+            className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border transition cursor-pointer ${
+              focusPast
+                ? 'bg-rose-100 border-rose-300 text-rose-800 dark:bg-rose-950/50 dark:border-rose-700 dark:text-rose-300'
+                : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50 dark:bg-slate-800/60 dark:border-slate-700 dark:text-slate-400'
+            }`}
+          >
+            Past Date · {pastCount}
           </button>
         </div>
       </div>
@@ -393,14 +426,19 @@ export default function ChatListPanel({
                         )}
                         {(trip || depLabel) && (
                           <span
-                            className={`truncate text-[10px] font-medium px-1.5 py-0.5 rounded ${
+                            className={`flex items-center gap-1 min-w-0 text-[10px] font-medium px-1.5 py-0.5 rounded ${
                               isSoon
                                 ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300 font-semibold'
                                 : 'text-slate-600 dark:text-slate-300 bg-slate-100/80 dark:bg-slate-800/80'
                             }`}
                             title={[trip, depLabel].filter(Boolean).join(' · ')}
                           >
-                            {[trip, depLabel].filter(Boolean).join(' · ')}
+                            {trip && <span className="truncate min-w-0">{trip}</span>}
+                            {depLabel && (
+                              <span className="shrink-0 font-semibold whitespace-nowrap">
+                                {trip ? `· ${depLabel}` : depLabel}
+                              </span>
+                            )}
                           </span>
                         )}
                         {(due === 'overdue' || due === 'today') && (
