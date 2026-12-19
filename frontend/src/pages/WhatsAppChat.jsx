@@ -1447,6 +1447,8 @@ export default function WhatsAppChat() {
             customerTypingChats={customerTypingChats}
             chatDrafts={chatDrafts}
             currentUserName={user?.name || ''}
+            isAdmin={user?.role !== 'TEAM_MEMBER'}
+            teamUsers={teamUsers || []}
             hasMore={hasMoreChats && chats.length < 200}
             loadingMore={loadingMoreChats}
             onLoadMore={handleLoadMoreChats}

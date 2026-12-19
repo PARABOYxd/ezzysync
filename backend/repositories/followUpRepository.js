@@ -1,8 +1,15 @@
 const { query } = require('../config/db');
 const { appendDepartureDateFilter } = require('../utils/departureFilterSql');
-const { escapeLike, buildTokenPredicate } = require('../utils/sqlSearch');
+const { escapeLike, buildTokenPredicate, buildAssignedPredicate } = require('../utils/sqlSearch');
 
 const FOLLOW_UP_DEPARTURE_EXPR = "COALESCE(NULLIF(l.departure_date, ''), NULLIF(b.departure, ''))";
+const FOLLOW_UP_OWNER_EXPR = [
+  'CASE',
+  "WHEN f.booking_id IS NOT NULL THEN NULLIF(TRIM(b.team_member), '')",
+  "WHEN f.lead_id IS NOT NULL THEN NULLIF(TRIM(l.assigned_to), '')",
+  "ELSE NULLIF(TRIM(c.assigned_to), '')",
+  'END',
+].join(' ');
 const ACTIVE_FOLLOW_UP_ENTITY_SQL = [
   '(f.booking_id IS NULL OR (b.id IS NOT NULL AND b.deleted IS NOT TRUE))',
   '(f.lead_id IS NULL OR (l.id IS NOT NULL AND l.deleted IS NOT TRUE))',
@@ -19,9 +26,14 @@ function appendSharedFollowUpFilters({
   departureFrom,
   departureTo,
 }) {
-  if (assignedTo) {
-    values.push(`%${escapeLike(assignedTo)}%`);
-    whereClauses.push(`COALESCE(b.team_member, l.assigned_to, c.assigned_to) ILIKE $${values.length} ESCAPE '\\'`);
+  const assignedPredicate = buildAssignedPredicate({
+    columnExpr: FOLLOW_UP_OWNER_EXPR,
+    value: assignedTo,
+    values,
+    nextParamIndex: () => values.length + 1,
+  });
+  if (assignedPredicate) {
+    whereClauses.push(assignedPredicate);
   }
 
   if (trip && trip.trim()) {
@@ -117,7 +129,7 @@ async function listDueFollowUps(
          COALESCE(b.customer_name, l.customer_name, c.customer_name, 'WhatsApp Contact') as customer_name,
          COALESCE(b.phone, l.phone, c.phone) as customer_phone,
          COALESCE(b.email, l.email) as customer_email,
-         COALESCE(b.team_member, l.assigned_to, c.assigned_to) as assigned_to,
+         ${FOLLOW_UP_OWNER_EXPR} as assigned_to,
          COALESCE(l.interest, b.trip) as interest,
          ${FOLLOW_UP_DEPARTURE_EXPR} as departure_date,
          COALESCE(l.travelers, b.members) as travelers,
@@ -273,7 +285,7 @@ async function listCompletedFollowUps(
        COALESCE(b.customer_name, l.customer_name, c.customer_name, 'WhatsApp Contact') as customer_name,
        COALESCE(b.phone, l.phone, c.phone) as customer_phone,
        COALESCE(b.email, l.email) as customer_email,
-       COALESCE(b.team_member, l.assigned_to, c.assigned_to) as assigned_to,
+       ${FOLLOW_UP_OWNER_EXPR} as assigned_to,
        COALESCE(l.interest, b.trip) as interest,
        ${FOLLOW_UP_DEPARTURE_EXPR} as departure_date,
        COALESCE(l.travelers, b.members) as travelers,

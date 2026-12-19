@@ -1,6 +1,6 @@
 const { query } = require('../config/db');
 const { appendDepartureDateFilter } = require('../utils/departureFilterSql');
-const { escapeLike, buildTokenPredicate, canonicalPhone, phoneLast10 } = require('../utils/sqlSearch');
+const { escapeLike, buildTokenPredicate, buildAssignedPredicate, canonicalPhone, phoneLast10 } = require('../utils/sqlSearch');
 
 // Deleted leads are soft-deleted, so without the filter a "deleted" lead kept
 // opening from its own URL, and could still be edited, converted, claimed or
@@ -168,9 +168,14 @@ function buildLeadFilterClause({
     whereClauses.push(`priority = $${paramIndex++}`);
     values.push(priority);
   }
-  if (assignedTo) {
-    whereClauses.push(`assigned_to ILIKE $${paramIndex++} ESCAPE '\\'`);
-    values.push(`%${escapeLike(assignedTo)}%`);
+  const assignedPredicate = buildAssignedPredicate({
+    columnExpr: 'assigned_to',
+    value: assignedTo,
+    values,
+    nextParamIndex: () => paramIndex++,
+  });
+  if (assignedPredicate) {
+    whereClauses.push(assignedPredicate);
   }
   if (createdFrom) {
     whereClauses.push(`created_at::date >= $${paramIndex++}::date`);
@@ -295,9 +300,15 @@ async function listBroadcastCandidates(tenantId, params = {}, { cap = 200 } = {}
 async function listLeadsForPipeline(tenantId, assignedTo) {
   let queryStr = `SELECT * FROM leads WHERE tenant_id = $1 AND deleted = FALSE`;
   const params = [tenantId];
-  if (assignedTo) {
-    queryStr += ` AND assigned_to ILIKE $2 ESCAPE '\\'`;
-    params.push(`%${escapeLike(assignedTo)}%`);
+  let paramIndex = 2;
+  const assignedPredicate = buildAssignedPredicate({
+    columnExpr: 'assigned_to',
+    value: assignedTo,
+    values: params,
+    nextParamIndex: () => paramIndex++,
+  });
+  if (assignedPredicate) {
+    queryStr += ` AND ${assignedPredicate}`;
   }
   queryStr += ` ORDER BY created_at DESC`;
   const { rows } = await query(queryStr, params);

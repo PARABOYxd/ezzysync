@@ -436,7 +436,7 @@ async function listChats(tenantId, search, user = null, { limit = 100, offset = 
            l.stage AS lead_stage, l.interest AS lead_interest,
            l.departure_date AS lead_departure_date, l.travelers AS lead_travelers,
            l.converted_booking_id AS lead_converted_booking_id,
-           COALESCE(l.assigned_to, c.assigned_to) AS lead_assigned_to, l.priority AS lead_priority,
+           COALESCE(NULLIF(TRIM(l.assigned_to), ''), NULLIF(TRIM(c.assigned_to), '')) AS lead_assigned_to, l.priority AS lead_priority,
            nf.id AS next_follow_up_id,
            nf.next_follow_up_date AS lead_next_follow_up_date,
            nf.note AS next_follow_up_note, nf.activity_type AS next_follow_up_type,
@@ -613,7 +613,7 @@ async function getChatWithContext(tenantId, chatId) {
             l.id AS lead_uuid, l.lead_id AS formatted_lead_id, l.customer_name AS lead_name,
             l.stage AS lead_stage, l.interest AS lead_interest, l.notes AS lead_notes,
             l.converted_booking_id AS lead_converted_booking_id,
-            l.assigned_to AS lead_assigned_to, l.priority AS lead_priority,
+            COALESCE(NULLIF(TRIM(l.assigned_to), ''), NULLIF(TRIM(c.assigned_to), '')) AS lead_assigned_to, l.priority AS lead_priority,
             l.source AS lead_source, l.created_at AS lead_created_at,
             l.travelers AS lead_travelers, l.departure_date AS lead_departure_date,
             -- The phone as the lead stores it. Customers are keyed on the exact
