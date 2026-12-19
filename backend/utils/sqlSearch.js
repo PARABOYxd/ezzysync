@@ -81,10 +81,36 @@ function buildTokenPredicate({ token, searchTarget, phoneExpr = null, values, ne
   return textClause;
 }
 
+const UNASSIGNED_FILTER_VALUE = '__unassigned__';
+
+function isUnassignedFilterValue(value) {
+  const normalized = String(value || '').trim().toLowerCase();
+  return normalized === UNASSIGNED_FILTER_VALUE || normalized === 'unassigned';
+}
+
+/**
+ * Builds a parameterized SQL predicate matching either unassigned (NULL/blank)
+ * rows when `value` is the unassigned sentinel, or a case-insensitive substring
+ * match otherwise.
+ */
+function buildAssignedPredicate({ columnExpr, value, values, nextParamIndex }) {
+  const trimmed = String(value || '').trim();
+  if (!trimmed) return null;
+  if (isUnassignedFilterValue(trimmed)) {
+    return `NULLIF(TRIM(${columnExpr}), '') IS NULL`;
+  }
+  const idx = nextParamIndex();
+  values.push(`%${escapeLike(trimmed)}%`);
+  return `${columnExpr} ILIKE $${idx} ESCAPE '\\'`;
+}
+
 module.exports = {
   escapeLike,
   canonicalPhone,
   phoneLast10,
   cleanPhoneValue,
   buildTokenPredicate,
+  UNASSIGNED_FILTER_VALUE,
+  isUnassignedFilterValue,
+  buildAssignedPredicate,
 };

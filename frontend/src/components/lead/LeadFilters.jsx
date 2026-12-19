@@ -296,8 +296,9 @@ export default function LeadFilters({ filters, onChange }) {
             <div className="w-44">
               <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wide mb-1">Assigned Agent</label>
               <TeamMemberSelect
+                allowUnassigned
                 value={filters.assignedTo}
-                onChange={(name) => onChange({ ...filters, assignedTo: name })}
+                onChange={(name) => onChange({ ...filters, assignedTo: name, page: 1 })}
                 className="w-full"
               />
             </div>

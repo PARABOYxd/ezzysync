@@ -1,5 +1,5 @@
 import React from 'react';
-import { Eye, Trash2, Edit2, MessageSquare, UserX } from 'lucide-react';
+import { Eye, Trash2, Edit2, MessageSquare, UserX, User } from 'lucide-react';
 import { formatRelativeDate, formatDate, daysUntil, dueLabel } from '../../utils/formatters';
 import { LeadStageBadge, LeadPriorityBadge } from '../common/StatusBadge.jsx';
 import { SkeletonTableRows } from '../common/Skeleton.jsx';
@@ -263,7 +263,7 @@ export default function LeadTable({
               </span>
             </div>
 
-            {(l.departureDate || l.travelers) && (
+            {(l.departureDate || l.travelers || !isTeamMember) && (
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500 dark:text-zinc-400">
                 {l.departureDate && (
                   <span>
@@ -274,6 +274,21 @@ export default function LeadTable({
                   <span>
                     👥 {l.travelers} {Number(l.travelers) === 1 ? 'Traveler' : 'Travelers'}
                   </span>
+                )}
+                {!isTeamMember && (
+                  l.assignedTo?.trim() ? (
+                    <span
+                      className="inline-flex items-center gap-1 text-slate-600 dark:text-zinc-300 font-medium max-w-[140px]"
+                      title={`Assigned to ${l.assignedTo}`}
+                    >
+                      <User size={11} className="shrink-0 text-slate-400" />
+                      <span className="truncate">{l.assignedTo}</span>
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 font-semibold text-[10px]">
+                      Unassigned
+                    </span>
+                  )
                 )}
               </div>
             )}
@@ -291,9 +306,9 @@ export default function LeadTable({
                     <Trash2 size={16} />
                   </button>
                 )}
-                <div className="text-[11px] text-slate-400 truncate">
-                  {l.source && <span className="mr-2">Via {l.source}</span>}
-                  {l.nextFollowUpDate && <span>Follow-up: {getFollowUpDisplay(l.nextFollowUpDate)}</span>}
+                <div className="text-[11px] text-slate-400 flex items-center gap-1.5 min-w-0">
+                  {l.source && <span className="truncate">Via {l.source}</span>}
+                  {l.nextFollowUpDate && <span className="shrink-0">· {getFollowUpDisplay(l.nextFollowUpDate)}</span>}
                 </div>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">

@@ -66,8 +66,8 @@ const FILTERS = [
   { key: 'needs_human', label: 'Needs You', match: (c) => Boolean(c.needs_human) },
   { key: 'due', label: 'Due', match: (c) => ['overdue', 'today'].includes(dueState(c.lead_next_follow_up_date)) },
   { key: 'hot', label: 'Hot', match: (c) => c.lead_priority === 'Hot' },
-  { key: 'mine', label: 'Mine', match: (c, me) => Boolean(me) && c.lead_assigned_to === me },
-  { key: 'unassigned', label: 'Unassigned', match: (c) => !c.lead_assigned_to && !c.assigned_to },
+  { key: 'mine', label: 'Mine', match: (c, me) => Boolean(me) && String(c.lead_assigned_to || c.assigned_to || '').trim() === me },
+  { key: 'unassigned', label: 'Unassigned', match: (c) => !String(c.lead_assigned_to || c.assigned_to || '').trim() },
 ];
 
 export default function ChatListPanel({
@@ -83,6 +83,8 @@ export default function ChatListPanel({
   customerTypingChats = {},
   chatDrafts = {},
   currentUserName = '',
+  isAdmin = false,
+  teamUsers = [],
   hasMore = false,
   loadingMore = false,
   onLoadMore,
@@ -94,7 +96,17 @@ export default function ChatListPanel({
   const [focusNoDate, setFocusNoDate] = useState(false);
   const [focusSoon, setFocusSoon] = useState(false);
   const [focusPast, setFocusPast] = useState(false);
+  const [agentFilter, setAgentFilter] = useState('');
   const [openMenuChatId, setOpenMenuChatId] = useState(null);
+
+  const agentOptions = Array.from(
+    new Set(
+      [
+        ...(Array.isArray(teamUsers) ? teamUsers.map((u) => String(u?.name || '').trim()) : []),
+        ...chats.map((c) => String(c?.lead_assigned_to || c?.assigned_to || '').trim()),
+      ].filter(Boolean)
+    )
+  );
 
   // True when the search query looks like a phone number (≥8 digits)
   const isPhoneSearch = /^[\d\s+()-]{8,}$/.test(searchQuery.trim());
@@ -108,6 +120,14 @@ export default function ChatListPanel({
 
   let filteredChats = chats.filter((c) => {
     if (!active.match(c, currentUserName)) return false;
+    if (agentFilter) {
+      const owner = String(c.lead_assigned_to || c.assigned_to || '').trim();
+      if (agentFilter === '__unassigned__') {
+        if (owner || c.is_non_lead) return false;
+      } else if (owner !== agentFilter) {
+        return false;
+      }
+    }
     if (focusSoon && !isSoonDeparture(c)) return false;
     if (focusPast && !isPastDeparture(c)) return false;
     if (focusNoTrip && focusNoDate) {
@@ -124,13 +144,14 @@ export default function ChatListPanel({
     );
   }
 
-  const hasAnyFocus = focusNoTrip || focusNoDate || focusSoon || focusPast;
+  const hasAnyFocus = focusNoTrip || focusNoDate || focusSoon || focusPast || Boolean(agentFilter);
   const clearAllFilters = () => {
     setFilter('all');
     setFocusNoTrip(false);
     setFocusNoDate(false);
     setFocusSoon(false);
     setFocusPast(false);
+    setAgentFilter('');
   };
 
   return (
@@ -158,7 +179,10 @@ export default function ChatListPanel({
                 type="button"
                 role="tab"
                 aria-selected={isActive}
-                onClick={() => setFilter(f.key)}
+                onClick={() => {
+                  setFilter(f.key);
+                  if (f.key === 'mine' || f.key === 'unassigned') setAgentFilter('');
+                }}
                 title={`${f.label} (${counts[f.key]})`}
                 className={`shrink-0 flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold transition cursor-pointer ${
                   isActive
@@ -175,8 +199,32 @@ export default function ChatListPanel({
           })}
         </div>
 
-        {/* Peak-season focus pills (combinable No Trip / No Date + 7-day departures) */}
+        {/* Peak-season focus pills (combinable Agent / No Trip / No Date + 7-day departures) */}
         <div className="flex items-center gap-1 flex-wrap">
+          {isAdmin && (
+            <select
+              aria-label="Filter chats by assigned agent"
+              value={agentFilter}
+              onChange={(e) => {
+                const v = e.target.value;
+                setAgentFilter(v);
+                if (v && (filter === 'mine' || filter === 'unassigned')) setFilter('all');
+              }}
+              className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border outline-none cursor-pointer max-w-[116px] truncate transition ${
+                agentFilter
+                  ? 'bg-slate-900 border-slate-900 text-white dark:bg-slate-100 dark:border-slate-100 dark:text-slate-900'
+                  : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50 dark:bg-slate-800/60 dark:border-slate-700 dark:text-slate-400'
+              }`}
+            >
+              <option value="" className="bg-white dark:bg-zinc-900 text-slate-800 dark:text-zinc-100">Agent: All</option>
+              <option value="__unassigned__" className="bg-white dark:bg-zinc-900 text-slate-800 dark:text-zinc-100">Unassigned</option>
+              {agentOptions.map((name) => (
+                <option key={name} value={name} className="bg-white dark:bg-zinc-900 text-slate-800 dark:text-zinc-100">
+                  {name}
+                </option>
+              ))}
+            </select>
+          )}
           <button
             type="button"
             onClick={() => setFocusNoTrip((v) => !v)}
@@ -309,7 +357,7 @@ export default function ChatListPanel({
 
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between gap-2">
-                    <h4 className={`text-xs truncate ${chat.unread_count > 0 ? 'font-bold' : 'font-semibold'} text-slate-900 dark:text-white flex items-center gap-1`}>
+                    <h4 className={`flex-1 min-w-0 text-xs truncate ${chat.unread_count > 0 ? 'font-bold' : 'font-semibold'} text-slate-900 dark:text-white flex items-center gap-1`}>
                       <span className="truncate">
                         {(() => {
                           const displayName = resolveChatDisplayName(chat);
@@ -318,6 +366,32 @@ export default function ChatListPanel({
                       </span>
                     </h4>
                     <div className="flex items-center gap-1 shrink-0">
+                      {isAdmin && (() => {
+                        const ownerName = String(chat.lead_assigned_to || chat.assigned_to || '').trim();
+                        if (ownerName) {
+                          const shortOwner = ownerName.split(/\s+/)[0];
+                          return (
+                            <span
+                              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[10px] font-medium max-w-[74px]"
+                              title={`Assigned to ${ownerName}`}
+                            >
+                              <User className="w-2.5 h-2.5 shrink-0 text-slate-400" />
+                              <span className="truncate">{shortOwner}</span>
+                            </span>
+                          );
+                        }
+                        if (!chat.is_non_lead) {
+                          return (
+                            <span
+                              className="px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 text-[9.5px] font-semibold"
+                              title="Unassigned chat/lead"
+                            >
+                              Unassigned
+                            </span>
+                          );
+                        }
+                        return null;
+                      })()}
                       {chat.is_pinned && (
                         <Pin className="w-3 h-3 text-slate-400 rotate-45 shrink-0" title="Pinned chat" />
                       )}
