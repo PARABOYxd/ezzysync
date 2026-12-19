@@ -698,12 +698,14 @@ async function insertMessage(
     quotedSender = null,
     quotedText = null,
     isForwarded = false,
+    messageSecret = null,
   }
 ) {
   const safeMessageId = (messageId && String(messageId).trim())
     ? String(messageId).trim()
     : `${direction || 'msg'}_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
   const cleanMediaFilename = mediaFilename ? String(mediaFilename).trim().slice(0, 255) : null;
+  const cleanSecret = messageSecret ? String(messageSecret).trim() : null;
 
   // When WhatsApp sent it, not when we read it. This was hardcoded to now(),
   // which is wrong for the case offline sync exists to handle: messages that
@@ -715,8 +717,8 @@ async function insertMessage(
   const { rows, rowCount } = await query(
     `INSERT INTO whatsapp_messages
        (tenant_id, chat_id, message_id, direction, sender, message_text, status, message_type, media_url, media_filename, message_timestamp, user_id,
-        reply_to_message_id, quoted_sender, quoted_text, is_forwarded)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, COALESCE($11::timestamptz, now()), $12, $13, $14, $15, $16)
+        reply_to_message_id, quoted_sender, quoted_text, is_forwarded, message_secret)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, COALESCE($11::timestamptz, now()), $12, $13, $14, $15, $16, $17)
      ON CONFLICT (message_id) DO NOTHING
      RETURNING *`,
     [
@@ -736,6 +738,7 @@ async function insertMessage(
       quotedSender || null,
       quotedText || null,
       Boolean(isForwarded),
+      cleanSecret,
     ]
   );
   // rowCount 0 means this id is already stored - the echo of a message this
@@ -977,6 +980,30 @@ async function getMessageTextByMessageId(tenantId, messageId) {
     [tenantId, String(messageId)]
   );
   return rows[0]?.message_text || null;
+}
+
+async function getMessageMetaByWhatsAppId(tenantId, messageId) {
+  if (!messageId) return null;
+  const { rows } = await query(
+    `SELECT m.id, m.chat_id, m.direction, m.message_text, m.message_secret, c.jid AS chat_jid, c.phone AS chat_phone
+     FROM whatsapp_messages m
+     JOIN whatsapp_chats c ON c.id = m.chat_id
+     WHERE m.tenant_id = $1 AND m.message_id = $2
+     LIMIT 1`,
+    [tenantId, String(messageId)]
+  );
+  return rows[0] || null;
+}
+
+async function saveMessageSecret(tenantId, messageId, messageSecret) {
+  if (!messageId || !messageSecret) return false;
+  const { rowCount } = await query(
+    `UPDATE whatsapp_messages
+     SET message_secret = $1
+     WHERE tenant_id = $2 AND message_id = $3 AND message_secret IS NULL`,
+    [String(messageSecret).trim(), tenantId, String(messageId)]
+  );
+  return rowCount > 0;
 }
 
 /** Recent turns for AI context, oldest first. */
@@ -1333,6 +1360,8 @@ module.exports = {
   getLastMessage,
   getLastInboundMessage,
   getMessageTextByMessageId,
+  getMessageMetaByWhatsAppId,
+  saveMessageSecret,
   getRecentHistory,
   updateMessageStatus,
   findLeadIdByPhone,

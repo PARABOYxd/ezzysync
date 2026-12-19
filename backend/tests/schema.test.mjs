@@ -54,7 +54,7 @@ describe('schema on a fresh database', () => {
     // DMs silently stopped reaching the inbox.
     const expected = {
       whatsapp_chats: ['tenant_id', 'phone', 'phone_key', 'jid', 'ai_enabled', 'needs_human', 'opted_out', 'opted_out_at', 'transport', 'last_inbound_at'],
-      whatsapp_messages: ['tenant_id', 'chat_id', 'message_id', 'direction', 'sender', 'status', 'message_timestamp', 'user_id', 'edited_at', 'deleted_at'],
+      whatsapp_messages: ['tenant_id', 'chat_id', 'message_id', 'direction', 'sender', 'status', 'message_timestamp', 'user_id', 'edited_at', 'deleted_at', 'message_secret'],
       whatsapp_templates: ['tenant_id', 'name', 'body', 'buttons', 'is_starter'],
       whatsapp_auth_state: ['tenant_id', 'category', 'key_id', 'value'],
     };
