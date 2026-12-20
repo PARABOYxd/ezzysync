@@ -54,9 +54,19 @@ export const PLAN_PRICE_MONTHLY = {
  * 30) and the terms and refund policy. Every "free trial" mention reads this.
  */
 export const TRIAL_DAYS = 30;
+export const TRIAL_AI_CREDITS = 100;
 export const TRIAL_LABEL = `${TRIAL_DAYS}-day free trial`;
 /** The one reassurance line under trial CTAs. */
-export const TRIAL_MICROCOPY = `${TRIAL_DAYS}-day free trial · No credit card required · Cancel anytime`;
+export const TRIAL_MICROCOPY = `${TRIAL_DAYS}-day free trial · ${TRIAL_AI_CREDITS} AI Credits included · No credit card required`;
+
+export const EXTRA_SEAT_PRICE_LABEL = "₹399 / user / month";
+
+/** Pay-as-you-go AI Credit top-up packs (wallet credits never expire). */
+export const AI_WALLET_PACKS = [
+  { id: "pack_500", credits: 500, price: "₹299", priceInPaise: 29900, perCredit: "₹0.60 / credit" },
+  { id: "pack_1000", credits: 1000, price: "₹499", priceInPaise: 49900, perCredit: "₹0.50 / credit", popular: true },
+  { id: "pack_2500", credits: 2500, price: "₹999", priceInPaise: 99900, perCredit: "₹0.40 / credit" },
+];
 
 /**
  * GST wording next to prices. Razorpay is charged exactly the plan price
@@ -67,42 +77,41 @@ export const TRIAL_MICROCOPY = `${TRIAL_DAYS}-day free trial · No credit card r
 export const PRICE_GST_NOTE = "incl. GST";
 
 /**
- * What one "AI action" is. Source: backend/services/aiUsageService.js.
+ * What one "AI Credit" is. Source: backend/services/aiUsageService.js.
  */
 export const AI_ACTION_NOTE =
-  "One AI action is one AI-generated reply, draft, itinerary, PDF extraction or lead auto-fill. The allowance resets on the 1st of each month.";
+  "1 AI Credit = 1 AI reply, itinerary draft, PDF extraction, or lead auto-fill. Monthly credits reset on the 1st of each month; wallet top-up credits never expire.";
 
 /** Plan cards: rendered by the pricing section and /pricing.md. */
 export const PLANS = [
   {
     name: "Solo Agent",
-    blurb: "Every feature, for one travel consultant.",
+    blurb: "Core travel CRM for one independent travel consultant.",
     price: PLAN_PRICE_LABEL.SOLO,
     period: "/month",
-    // Everything Agency Growth has; the only difference is the team.
     features: [
       "1 login (just you)",
       "Unlimited leads and bookings",
-      "Your own number on the official WhatsApp Cloud API",
+      "WhatsApp Live Chat (1-on-1)",
       "Day-wise itineraries, quotations and invoices",
-      "500 AI actions a month",
+      "500 AI Credits / month",
       "Razorpay payments matched to bookings",
     ],
     cta: "trial",
   },
   {
     name: "Agency Growth",
-    blurb: "For agencies with a sales team.",
+    blurb: "Full AI automation & team inbox for growing agencies.",
     price: PLAN_PRICE_LABEL.PRO,
     period: "/month",
     features: [
-      "Up to 5 team logins",
-      "Unlimited leads and bookings",
-      "Your own number on the official WhatsApp Cloud API",
-      "Team inbox on one shared number",
-      "2,000 AI actions a month",
-      "Razorpay payments matched to bookings",
-      "Your letterhead on quotes and PDFs",
+      "Up to 5 team logins (₹399/user/mo extra)",
+      "2,000 AI Credits / month",
+      "WhatsApp AI Auto-Reply (Autopilot)",
+      "Bulk WhatsApp Broadcasts",
+      "Group Tours & Supplier Costing",
+      "Meta Lead Ads & Google Sheets Auto-Sync",
+      "Branded PDFs, GST quotes & invoices",
     ],
     cta: "trial",
     featured: true,

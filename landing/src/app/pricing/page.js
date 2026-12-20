@@ -6,7 +6,7 @@ import Pricing from "../../components/sections/Pricing";
 import FAQ from "../../components/sections/FAQ";
 import { faqData } from "../../data/landingData";
 import { getCrmUrl } from "@/lib/crmUrl";
-import { PLANS, PLAN_PRICE_RUPEES, PRICE_GST_NOTE, TRIAL_DAYS, TRIAL_LABEL } from "@/data/plans";
+import { PLANS, PLAN_PRICE_RUPEES, PRICE_GST_NOTE, TRIAL_AI_CREDITS, TRIAL_DAYS, TRIAL_LABEL } from "@/data/plans";
 import { ArrowRight } from "lucide-react";
 import { withSeo } from "@/lib/seoOverrides";
 
@@ -117,8 +117,8 @@ export default function PricingPage() {
         <PageHero
           label="Pricing"
           title="Travel CRM pricing for every agency size"
-          intro={`Try everything free for ${TRIAL_DAYS} days, then pick the plan that fits your booking volume. No hidden setup fees or per-user charges.`}
-          facts={[TRIAL_LABEL, "Nothing auto-renews", "No card required"]}
+          intro={`Try everything free for ${TRIAL_DAYS} days with ${TRIAL_AI_CREDITS} AI Credits included, then pick the plan that fits your booking volume. Top up your AI Wallet anytime—credits never expire.`}
+          facts={[TRIAL_LABEL, `${TRIAL_AI_CREDITS} AI Credits included`, "No card required"]}
           actions={
             <a href={`${crmUrl}/register`} className={heroPrimaryClass}>
               Start free trial <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" aria-hidden="true" />

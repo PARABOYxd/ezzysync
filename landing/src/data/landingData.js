@@ -1,4 +1,10 @@
-import { TRIAL_DAYS } from "./plans";
+import {
+  AI_WALLET_PACKS,
+  EXTRA_SEAT_PRICE_LABEL,
+  PLAN_PRICE_MONTHLY,
+  TRIAL_AI_CREDITS,
+  TRIAL_DAYS,
+} from "./plans";
 
 // Answers: plain, at most two sentences, and only what the product does today.
 export const faqData = [
@@ -14,7 +20,7 @@ export const faqData = [
   },
   {
     q: "Can multiple team members use EzzySync?",
-    a: "Yes. Solo Agent has 1 login, Agency Growth has up to 5, and Enterprise has unlimited logins with roles.",
+    a: `Yes. Solo Agent has 1 login, Agency Growth includes up to 5 logins (extra seats at ${EXTRA_SEAT_PRICE_LABEL}), and Enterprise has unlimited logins with roles.`,
     category: "feature",
   },
   {
@@ -44,12 +50,22 @@ export const faqData = [
   },
   {
     q: "How does the trial work?",
-    a: `You get ${TRIAL_DAYS} days of full Agency Growth access, with no card required. When it ends, pick Solo Agent or Agency Growth to continue; nothing is charged automatically.`,
+    a: `You get ${TRIAL_DAYS} days of full Agency Growth access with ${TRIAL_AI_CREDITS} AI Credits included, and no card required. When it ends, pick Solo Agent or Agency Growth to continue; nothing is charged automatically.`,
     category: "pricing",
   },
   {
     q: "Can I cancel anytime?",
     a: "Yes. There is no lock-in and plans don't auto-renew, so you simply stop paying; to move to a smaller plan, email support and we switch you at the end of your paid month.",
+    category: "pricing",
+  },
+  {
+    q: "What is an AI Credit & what happens when monthly credits finish?",
+    a: `One AI Credit equals one AI reply, itinerary draft, PDF extraction, or lead auto-fill. Your core CRM never stops if monthly credits run out—you can top up your AI Wallet anytime (${AI_WALLET_PACKS.map((p) => `${p.price} for ${p.credits.toLocaleString("en-IN")}`).join(", ")} credits), and wallet credits never expire.`,
+    category: "pricing",
+  },
+  {
+    q: "What is the difference between Solo Agent and Agency Growth?",
+    a: `Solo Agent (${PLAN_PRICE_MONTHLY.SOLO}) gives 1 consultant core CRM, 1-on-1 WhatsApp Live Chat, quotes/invoices, and 500 AI Credits/month. Agency Growth (${PLAN_PRICE_MONTHLY.PRO}) unlocks 5 team logins, 2,000 AI Credits/month, WhatsApp AI Autopilot, Bulk Broadcasts, Group Tours & Supplier Costing, and Meta/Google Sheets auto-sync.`,
     category: "pricing",
   },
   {

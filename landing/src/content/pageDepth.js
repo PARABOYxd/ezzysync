@@ -13,6 +13,7 @@
  * - Copy is unique per page. Don't paste a paragraph from one page into another.
  * - Inline links use [text](/path) and render as internal links.
  */
+import { PLAN_PRICE_LABEL } from "@/data/plans";
 
 export const pageDepth = {
   /* ------------------------------------------------------------ solutions */
@@ -588,7 +589,7 @@ export const pageDepth = {
       workflowTitle: "What changes when you move across",
       workflow: [
         "Your existing sheet comes across as a CSV import, so the switch doesn't start from zero. From then on, new inquiries from WhatsApp, Instagram and your website form become leads on their own, each with an owner, as described in [lead management](/features/lead-management).",
-        "Follow-up dates stop living in a column: the [follow-up list](/features/follow-up-automation) shows who is due each morning. Quotes come from the [itinerary builder](/features/itinerary-builder) with GST calculated, and payments are recorded on the booking. Solo Agent costs ₹999 a month after the free trial; see [pricing](/pricing).",
+        `Follow-up dates stop living in a column: the [follow-up list](/features/follow-up-automation) shows who is due each morning. Quotes come from the [itinerary builder](/features/itinerary-builder) with GST calculated, and payments are recorded on the booking. Solo Agent costs ${PLAN_PRICE_LABEL.SOLO} a month after the free trial; see [pricing](/pricing).`,
       ],
     },
     example: {
@@ -616,7 +617,7 @@ export const pageDepth = {
       },
       {
         q: "What does it cost compared with Excel?",
-        a: "Excel is free. EzzySync starts at ₹999 a month on Solo Agent after the free trial, which suits one person; Agency Growth adds a team.",
+        a: `Excel is free. EzzySync starts at ${PLAN_PRICE_LABEL.SOLO} a month on Solo Agent after the free trial, which suits one person; Agency Growth adds a team.`,
       },
     ],
     related: ["/features/lead-management", "/features/follow-up-automation", "/features/itinerary-builder", "/pricing"],

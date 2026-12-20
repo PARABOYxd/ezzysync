@@ -1,7 +1,15 @@
 import React from "react";
 import SectionHeading from "../common/SectionHeading";
 import Pill from "../ui/Pill";
-import { PLANS as plans, TRIAL_LABEL, PRICE_GST_NOTE, AI_ACTION_NOTE } from "@/data/plans";
+import {
+  PLANS as plans,
+  TRIAL_LABEL,
+  TRIAL_AI_CREDITS,
+  PRICE_GST_NOTE,
+  AI_ACTION_NOTE,
+  AI_WALLET_PACKS,
+  EXTRA_SEAT_PRICE_LABEL,
+} from "@/data/plans";
 import { getTrialUrl } from "@/lib/crmUrl";
 
 /**
@@ -18,8 +26,8 @@ export default function Pricing({ crmUrl, index = "06", compact = false }) {
           <SectionHeading
             index={index}
             label="Pricing"
-            title="Simple monthly plans, every feature included"
-            intro={`Every plan starts with a ${TRIAL_LABEL}. No credit card, cancel or switch plans anytime.`}
+            title="Simple monthly plans, pay only for scale"
+            intro={`Every plan starts with a ${TRIAL_LABEL} (${TRIAL_AI_CREDITS} AI Credits included). No credit card, cancel or switch plans anytime.`}
           />
         )}
 
@@ -53,7 +61,7 @@ export default function Pricing({ crmUrl, index = "06", compact = false }) {
                   {plan.features.map((f) => (
                     <li key={f} className={`py-3 border-b text-[15px] ${featured ? "border-white/15 text-white/85" : "border-line text-ink-800"}`}>
                       {f}
-                      {/AI actions/.test(f) && (
+                      {/AI [Cc]redits|AI actions/.test(f) && (
                         <span className={`mt-1 block text-[14px] leading-snug ${featured ? "text-white/70" : "text-ink-600"}`}>
                           {AI_ACTION_NOTE}
                         </span>
@@ -72,6 +80,52 @@ export default function Pricing({ crmUrl, index = "06", compact = false }) {
               </article>
             );
           })}
+        </div>
+
+        <div className="mt-10 border border-ink-900/20 bg-paper">
+          <div className="p-6 sm:p-8 flex flex-col md:flex-row md:items-end md:justify-between gap-4">
+            <div>
+              <p className="t-label text-ink-600">AI Credits Wallet &amp; Add-Ons</p>
+              <h3 className="mt-2 font-display text-[clamp(22px,2vw,30px)] tracking-[-0.03em] leading-tight text-ink-900">
+                Top up AI Credits anytime — wallet credits never expire
+              </h3>
+              <p className="mt-2 text-[15px] text-ink-600 max-w-2xl">
+                Monthly plan credits reset on the 1st of each month (IST). Your core CRM, leads, quotes, and manual WhatsApp chats never stop if monthly AI credits finish.
+              </p>
+            </div>
+            <p className="text-[14px] text-ink-700 shrink-0">
+              Extra team seat (Agency Growth): <strong className="text-ink-900">{EXTRA_SEAT_PRICE_LABEL}</strong>
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 border-t border-line">
+            {AI_WALLET_PACKS.map((pack) => (
+              <div
+                key={pack.id}
+                className="p-6 sm:p-7 border-b md:border-b-0 md:border-r last:border-b-0 last:border-r-0 border-line flex items-center justify-between gap-4"
+              >
+                <div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="font-display text-[22px] tracking-[-0.02em] text-ink-900 tabular-nums">
+                      {pack.credits.toLocaleString("en-IN")} AI Credits
+                    </span>
+                    {pack.popular && (
+                      <span className="t-label rounded-full bg-accent text-ink-900 px-2.5 py-0.5 text-[11px]">
+                        Best value
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-1 text-[13px] text-ink-600">{pack.perCredit} · Never expires</p>
+                </div>
+                <div className="text-right shrink-0">
+                  <span className="font-display text-[28px] tracking-[-0.03em] text-ink-900 tabular-nums">
+                    {pack.price}
+                  </span>
+                  <p className="text-[12px] text-ink-600">{PRICE_GST_NOTE}</p>
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
 
         <p className="mt-8 text-[14px] text-ink-600 measure">
