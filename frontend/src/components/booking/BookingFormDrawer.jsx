@@ -57,6 +57,9 @@ export default function BookingFormDrawer({ open, onClose, onSaved, booking }) {
   const [batches, setBatches] = useState([]);
   const [templates, setTemplates] = useState([]);
   const [showCosting, setShowCosting] = useState(false);
+  const [showHotels, setShowHotels] = useState(false);
+  const [showTransports, setShowTransports] = useState(false);
+  const [showPayments, setShowPayments] = useState(false);
   const [stayAvailability, setStayAvailability] = useState({});
 
   useEffect(() => {
@@ -136,6 +139,9 @@ export default function BookingFormDrawer({ open, onClose, onSaved, booking }) {
       setLargeGroupConfirmed(false);
       setActiveTab('customer');
       setTripOther(false);
+      setShowHotels(false);
+      setShowTransports(false);
+      setShowPayments(false);
 
       if (booking && (
         Number(booking.vendorHotelCost) > 0 ||
@@ -260,6 +266,7 @@ export default function BookingFormDrawer({ open, onClose, onSaved, booking }) {
       if (validationErrors.customerName || validationErrors.email || validationErrors.phone) {
         setActiveTab('customer');
       } else if (validationErrors.trip || validationErrors.departure || validationErrors.members || validationErrors.hotelsStay) {
+        if (validationErrors.hotelsStay) setShowHotels(true);
         setActiveTab('trip');
       } else {
         setActiveTab('financials');
@@ -433,6 +440,10 @@ export default function BookingFormDrawer({ open, onClose, onSaved, booking }) {
               onStayAvailabilityChange={(idx, info) => setStayAvailability((prev) => ({ ...prev, [idx]: info }))}
               largeGroupConfirmed={largeGroupConfirmed}
               setLargeGroupConfirmed={setLargeGroupConfirmed}
+              showHotels={showHotels}
+              setShowHotels={setShowHotels}
+              showTransports={showTransports}
+              setShowTransports={setShowTransports}
             />
           )}
 
@@ -445,6 +456,8 @@ export default function BookingFormDrawer({ open, onClose, onSaved, booking }) {
               user={user}
               showCosting={showCosting}
               setShowCosting={setShowCosting}
+              showPayments={showPayments}
+              setShowPayments={setShowPayments}
               templates={templates}
               totalAmount={totalAmount}
               remaining={remaining}

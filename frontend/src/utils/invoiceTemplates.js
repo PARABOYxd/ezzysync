@@ -1,3 +1,11 @@
+export const SHARING_TYPE_OPTIONS = [
+  { value: 'Single', label: 'Single Sharing' },
+  { value: 'Double', label: 'Double Sharing' },
+  { value: 'Triple', label: 'Triple Sharing' },
+  { value: 'Quad', label: 'Quad Sharing' },
+  { value: 'Other', label: 'Other' },
+];
+
 export const INVOICE_TEMPLATE_PLACEHOLDERS = [
   { key: 'customer_name', label: 'Customer Name', sample: 'Aarav Sharma' },
   { key: 'company_name', label: 'Company Name', sample: 'Himalaya Holidays' },
@@ -6,6 +14,7 @@ export const INVOICE_TEMPLATE_PLACEHOLDERS = [
   { key: 'departure', label: 'Departure', sample: '15 May 2026' },
   { key: 'pickup', label: 'Pickup', sample: 'Delhi ISBT' },
   { key: 'members', label: 'Travelers', sample: '4' },
+  { key: 'sharing_type', label: 'Sharing Type', sample: 'Double Sharing' },
   { key: 'total_amount', label: 'Total Amount', sample: '₹24,000' },
   { key: 'paid', label: 'Paid', sample: '₹10,000' },
   { key: 'remaining', label: 'Remaining', sample: '₹14,000' },

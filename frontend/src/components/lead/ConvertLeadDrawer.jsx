@@ -12,6 +12,7 @@ import { MEAL_PLAN_OPTIONS, nextDayIso } from '../../services/hotelService';
 import RoomAvailabilityStrip from '../hotel/RoomAvailabilityStrip.jsx';
 import { useToast } from '../../hooks/useToast.jsx';
 import { quotationRef } from '../../utils/quotationRef';
+import { SHARING_TYPE_OPTIONS } from '../../utils/invoiceTemplates';
 
 export default function ConvertLeadDrawer({ open, onClose, lead, onConverted }) {
   const [form, setForm] = useState({
@@ -24,6 +25,7 @@ export default function ConvertLeadDrawer({ open, onClose, lead, onConverted }) 
     paid: 0,
     sourceQuotationId: '',
     pickup: '',
+    sharingType: 'Double',
     sendConfirmation: false,
   });
   const [itineraries, setItineraries] = useState([]);
@@ -58,6 +60,7 @@ export default function ConvertLeadDrawer({ open, onClose, lead, onConverted }) 
         paid: 0,
         sourceQuotationId: '',
         pickup: '',
+        sharingType: 'Double',
         sendConfirmation: false,
       });
       setLargeGroupConfirmed(false);
@@ -277,6 +280,7 @@ export default function ConvertLeadDrawer({ open, onClose, lead, onConverted }) 
         sourceQuotationId: form.sourceQuotationId || null,
         customerName: form.customerName,
         paid: Number(form.paid || 0),
+        sharingType: form.sharingType || 'Double',
         sendConfirmation: Boolean(form.sendConfirmation),
         batchId: batchStillMatches ? lead.batchId : null,
         ...(assignHotel && hotelStay.hotelId ? {
@@ -487,6 +491,17 @@ export default function ConvertLeadDrawer({ open, onClose, lead, onConverted }) 
             }}
             onChange={set('paid')}
           />
+        </FormRow>
+
+        <FormRow>
+          <Select
+            label="Sharing Type"
+            icon={Users}
+            value={form.sharingType || 'Double'}
+            onChange={set('sharingType')}
+            options={SHARING_TYPE_OPTIONS}
+          />
+          <div />
         </FormRow>
 
         {/* Optional Hotel & Room Assignment (syncs to Hotels calendar & availability) */}

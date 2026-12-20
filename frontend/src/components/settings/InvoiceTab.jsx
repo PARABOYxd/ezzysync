@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { ChevronDown, ChevronUp, Eye, Mail, MessageSquare, QrCode, RotateCcw } from 'lucide-react';
+import { ChevronDown, ChevronUp, Eye, Mail, MessageSquare, QrCode, RotateCcw, Undo2 } from 'lucide-react';
 import Input from '../ui/Input.jsx';
 import Select from '../ui/Select.jsx';
 import Textarea from '../ui/Textarea.jsx';
@@ -46,6 +46,7 @@ export default function InvoiceTab({
   const [activeEmailField, setActiveEmailField] = useState('invoiceEmailBody');
   const [showMessagePreview, setShowMessagePreview] = useState(false);
   const [openShareEditor, setOpenShareEditor] = useState(null); // 'email' | 'whatsapp' | null
+  const [undoTemplates, setUndoTemplates] = useState(null);
 
   const toggleShareEditor = (section) => {
     setOpenShareEditor((prev) => (prev === section ? null : section));
@@ -79,7 +80,17 @@ export default function InvoiceTab({
     });
   };
 
+  const snapshotShareTemplates = () => ({
+    invoiceEmailSubject: settings.invoiceEmailSubject || '',
+    invoiceEmailBody: settings.invoiceEmailBody || '',
+    invoiceWhatsappMessage: settings.invoiceWhatsappMessage || '',
+  });
+
   const handleClearShareTemplates = () => {
+    const snap = snapshotShareTemplates();
+    if (snap.invoiceEmailSubject.trim() || snap.invoiceEmailBody.trim() || snap.invoiceWhatsappMessage.trim()) {
+      setUndoTemplates(snap);
+    }
     setSettings({
       ...settings,
       invoiceEmailSubject: '',
@@ -88,13 +99,33 @@ export default function InvoiceTab({
     });
   };
 
+  const handleClearEmailTemplate = () => {
+    setUndoTemplates(snapshotShareTemplates());
+    setSettings({ ...settings, invoiceEmailSubject: '', invoiceEmailBody: '' });
+  };
+
+  const handleClearWhatsappTemplate = () => {
+    setUndoTemplates(snapshotShareTemplates());
+    setSettings({ ...settings, invoiceWhatsappMessage: '' });
+  };
+
+  const handleUndoTemplateReset = () => {
+    if (!undoTemplates) return;
+    setSettings({ ...settings, ...undoTemplates });
+    setUndoTemplates(null);
+  };
+
   const emailSubjectValue = settings.invoiceEmailSubject || '';
   const emailBodyValue = settings.invoiceEmailBody || '';
   const whatsappMessageValue = settings.invoiceWhatsappMessage || '';
   const hasCustomEmail = Boolean(emailSubjectValue.trim() || emailBodyValue.trim());
   const hasCustomWhatsapp = Boolean(whatsappMessageValue.trim());
+  const handleFormSubmit = (e) => {
+    setUndoTemplates(null);
+    return handleSave(e);
+  };
   return (
-    <form onSubmit={handleSave} className="space-y-6">
+    <form onSubmit={handleFormSubmit} className="space-y-6">
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         {/* Left Controls */}
         <div className="lg:col-span-6 card space-y-6">
@@ -377,7 +408,7 @@ export default function InvoiceTab({
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => setShowMessagePreview((v) => !v)}
@@ -386,17 +417,42 @@ export default function InvoiceTab({
               <Eye size={13} />
               {showMessagePreview ? 'Hide Sample' : 'Sample Preview'}
             </button>
-            <button
-              type="button"
-              onClick={handleClearShareTemplates}
-              className="btn-secondary !px-3 !py-1.5 text-xs flex items-center gap-1.5"
-              title="Clear custom messages and revert to default fallback templates"
-            >
-              <RotateCcw size={13} />
-              Use Defaults
-            </button>
+            {(hasCustomEmail || hasCustomWhatsapp) && (
+              <button
+                type="button"
+                onClick={handleClearShareTemplates}
+                className="btn-secondary !px-3 !py-1.5 text-xs flex items-center gap-1.5"
+                title="Clear custom messages and switch back to default fallback templates"
+              >
+                <RotateCcw size={13} />
+                Use Defaults
+              </button>
+            )}
+            {undoTemplates && (
+              <button
+                type="button"
+                onClick={handleUndoTemplateReset}
+                className="px-3 py-1.5 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-xs font-semibold text-amber-800 flex items-center gap-1.5 transition"
+              >
+                <Undo2 size={13} />
+                Cancel Reset
+              </button>
+            )}
           </div>
         </div>
+
+        {undoTemplates && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50/70 px-3.5 py-2 text-xs text-amber-900">
+            <span>Custom message cleared (using default fallback). Click <b>Cancel Reset</b> to restore before saving.</span>
+            <button
+              type="button"
+              onClick={handleUndoTemplateReset}
+              className="font-bold underline hover:text-amber-700 shrink-0"
+            >
+              Cancel Reset
+            </button>
+          </div>
+        )}
 
         {/* Email Template (Collapsible) */}
         <div className="rounded-xl border border-slate-200/80 dark:border-zinc-800 bg-slate-50/50 dark:bg-zinc-900/40 overflow-hidden">
@@ -411,22 +467,22 @@ export default function InvoiceTab({
                 toggleShareEditor('email');
               }
             }}
-            className="w-full flex flex-wrap items-center justify-between gap-2 p-3.5 cursor-pointer hover:bg-slate-100/70 dark:hover:bg-zinc-800/50 transition-colors"
+            className="w-full flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 p-3.5 cursor-pointer hover:bg-slate-100/70 dark:hover:bg-zinc-800/50 transition-colors"
           >
-            <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
               <Mail size={16} className="text-brand-600 shrink-0" />
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <div className="text-xs font-bold uppercase tracking-wide text-slate-700 dark:text-zinc-200">
                   Email Share Message
                 </div>
-                <div className="text-[11px] text-slate-400 truncate max-w-md">
+                <div className="text-[11px] text-slate-400 truncate">
                   {hasCustomEmail
                     ? `Subject: ${emailSubjectValue || DEFAULT_INVOICE_EMAIL_SUBJECT}`
                     : 'Click to customize Email subject, body & view default fallback'}
                 </div>
               </div>
             </div>
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center justify-end gap-2 shrink-0">
               <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${hasCustomEmail ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>
                 {hasCustomEmail ? 'Custom Configured' : 'Using Default Fallback'}
               </span>
@@ -435,7 +491,7 @@ export default function InvoiceTab({
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    setSettings({ ...settings, invoiceEmailSubject: '', invoiceEmailBody: '' });
+                    handleClearEmailTemplate();
                   }}
                   className="text-[11px] font-medium text-slate-500 hover:text-slate-800 underline px-1"
                 >
@@ -532,22 +588,22 @@ export default function InvoiceTab({
                 toggleShareEditor('whatsapp');
               }
             }}
-            className="w-full flex flex-wrap items-center justify-between gap-2 p-3.5 cursor-pointer hover:bg-emerald-100/40 dark:hover:bg-zinc-800/50 transition-colors"
+            className="w-full flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 p-3.5 cursor-pointer hover:bg-emerald-100/40 dark:hover:bg-zinc-800/50 transition-colors"
           >
-            <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
               <MessageSquare size={16} className="text-emerald-700 dark:text-emerald-400 shrink-0" />
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <div className="text-xs font-bold uppercase tracking-wide text-emerald-800 dark:text-emerald-400">
                   WhatsApp Invoice Caption
                 </div>
-                <div className="text-[11px] text-slate-500 dark:text-zinc-400 truncate max-w-md">
+                <div className="text-[11px] text-slate-500 dark:text-zinc-400 truncate">
                   {hasCustomWhatsapp
                     ? whatsappMessageValue.split('\n')[0]
                     : 'Click to customize WhatsApp caption & view default fallback'}
                 </div>
               </div>
             </div>
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center justify-end gap-2 shrink-0">
               <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${hasCustomWhatsapp ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>
                 {hasCustomWhatsapp ? 'Custom Configured' : 'Using Default Fallback'}
               </span>
@@ -556,7 +612,7 @@ export default function InvoiceTab({
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    setSettings({ ...settings, invoiceWhatsappMessage: '' });
+                    handleClearWhatsappTemplate();
                   }}
                   className="text-[11px] font-medium text-slate-500 hover:text-slate-800 underline px-1"
                 >
