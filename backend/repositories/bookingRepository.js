@@ -1,6 +1,6 @@
 const { query } = require('../config/db');
 const { appendDepartureDateFilter } = require('../utils/departureFilterSql');
-const { escapeLike, buildTokenPredicate, canonicalPhone, phoneLast10 } = require('../utils/sqlSearch');
+const { escapeLike, buildTokenPredicate, buildAssignedPredicate, canonicalPhone, phoneLast10 } = require('../utils/sqlSearch');
 
 async function getBookingById(tenantId, bookingId) {
   const { rows } = await query(
@@ -396,9 +396,14 @@ async function listBookingsPaged(params) {
     values.push(`%${escapeLike(trip)}%`);
   }
 
-  if (teamMember) {
-    whereClauses.push(`b.team_member ILIKE $${paramIndex++} ESCAPE '\\'`);
-    values.push(`%${escapeLike(teamMember)}%`);
+  const teamPredicate = buildAssignedPredicate({
+    columnExpr: 'b.team_member',
+    value: teamMember,
+    values,
+    nextParamIndex: () => paramIndex++,
+  });
+  if (teamPredicate) {
+    whereClauses.push(teamPredicate);
   }
 
   const prevDepLen = values.length;

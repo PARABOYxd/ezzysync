@@ -92,12 +92,8 @@ async function run(req, res, next) {
 
     // Unassigned imports land in the shared pool, and the pool badge is live.
     if (result.imported > 0 && !effectiveDefaults.assignedTo) {
-      leadService.getLeadPool(req.user.tenantId)
-        .then((pool) => websocketService.broadcastToTenant(req.user.tenantId, {
-          type: 'LEAD_POOL_UPDATED',
-          count: pool.length,
-        }))
-        .catch(() => {});
+      const leadTransferService = require('../services/leadTransferService');
+      leadTransferService.broadcastPoolUpdated(req.user.tenantId).catch(() => {});
     }
 
     res.status(201).json(result);

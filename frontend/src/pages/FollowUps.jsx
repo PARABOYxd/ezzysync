@@ -11,6 +11,7 @@ import { SkeletonTableRows } from '../components/common/Skeleton.jsx';
 import EmptyState from '../components/common/EmptyState.jsx';
 import Pagination from '../components/common/Pagination.jsx';
 import DateRangeField from '../components/common/DateRangeField.jsx';
+import TeamMemberSelect from '../components/common/TeamMemberSelect.jsx';
 import { useToast } from '../hooks/useToast.jsx';
 import CompleteFollowUpDrawer from '../components/followup/CompleteFollowUpDrawer.jsx';
 import LeadViewDrawer from '../components/lead/LeadViewDrawer.jsx';
@@ -426,7 +427,11 @@ export default function FollowUps() {
       }
       if (assignedTo && assignedTo.trim()) {
         const a = assignedTo.trim().toLowerCase();
-        result = result.filter(r => (r.assignedTo || '').toLowerCase().includes(a));
+        if (a === '__unassigned__' || a === 'unassigned') {
+          result = result.filter(r => !String(r.assignedTo || '').trim());
+        } else {
+          result = result.filter(r => (r.assignedTo || '').toLowerCase().includes(a));
+        }
       }
       const q = search.trim().toLowerCase();
       if (q) {
@@ -905,10 +910,12 @@ export default function FollowUps() {
           {/* Staff Filter for Admins */}
           {!isTeamMember && (
             <div className="w-full sm:w-44">
-              <Input 
-                placeholder="Filter by staff member…" 
-                value={assignedTo} 
-                onChange={(e) => setAssignedTo(e.target.value)} 
+              <TeamMemberSelect
+                allowUnassigned
+                value={assignedTo}
+                onChange={(name) => setAssignedTo(name)}
+                className="w-full"
+                inputClassName="h-9 min-h-[36px] text-xs py-0 bg-white dark:bg-zinc-800"
               />
             </div>
           )}

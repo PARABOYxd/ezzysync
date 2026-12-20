@@ -1,4 +1,5 @@
 const { query } = require('../config/db');
+const { escapeLike } = require('../utils/sqlSearch');
 
 // Seats/bookings currently counted against a batch's capacity - excludes
 // soft-deleted and terminal-cancelled bookings, same convention as
@@ -7,7 +8,11 @@ const CAPACITY_SUBQUERY = `
   (SELECT COALESCE(SUM(b.members), 0) FROM bookings b
     WHERE b.batch_id = tb.id AND b.deleted = FALSE AND b.travel_status NOT IN ('Cancelled', 'Refunded')) AS confirmed_seats,
   (SELECT COUNT(*) FROM bookings b
-    WHERE b.batch_id = tb.id AND b.deleted = FALSE) AS linked_bookings_count
+    WHERE b.batch_id = tb.id AND b.deleted = FALSE) AS linked_bookings_count,
+  (SELECT COUNT(*)::int FROM leads l
+    WHERE l.batch_id = tb.id AND l.deleted = FALSE AND l.stage NOT IN ('Won', 'Lost')) AS pipeline_leads_count,
+  (SELECT COALESCE(SUM(GREATEST(COALESCE(l.travelers, 1), 1)), 0)::int FROM leads l
+    WHERE l.batch_id = tb.id AND l.deleted = FALSE AND l.stage NOT IN ('Won', 'Lost')) AS pipeline_seats
 `;
 
 async function insertBatch(tenantId, batchId, data, createdBy) {
@@ -72,10 +77,15 @@ async function listBookingsForBatch(tenantId, batchUuid) {
   return rows;
 }
 
-async function assignBookingToBatch(tenantId, bookingIdText, batchUuid) {
+async function assignBookingToBatch(tenantId, bookingIdText, batchUuid, syncTripName = null) {
   const { rows } = await query(
-    `UPDATE bookings SET batch_id = $1 WHERE tenant_id = $2 AND booking_id = $3 RETURNING *`,
-    [batchUuid, tenantId, bookingIdText]
+    `UPDATE bookings
+     SET batch_id = $1,
+         trip = COALESCE($4, trip),
+         updated_at = now()
+     WHERE tenant_id = $2 AND booking_id = $3
+     RETURNING *`,
+    [batchUuid, tenantId, bookingIdText, syncTripName || null]
   );
   return rows[0];
 }
@@ -99,16 +109,94 @@ async function countBySourceQuotation(tenantId, quotationId) {
 
 async function listLeadsForBatch(tenantId, batchUuid) {
   const { rows } = await query(
-    `SELECT * FROM leads WHERE tenant_id = $1 AND batch_id = $2 AND deleted = FALSE ORDER BY created_at DESC`,
+    `SELECT * FROM leads
+     WHERE tenant_id = $1 AND batch_id = $2 AND deleted = FALSE AND stage NOT IN ('Won', 'Lost')
+     ORDER BY created_at DESC`,
     [tenantId, batchUuid]
   );
   return rows;
 }
 
-async function assignLeadToBatch(tenantId, leadIdText, batchUuid) {
+async function listCandidateBookingsForBatch(tenantId, batchUuid, { departureDate = '', tripName = '', search = '', limit = 50 } = {}) {
+  const dateYmd = String(departureDate || '').slice(0, 10);
+  const cleanTrip = String(tripName || '').trim().toLowerCase();
+  const q = String(search || '').trim();
+  const safeLimit = Math.min(Math.max(1, Number(limit) || 50), 100);
+  if (!dateYmd || !cleanTrip) return [];
+
+  const values = [tenantId, batchUuid, dateYmd, cleanTrip];
+  let searchSql = '';
+  if (q) {
+    values.push(`%${escapeLike(q)}%`);
+    searchSql = `AND (
+      customer_name ILIKE $5 ESCAPE '\\'
+      OR phone ILIKE $5 ESCAPE '\\'
+      OR booking_id ILIKE $5 ESCAPE '\\'
+    )`;
+  }
+  values.push(safeLimit);
+
   const { rows } = await query(
-    `UPDATE leads SET batch_id = $1 WHERE tenant_id = $2 AND lead_id = $3 RETURNING *`,
-    [batchUuid, tenantId, leadIdText]
+    `SELECT * FROM bookings
+     WHERE tenant_id = $1
+       AND deleted = FALSE
+       AND travel_status NOT IN ('Cancelled', 'Refunded')
+       AND (batch_id IS NULL OR batch_id <> $2)
+       AND LEFT(COALESCE(departure, ''), 10) = $3
+       AND LOWER(TRIM(COALESCE(trip, ''))) = $4
+       ${searchSql}
+     ORDER BY booking_timestamp DESC
+     LIMIT $${values.length}`,
+    values
+  );
+  return rows;
+}
+
+async function listCandidateLeadsForBatch(tenantId, batchUuid, { departureDate = '', tripName = '', search = '', limit = 50 } = {}) {
+  const dateYmd = String(departureDate || '').slice(0, 10);
+  const cleanTrip = String(tripName || '').trim().toLowerCase();
+  const q = String(search || '').trim();
+  const safeLimit = Math.min(Math.max(1, Number(limit) || 50), 100);
+  if (!dateYmd || !cleanTrip) return [];
+
+  const values = [tenantId, batchUuid, dateYmd, cleanTrip];
+  let searchSql = '';
+  if (q) {
+    values.push(`%${escapeLike(q)}%`);
+    searchSql = `AND (
+      customer_name ILIKE $5 ESCAPE '\\'
+      OR phone ILIKE $5 ESCAPE '\\'
+      OR lead_id ILIKE $5 ESCAPE '\\'
+    )`;
+  }
+  values.push(safeLimit);
+
+  const { rows } = await query(
+    `SELECT * FROM leads
+     WHERE tenant_id = $1
+       AND deleted = FALSE
+       AND stage NOT IN ('Won', 'Lost')
+       AND (batch_id IS NULL OR batch_id <> $2)
+       AND LEFT(COALESCE(departure_date, ''), 10) = $3
+       AND LOWER(TRIM(COALESCE(interest, ''))) = $4
+       ${searchSql}
+     ORDER BY created_at DESC
+     LIMIT $${values.length}`,
+    values
+  );
+  return rows;
+}
+
+async function assignLeadToBatch(tenantId, leadIdText, batchUuid, { tripName = null, departureDate = null } = {}) {
+  const { rows } = await query(
+    `UPDATE leads
+     SET batch_id = $1,
+         interest = COALESCE(NULLIF($4, ''), interest),
+         departure_date = COALESCE(NULLIF($5, ''), departure_date),
+         updated_at = now()
+     WHERE tenant_id = $2 AND lead_id = $3
+     RETURNING *`,
+    [batchUuid, tenantId, leadIdText, tripName || '', departureDate || '']
   );
   return rows[0];
 }
@@ -119,6 +207,32 @@ async function unassignLeadFromBatch(tenantId, leadIdText) {
     [tenantId, leadIdText]
   );
   return rows[0];
+}
+
+async function getBatchExpenseTotals(tenantId, batchUuid, bookingUuids = []) {
+  const { rows: batchRows } = await query(
+    `SELECT COALESCE(SUM(amount), 0)::numeric AS total
+     FROM expenses
+     WHERE tenant_id = $1 AND link_type = 'batch' AND batch_id = $2`,
+    [tenantId, batchUuid]
+  );
+  const batchExpenses = Number(batchRows[0]?.total || 0);
+
+  const directByBooking = {};
+  const cleanBookingIds = (Array.isArray(bookingUuids) ? bookingUuids : []).filter(Boolean);
+  if (cleanBookingIds.length > 0) {
+    const { rows: bkRows } = await query(
+      `SELECT booking_id, COALESCE(SUM(amount), 0)::numeric AS total
+       FROM expenses
+       WHERE tenant_id = $1 AND link_type = 'booking' AND booking_id = ANY($2::uuid[])
+       GROUP BY booking_id`,
+      [tenantId, cleanBookingIds]
+    );
+    for (const r of bkRows) {
+      directByBooking[String(r.booking_id)] = Number(r.total || 0);
+    }
+  }
+  return { batchExpenses, directByBooking };
 }
 
 async function nextBatchSeq() {
@@ -136,7 +250,10 @@ module.exports = {
   assignBookingToBatch,
   unassignBookingFromBatch,
   listLeadsForBatch,
+  listCandidateBookingsForBatch,
+  listCandidateLeadsForBatch,
   assignLeadToBatch,
   unassignLeadFromBatch,
   countBySourceQuotation,
+  getBatchExpenseTotals,
 };

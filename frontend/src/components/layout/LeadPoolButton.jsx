@@ -1,36 +1,80 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import LeadPoolDrawer from '../lead/LeadPoolDrawer.jsx';
 import * as leadService from '../../services/leadService';
 import { usePermission } from '../../hooks/usePermission.js';
 import { useTenantWebSocket } from '../../hooks/useTenantWebSocket.js';
+import { useAuth } from '../../hooks/useAuth.jsx';
+import { useToast } from '../../hooks/useToast.jsx';
 
 /**
  * Global Topbar Lead Pool pill + dropdown so agents can monitor and claim
- * unassigned incoming leads from any tab without navigating back to /leads.
+ * unassigned incoming leads or accept/decline handover transfers from any tab.
  */
 export default function LeadPoolButton() {
   const canReadLeads = usePermission('leads', 'read');
+  const { user } = useAuth();
+  const toast = useToast();
   const [poolCount, setPoolCount] = useState(0);
   const [poolOpen, setPoolOpen] = useState(false);
 
-  useEffect(() => {
+  const refreshPoolCount = useCallback(() => {
     if (!canReadLeads) return;
-    let active = true;
     leadService
-      .getLeadPool()
-      .then((list) => {
-        if (active) setPoolCount(Array.isArray(list) ? list.length : 0);
-      })
+      .getLeadPoolOverview()
+      .then((data) => setPoolCount(Number(data.totalCount || 0)))
       .catch(() => {});
-    return () => {
-      active = false;
-    };
   }, [canReadLeads]);
+
+  useEffect(() => {
+    refreshPoolCount();
+    const onTransferUpdate = () => refreshPoolCount();
+    const onVisible = () => {
+      if (typeof document === 'undefined' || !document.hidden) {
+        refreshPoolCount();
+      }
+    };
+    window.addEventListener('lead-transfers:updated', onTransferUpdate);
+    window.addEventListener('lead-pool:claimed', onTransferUpdate);
+    window.addEventListener('online', onVisible);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.removeEventListener('lead-transfers:updated', onTransferUpdate);
+      window.removeEventListener('lead-pool:claimed', onTransferUpdate);
+      window.removeEventListener('online', onVisible);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [refreshPoolCount]);
 
   useTenantWebSocket((msg) => {
     if (!canReadLeads || !msg) return;
     if (msg.type === 'LEAD_POOL_UPDATED') {
       setPoolCount(Number(msg.count || 0));
+      return;
+    }
+    if (msg.type === 'LEAD_CREATED') {
+      refreshPoolCount();
+      return;
+    }
+    const me = String(user?.name || '').trim().toLowerCase();
+    const fromLower = String(msg.fromUserName || '').trim().toLowerCase();
+    const toLower = String(msg.toUserName || '').trim().toLowerCase();
+    if (msg.type === 'LEAD_TRANSFER_REQUESTED') {
+      if (me && fromLower === me) return;
+      if (!toLower || (me && toLower === me) || user?.role === 'ADMIN') {
+        toast.info(
+          msg.toUserName
+            ? `Transfer request: ${msg.fromUserName} → ${msg.toUserName} (${msg.customerName || 'Lead'})`
+            : `${msg.fromUserName} posted ${msg.customerName || 'a lead'} to Lead Pool`
+        );
+      }
+    } else if (msg.type === 'LEAD_TRANSFER_RESOLVED') {
+      if (me && fromLower === me) {
+        if (msg.outcome === 'accepted') {
+          toast.success(`${msg.resolvedBy} accepted lead ${msg.customerName || ''}`.trim());
+        } else if (msg.outcome === 'declined') {
+          toast.error(`${msg.resolvedBy} declined lead ${msg.customerName || ''} — still open in Pool`.trim());
+        }
+      }
     }
   });
 

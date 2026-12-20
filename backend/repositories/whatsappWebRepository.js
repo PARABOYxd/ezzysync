@@ -436,7 +436,7 @@ async function listChats(tenantId, search, user = null, { limit = 100, offset = 
            l.stage AS lead_stage, l.interest AS lead_interest,
            l.departure_date AS lead_departure_date, l.travelers AS lead_travelers,
            l.converted_booking_id AS lead_converted_booking_id,
-           COALESCE(l.assigned_to, c.assigned_to) AS lead_assigned_to, l.priority AS lead_priority,
+           COALESCE(NULLIF(TRIM(l.assigned_to), ''), NULLIF(TRIM(c.assigned_to), '')) AS lead_assigned_to, l.priority AS lead_priority,
            nf.id AS next_follow_up_id,
            nf.next_follow_up_date AS lead_next_follow_up_date,
            nf.note AS next_follow_up_note, nf.activity_type AS next_follow_up_type,
@@ -445,11 +445,17 @@ async function listChats(tenantId, search, user = null, { limit = 100, offset = 
            b.trip AS booking_trip, b.departure AS booking_departure, b.members AS booking_members,
            b.travel_status AS booking_travel_status, b.payment_status AS booking_payment_status,
            b.pickup AS booking_pickup,
-           lm.last_message_direction
+           lm.last_message_direction,
+           lt.id AS pending_transfer_id,
+           lt.from_user_name AS pending_transfer_from_name,
+           lt.to_user_name AS pending_transfer_to_name,
+           lt.reason AS pending_transfer_reason,
+           lt.declined_by_target AS pending_transfer_declined_by_target
     FROM whatsapp_chats c
     LEFT JOIN whatsapp_saved_contacts sc ON sc.tenant_id = c.tenant_id AND sc.phone_key = c.phone_key
     LEFT JOIN whatsapp_non_leads nl ON nl.tenant_id = c.tenant_id AND nl.phone_key = c.phone_key
     LEFT JOIN leads l ON l.id = c.lead_id AND l.deleted = FALSE
+    LEFT JOIN lead_transfers lt ON lt.tenant_id = c.tenant_id AND lt.lead_uuid = l.id AND lt.status = 'pending'
     LEFT JOIN LATERAL (
       SELECT m.direction AS last_message_direction
         FROM whatsapp_messages m
@@ -613,7 +619,7 @@ async function getChatWithContext(tenantId, chatId) {
             l.id AS lead_uuid, l.lead_id AS formatted_lead_id, l.customer_name AS lead_name,
             l.stage AS lead_stage, l.interest AS lead_interest, l.notes AS lead_notes,
             l.converted_booking_id AS lead_converted_booking_id,
-            l.assigned_to AS lead_assigned_to, l.priority AS lead_priority,
+            COALESCE(NULLIF(TRIM(l.assigned_to), ''), NULLIF(TRIM(c.assigned_to), '')) AS lead_assigned_to, l.priority AS lead_priority,
             l.source AS lead_source, l.created_at AS lead_created_at,
             l.travelers AS lead_travelers, l.departure_date AS lead_departure_date,
             -- The phone as the lead stores it. Customers are keyed on the exact
@@ -633,11 +639,17 @@ async function getChatWithContext(tenantId, chatId) {
             b.vehicle_type AS booking_vehicle_type, b.driver_name AS booking_driver_name,
             b.driver_phone AS booking_driver_phone, b.vehicle_number AS booking_vehicle_number,
             b.transports AS booking_transports, b.hotels_stay AS booking_hotels_stay,
-            b.pickup AS booking_pickup
+            b.pickup AS booking_pickup,
+            lt.id AS pending_transfer_id,
+            lt.from_user_name AS pending_transfer_from_name,
+            lt.to_user_name AS pending_transfer_to_name,
+            lt.reason AS pending_transfer_reason,
+            lt.declined_by_target AS pending_transfer_declined_by_target
      FROM whatsapp_chats c
      LEFT JOIN whatsapp_saved_contacts sc ON sc.tenant_id = c.tenant_id AND sc.phone_key = c.phone_key
      LEFT JOIN whatsapp_non_leads nl ON nl.tenant_id = c.tenant_id AND nl.phone_key = c.phone_key
      LEFT JOIN leads l ON l.id = c.lead_id
+     LEFT JOIN lead_transfers lt ON lt.tenant_id = c.tenant_id AND lt.lead_uuid = l.id AND lt.status = 'pending'
      LEFT JOIN LATERAL (
        SELECT b1.*
          FROM bookings b1
@@ -698,12 +710,14 @@ async function insertMessage(
     quotedSender = null,
     quotedText = null,
     isForwarded = false,
+    messageSecret = null,
   }
 ) {
   const safeMessageId = (messageId && String(messageId).trim())
     ? String(messageId).trim()
     : `${direction || 'msg'}_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
   const cleanMediaFilename = mediaFilename ? String(mediaFilename).trim().slice(0, 255) : null;
+  const cleanSecret = messageSecret ? String(messageSecret).trim() : null;
 
   // When WhatsApp sent it, not when we read it. This was hardcoded to now(),
   // which is wrong for the case offline sync exists to handle: messages that
@@ -715,8 +729,8 @@ async function insertMessage(
   const { rows, rowCount } = await query(
     `INSERT INTO whatsapp_messages
        (tenant_id, chat_id, message_id, direction, sender, message_text, status, message_type, media_url, media_filename, message_timestamp, user_id,
-        reply_to_message_id, quoted_sender, quoted_text, is_forwarded)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, COALESCE($11::timestamptz, now()), $12, $13, $14, $15, $16)
+        reply_to_message_id, quoted_sender, quoted_text, is_forwarded, message_secret)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, COALESCE($11::timestamptz, now()), $12, $13, $14, $15, $16, $17)
      ON CONFLICT (message_id) DO NOTHING
      RETURNING *`,
     [
@@ -736,6 +750,7 @@ async function insertMessage(
       quotedSender || null,
       quotedText || null,
       Boolean(isForwarded),
+      cleanSecret,
     ]
   );
   // rowCount 0 means this id is already stored - the echo of a message this
@@ -778,16 +793,91 @@ async function findChatMessagesByIds(tenantId, chatId, messageIds = []) {
   return rows;
 }
 
+async function syncChatLastMessageIfLatest(tenantId, chatId, targetDbIds = [], previewText = '') {
+  const clean = (Array.isArray(targetDbIds) ? targetDbIds : [targetDbIds]).map(String).filter(Boolean);
+  if (!chatId || clean.length === 0) return false;
+  const { rows } = await query(
+    `SELECT id FROM whatsapp_messages
+     WHERE tenant_id = $1 AND chat_id = $2
+     ORDER BY message_timestamp DESC, seq DESC
+     LIMIT 1`,
+    [tenantId, chatId]
+  );
+  if (!rows[0] || !clean.includes(String(rows[0].id))) return false;
+  await query(
+    `UPDATE whatsapp_chats SET last_message = $1, updated_at = now() WHERE tenant_id = $2 AND id = $3`,
+    [String(previewText || '').slice(0, 500), tenantId, chatId]
+  );
+  return true;
+}
+
 async function softDeleteMessages(tenantId, chatId, messageIds = []) {
   const clean = (Array.isArray(messageIds) ? messageIds : []).map(String).filter(Boolean);
   if (clean.length === 0) return 0;
-  const { rowCount } = await query(
+  const { rows } = await query(
     `UPDATE whatsapp_messages
      SET deleted_at = now(), message_text = '', media_url = NULL, media_filename = NULL
-     WHERE tenant_id = $1 AND chat_id = $2 AND id::text = ANY($3::text[]) AND deleted_at IS NULL`,
+     WHERE tenant_id = $1 AND chat_id = $2 AND id::text = ANY($3::text[]) AND deleted_at IS NULL
+     RETURNING id`,
     [tenantId, chatId, clean]
   );
-  return rowCount;
+  if (rows.length > 0) {
+    await syncChatLastMessageIfLatest(tenantId, chatId, rows.map((r) => r.id), '🚫 Message deleted');
+  }
+  return rows.length;
+}
+
+async function softDeleteByWhatsAppMessageId(tenantId, whatsappMessageId) {
+  if (!whatsappMessageId) return null;
+  const { rows } = await query(
+    `UPDATE whatsapp_messages
+     SET deleted_at = COALESCE(deleted_at, now()),
+         message_text = '',
+         media_url = NULL,
+         media_filename = NULL
+     WHERE tenant_id = $1 AND message_id = $2 AND deleted_at IS NULL
+     RETURNING id, chat_id, message_id, direction, deleted_at`,
+    [tenantId, String(whatsappMessageId)]
+  );
+  const row = rows[0] || null;
+  if (row) {
+    await syncChatLastMessageIfLatest(tenantId, row.chat_id, [row.id], '🚫 Message deleted');
+  }
+  return row;
+}
+
+async function applyMessageEditRow(tenantId, whereClause, params, newText) {
+  const cleanText = String(newText ?? '');
+  const { rows } = await query(
+    `UPDATE whatsapp_messages
+     SET message_text = $1, edited_at = now()
+     WHERE ${whereClause} AND deleted_at IS NULL
+     RETURNING id, chat_id, message_id, direction, message_type, message_text, edited_at, message_timestamp`,
+    [cleanText, ...params]
+  );
+  const row = rows[0] || null;
+  if (row) {
+    const preview = cleanText.trim() || (row.message_type && row.message_type !== 'text' ? `[${row.message_type}]` : '');
+    if (preview) {
+      await syncChatLastMessageIfLatest(tenantId, row.chat_id, [row.id], preview);
+    }
+  }
+  return row;
+}
+
+async function updateMessageTextByWhatsAppId(tenantId, whatsappMessageId, newText) {
+  if (!whatsappMessageId) return null;
+  return applyMessageEditRow(tenantId, 'tenant_id = $2 AND message_id = $3', [tenantId, String(whatsappMessageId)], newText);
+}
+
+async function editMessageById(tenantId, chatId, dbMessageId, newText) {
+  if (!dbMessageId) return null;
+  return applyMessageEditRow(
+    tenantId,
+    'tenant_id = $2 AND chat_id = $3 AND id::text = $4',
+    [tenantId, chatId, String(dbMessageId)],
+    newText
+  );
 }
 
 /**
@@ -902,6 +992,30 @@ async function getMessageTextByMessageId(tenantId, messageId) {
     [tenantId, String(messageId)]
   );
   return rows[0]?.message_text || null;
+}
+
+async function getMessageMetaByWhatsAppId(tenantId, messageId) {
+  if (!messageId) return null;
+  const { rows } = await query(
+    `SELECT m.id, m.chat_id, m.direction, m.message_text, m.message_secret, c.jid AS chat_jid, c.phone AS chat_phone
+     FROM whatsapp_messages m
+     JOIN whatsapp_chats c ON c.id = m.chat_id
+     WHERE m.tenant_id = $1 AND m.message_id = $2
+     LIMIT 1`,
+    [tenantId, String(messageId)]
+  );
+  return rows[0] || null;
+}
+
+async function saveMessageSecret(tenantId, messageId, messageSecret) {
+  if (!messageId || !messageSecret) return false;
+  const { rowCount } = await query(
+    `UPDATE whatsapp_messages
+     SET message_secret = $1
+     WHERE tenant_id = $2 AND message_id = $3 AND message_secret IS NULL`,
+    [String(messageSecret).trim(), tenantId, String(messageId)]
+  );
+  return rowCount > 0;
 }
 
 /** Recent turns for AI context, oldest first. */
@@ -1163,7 +1277,22 @@ async function createLeadFromWhatsapp(tenantId, {
          RETURNING id`,
         [tenantId, leadCode, customerName, formattedPhone, assignedTo || null, source, interest, notes]
       );
-      return { id: rows[0]?.id || null, leadCode };
+      const createdId = rows[0]?.id || null;
+      if (!assignedTo && createdId) {
+        Promise.resolve()
+          .then(() => {
+            const websocketService = require('../services/websocketService');
+            const leadTransferService = require('../services/leadTransferService');
+            websocketService.broadcastToTenant(tenantId, {
+              type: 'LEAD_CREATED',
+              leadId: createdId,
+              leadCode,
+            });
+            return leadTransferService.broadcastPoolUpdated(tenantId);
+          })
+          .catch(() => {});
+      }
+      return { id: createdId, leadCode };
     } catch (err) {
       if (err.code === '23505') {
         await query(`
@@ -1251,10 +1380,15 @@ module.exports = {
   findMessagesByIds,
   findChatMessagesByIds,
   softDeleteMessages,
+  softDeleteByWhatsAppMessageId,
+  updateMessageTextByWhatsAppId,
+  editMessageById,
   listMessages,
   getLastMessage,
   getLastInboundMessage,
   getMessageTextByMessageId,
+  getMessageMetaByWhatsAppId,
+  saveMessageSecret,
   getRecentHistory,
   updateMessageStatus,
   findLeadIdByPhone,

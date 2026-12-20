@@ -35,6 +35,7 @@ import {
   ArrowDown,
   Lock,
   Play,
+  Pencil,
 } from 'lucide-react';
 import Modal from '../common/Modal.jsx';
 import Button from '../ui/Button.jsx';
@@ -220,6 +221,7 @@ export default function ChatThread({
   onSetReplyingTo,
   onForwardMessages,
   onDeleteMessages,
+  onEditMessage,
   onAddInternalNote,
 }) {
   const toast = useToast();
@@ -253,13 +255,15 @@ export default function ChatThread({
   const [recordingSeconds, setRecordingSeconds] = useState(0);
   const recorderRef = useRef(null);
 
-  // Message context actions, multi-select, reply highlight, delete modal & drag-drop
+  // Message context actions, multi-select, reply highlight, delete & edit modals & drag-drop
   const [selectMode, setSelectMode] = useState(false);
   const [selectedMsgIds, setSelectedMsgIds] = useState(() => new Set());
   const [actionMenu, setActionMenu] = useState(null); // { msg, x, y, isMobileSheet }
   const [deleteTargetMsgs, setDeleteTargetMsgs] = useState([]);
-  const [deleteForEveryone, setDeleteForEveryone] = useState(true);
   const [deletingMsgs, setDeletingMsgs] = useState(false);
+  const [editTargetMsg, setEditTargetMsg] = useState(null);
+  const [editText, setEditText] = useState('');
+  const [savingEdit, setSavingEdit] = useState(false);
   const [highlightedMsgId, setHighlightedMsgId] = useState(null);
   const [isDraggingFile, setIsDraggingFile] = useState(false);
   const [chatSearchOpen, setChatSearchOpen] = useState(false);
@@ -277,6 +281,8 @@ export default function ChatThread({
     setSelectedMsgIds(new Set());
     setActionMenu(null);
     setDeleteTargetMsgs([]);
+    setEditTargetMsg(null);
+    setEditText('');
     setChatSearchOpen(false);
     setChatSearchQuery('');
     setActiveMatchIdx(0);
@@ -379,7 +385,22 @@ export default function ChatThread({
   const forwardableSelectedMessages = selectedMessagesList.filter(
     (m) => m.direction !== 'internal' && m.sender !== 'internal_note'
   );
-  const canDeleteForEveryone = deleteTargetMsgs.some((m) => m.direction === 'outbound' && !isSelectedIg && selectedChat?.transport !== 'cloud_api');
+  const canDeleteForEveryone =
+    deleteTargetMsgs.length > 0 &&
+    !isSelectedIg &&
+    selectedChat?.transport !== 'cloud_api' &&
+    deleteTargetMsgs.every(
+      (m) => m.direction === 'outbound' && m.sender !== 'internal_note' && Boolean(m.message_id)
+    );
+
+  const canEditMessage = (m) => {
+    if (!m || m.deleted_at) return false;
+    if (isSelectedIg || selectedChat?.transport === 'cloud_api') return false;
+    if (m.direction !== 'outbound' || m.sender === 'internal_note' || !m.message_id) return false;
+    if (m.media_url || (m.message_type && m.message_type !== 'text')) return false;
+    const sentMs = m.message_timestamp ? new Date(m.message_timestamp).getTime() : 0;
+    return sentMs > 0 && Date.now() - sentMs <= 15 * 60 * 1000;
+  };
 
   const handleComposerSubmit = async (e) => {
     e?.preventDefault();
@@ -453,15 +474,35 @@ export default function ChatThread({
     messagesEndRef?.current?.scrollIntoView({ behavior: 'smooth' });
   };
 
-  const handleConfirmDelete = async () => {
+  const handleConfirmDelete = async (forEveryone) => {
     if (!deleteTargetMsgs.length || !onDeleteMessages) return;
     setDeletingMsgs(true);
     try {
-      await onDeleteMessages(deleteTargetMsgs, canDeleteForEveryone ? deleteForEveryone : false);
+      await onDeleteMessages(deleteTargetMsgs, Boolean(forEveryone && canDeleteForEveryone));
       setDeleteTargetMsgs([]);
       exitSelectMode();
     } finally {
       setDeletingMsgs(false);
+    }
+  };
+
+  const handleConfirmEdit = async (e) => {
+    e?.preventDefault();
+    const trimmed = editText.trim();
+    if (!editTargetMsg || !trimmed || !onEditMessage || savingEdit) return;
+    if (trimmed === String(editTargetMsg.message_text || '').trim()) {
+      setEditTargetMsg(null);
+      return;
+    }
+    setSavingEdit(true);
+    try {
+      await onEditMessage(editTargetMsg, trimmed);
+      setEditTargetMsg(null);
+      setEditText('');
+    } catch {
+      // toast shown by parent handler
+    } finally {
+      setSavingEdit(false);
     }
   };
 
@@ -1035,6 +1076,24 @@ export default function ChatThread({
           const isSelected = groupItems.every((m) => selectedMsgIds.has(m.id));
           const isDeleted = !isAlbum && Boolean(msg.deleted_at);
           const isHighlighted = groupItems.some((m) => highlightedMsgId === m.id);
+          const singleMime = mediaTypeOf(msg);
+          const isSingleImage = !isAlbum && !isDeleted && Boolean(msg.media_url) && (msg.message_type === 'image' || singleMime.startsWith('image/'));
+          const isSingleVideo = !isAlbum && !isDeleted && Boolean(msg.media_url) && (msg.message_type === 'video' || singleMime.startsWith('video/'));
+          const isTightMediaBubble = !isDeleted && (isAlbum || isSingleImage || isSingleVideo);
+          const hasMediaCaption = Boolean(msg.message_text && String(msg.message_text).trim());
+          const overlayTimestampOnMedia = !isDeleted && !isInternalNote && !hasMediaCaption && (isAlbum || isSingleImage);
+          const showEditedBadge = groupItems.some((m) => Boolean(m.edited_at));
+
+          const renderTicks = (overlay = false) => {
+            if (!isOutbound || isInternalNote) return null;
+            if (timeMsg.status === 'read') {
+              return <CheckCheck className={`w-3.5 h-3.5 ${overlay ? 'text-[#53BDEB]' : 'text-[#0095F6] dark:text-[#53BDEB]'}`} />;
+            }
+            if (timeMsg.status === 'delivered') {
+              return <CheckCheck className={`w-3.5 h-3.5 ${overlay ? 'text-white/90' : 'text-slate-500 dark:text-emerald-200/80'}`} />;
+            }
+            return <Check className={`w-3.5 h-3.5 ${overlay ? 'text-white/90' : 'text-slate-500 dark:text-emerald-200/80'}`} />;
+          };
 
           return (
             <React.Fragment key={entry.id || msg.id}>
@@ -1084,7 +1143,7 @@ export default function ChatThread({
                 onTouchStart={(e) => handleTouchStartBubble(e, msg)}
                 onTouchMove={handleTouchMoveBubble}
                 onTouchEnd={(e) => handleTouchEndBubble(e, msg)}
-                className={`group relative ${isAlbum ? 'max-w-[85%] sm:max-w-[300px]' : 'max-w-[80%] sm:max-w-md'} min-w-[96px] rounded-2xl px-3 py-2 shadow-sm text-xs leading-relaxed break-words ${
+                className={`group relative ${isAlbum ? 'max-w-[85%] sm:max-w-[300px]' : 'max-w-[80%] sm:max-w-md'} min-w-[96px] rounded-2xl ${isTightMediaBubble ? 'p-1' : 'px-3 py-2'} shadow-sm text-xs leading-relaxed break-words ${
                   isDeleted
                     ? 'bg-white/80 dark:bg-[#202C33]/70 text-slate-500 dark:text-slate-400 border border-slate-200/70 dark:border-slate-700 italic'
                     : isInternalNote
@@ -1136,7 +1195,7 @@ export default function ChatThread({
 
                 {/* Sender tag for outbound */}
                 {isOutbound && !isInternalNote && (
-                  <div className="flex items-center gap-1 text-[10px] font-semibold text-emerald-800/80 dark:text-emerald-200/90 mb-0.5 pr-6">
+                  <div className={`flex items-center gap-1 text-[10px] font-semibold text-emerald-800/80 dark:text-emerald-200/90 mb-0.5 pr-6 ${isTightMediaBubble ? 'px-2 pt-1' : ''}`}>
                     {msg.sender === 'ai_bot' ? <Bot className="w-3 h-3" /> : <User className="w-3 h-3" />}
                     <span>
                       {msg.sender === 'ai_bot'
@@ -1152,7 +1211,7 @@ export default function ChatThread({
 
                 {/* Forwarded Tag */}
                 {msg.is_forwarded && (
-                  <div className={`flex items-center gap-1 text-[10px] italic mb-1 ${isOutbound ? 'text-emerald-800/75 dark:text-emerald-200/80' : 'text-slate-400'}`}>
+                  <div className={`flex items-center gap-1 text-[10px] italic mb-1 ${isTightMediaBubble ? 'px-2 pt-0.5' : ''} ${isOutbound ? 'text-emerald-800/75 dark:text-emerald-200/80' : 'text-slate-400'}`}>
                     <Forward className="w-3 h-3" />
                     <span>Forwarded</span>
                   </div>
@@ -1167,7 +1226,7 @@ export default function ChatThread({
                       e.stopPropagation();
                       scrollToMessageRef(msg.reply_to_message_id);
                     }}
-                    className={`w-full text-left mb-1.5 px-2.5 py-1.5 rounded-xl border-l-4 transition cursor-pointer ${
+                    className={`w-full text-left mb-1 px-2.5 py-1.5 rounded-xl border-l-4 transition cursor-pointer ${
                       isOutbound
                         ? 'bg-black/5 hover:bg-black/10 border-emerald-600 text-slate-800 dark:bg-black/25 dark:hover:bg-black/30 dark:border-emerald-300 dark:text-emerald-50'
                         : 'bg-slate-100 dark:bg-slate-800/80 border-emerald-500 text-slate-700 dark:text-slate-200 hover:bg-slate-200/70'
@@ -1183,8 +1242,8 @@ export default function ChatThread({
                 )}
 
                 {isAlbum ? (
-                  <div className="mb-1.5 w-[224px] sm:w-[264px]">
-                    <div className="grid grid-cols-2 gap-1 rounded-xl overflow-hidden">
+                  <div className={`relative w-[236px] sm:w-[276px] ${hasMediaCaption ? 'mb-1' : 'mb-0'}`}>
+                    <div className="grid grid-cols-2 gap-0.5 rounded-xl overflow-hidden">
                       {groupItems.slice(0, 4).map((item, imgIdx) => {
                         const extraCount = groupItems.length - 4;
                         const isThreeLast = groupItems.length === 3 && imgIdx === 2;
@@ -1241,9 +1300,16 @@ export default function ChatThread({
                         );
                       })}
                     </div>
+                    {overlayTimestampOnMedia && (
+                      <div className="pointer-events-none absolute bottom-1.5 right-1.5 z-20 flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-black/55 backdrop-blur-[2px] text-[10px] text-white shadow-xs">
+                        {showEditedBadge && <span className="opacity-85">Edited</span>}
+                        <span>{formatTime(timeMsg.message_timestamp)}</span>
+                        {renderTicks(true)}
+                      </div>
+                    )}
                   </div>
                 ) : msg.media_url && (
-                  <div className="mb-1.5 w-full">
+                  <div className={isTightMediaBubble ? (hasMediaCaption ? 'mb-1 w-full' : 'mb-0 w-full') : 'mb-1.5 w-full'}>
                     {msg.message_type === 'audio' || mediaTypeOf(msg).startsWith('audio/') ? (
                       <div className="py-1 min-w-[230px] space-y-1.5" onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center justify-between gap-2 text-[11px] font-semibold opacity-80">
@@ -1262,8 +1328,8 @@ export default function ChatThread({
                           Your browser does not support audio playback.
                         </audio>
                       </div>
-                    ) : msg.message_type === 'video' || mediaTypeOf(msg).startsWith('video/') ? (
-                      <div className="relative rounded-xl overflow-hidden max-h-60 max-w-xs border border-black/5 bg-black/10">
+                    ) : isSingleVideo ? (
+                      <div className="relative rounded-xl overflow-hidden max-h-60 w-[236px] sm:w-[276px] bg-black/15">
                         <video
                           src={msg.media_url}
                           className="w-full max-h-60 object-cover rounded-xl"
@@ -1282,13 +1348,22 @@ export default function ChatThread({
                         className="block w-full text-left"
                         title="Open attachment"
                       >
-                        {msg.message_type === 'image' || mediaTypeOf(msg).startsWith('image/') ? (
-                          <img
-                            src={msg.media_url}
-                            alt={msg.message_text || 'Attachment'}
-                            className="rounded-xl max-h-64 w-auto object-cover border border-black/5 shadow-sm"
-                            loading="lazy"
-                          />
+                        {isSingleImage ? (
+                          <div className="relative rounded-xl overflow-hidden w-[228px] sm:w-[268px] bg-black/5">
+                            <img
+                              src={msg.media_url}
+                              alt={msg.message_text || 'Attachment'}
+                              className="block max-h-64 w-full object-cover"
+                              loading="lazy"
+                            />
+                            {overlayTimestampOnMedia && (
+                              <div className="pointer-events-none absolute bottom-1.5 right-1.5 z-10 flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-black/55 backdrop-blur-[2px] text-[10px] text-white shadow-xs">
+                                {showEditedBadge && <span className="opacity-85">Edited</span>}
+                                <span>{formatTime(timeMsg.message_timestamp)}</span>
+                                {renderTicks(true)}
+                              </div>
+                            )}
+                          </div>
                         ) : (
                           <span
                             className={`flex items-center gap-2 px-2.5 py-2 rounded-xl border transition-colors ${
@@ -1310,32 +1385,25 @@ export default function ChatThread({
                 )}
 
                 {msg.message_text && (
-                  <div className="whitespace-pre-wrap break-words">{renderHighlightedText(msg.message_text)}</div>
+                  <div className={`whitespace-pre-wrap break-words ${isTightMediaBubble ? 'px-2 pt-1' : ''}`}>{renderHighlightedText(msg.message_text)}</div>
                 )}
 
                 {/* Status & Timestamp */}
-                <div
-                  className={`flex items-center justify-end gap-1 text-[10px] mt-0.5 ${
-                    isInternalNote
-                      ? 'text-amber-700/80 dark:text-amber-300/80'
-                      : isOutbound
-                        ? 'text-slate-500 dark:text-emerald-100/80'
-                        : 'text-slate-400'
-                  }`}
-                >
-                  <span>{isInternalNote ? `Private · ${formatTime(timeMsg.message_timestamp)}` : formatTime(timeMsg.message_timestamp)}</span>
-                  {isOutbound && !isInternalNote && (
-                    <span>
-                      {timeMsg.status === 'read' ? (
-                        <CheckCheck className="w-3.5 h-3.5 text-[#0095F6] dark:text-[#53BDEB]" /> // WhatsApp Blue Ticks
-                      ) : timeMsg.status === 'delivered' ? (
-                        <CheckCheck className="w-3.5 h-3.5 text-slate-500 dark:text-emerald-200/80" />
-                      ) : (
-                        <Check className="w-3.5 h-3.5 text-slate-500 dark:text-emerald-200/80" />
-                      )}
-                    </span>
-                  )}
-                </div>
+                {!overlayTimestampOnMedia && (
+                  <div
+                    className={`flex items-center justify-end gap-1 text-[10px] mt-0.5 ${isTightMediaBubble ? 'px-2 pb-1' : ''} ${
+                      isInternalNote
+                        ? 'text-amber-700/80 dark:text-amber-300/80'
+                        : isOutbound
+                          ? 'text-slate-500 dark:text-emerald-100/80'
+                          : 'text-slate-400'
+                    }`}
+                  >
+                    {showEditedBadge && <span className="opacity-75">Edited ·</span>}
+                    <span>{isInternalNote ? `Private · ${formatTime(timeMsg.message_timestamp)}` : formatTime(timeMsg.message_timestamp)}</span>
+                    {renderTicks(false)}
+                  </div>
+                )}
                   </>
                 )}
               </div>
@@ -1617,7 +1685,6 @@ export default function ChatThread({
             type="button"
             disabled={selectedMessagesList.length === 0}
             onClick={() => {
-              setDeleteForEveryone(true);
               setDeleteTargetMsgs(selectedMessagesList);
             }}
             className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-600 dark:text-rose-400 hover:bg-rose-100 disabled:opacity-40 text-xs font-semibold transition cursor-pointer"
@@ -2036,6 +2103,21 @@ export default function ChatThread({
                 <span>Copy text</span>
               </button>
             )}
+            {(!actionMenu.items || actionMenu.items.length === 1) && canEditMessage(actionMenu.msg) && onEditMessage && (
+              <button
+                type="button"
+                onClick={() => {
+                  const target = actionMenu.msg;
+                  setActionMenu(null);
+                  setEditTargetMsg(target);
+                  setEditText(target.message_text || '');
+                }}
+                className="w-full flex items-center gap-2.5 px-3.5 py-2.5 sm:py-2 text-left text-xs font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-zinc-800 rounded-lg sm:rounded-none transition cursor-pointer"
+              >
+                <Pencil className="w-4 h-4 text-emerald-600" />
+                <span>Edit</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {
@@ -2054,7 +2136,6 @@ export default function ChatThread({
               onClick={() => {
                 const targets = actionMenu.items || [actionMenu.msg];
                 setActionMenu(null);
-                setDeleteForEveryone(true);
                 setDeleteTargetMsgs(targets);
               }}
               className="w-full flex items-center gap-2.5 px-3.5 py-2.5 sm:py-2 text-left text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 rounded-lg sm:rounded-none transition cursor-pointer"
@@ -2066,7 +2147,7 @@ export default function ChatThread({
         </>
       )}
 
-      {/* Delete Confirmation Modal */}
+      {/* Delete Confirmation Modal (WhatsApp-style clear action buttons) */}
       <Modal
         open={deleteTargetMsgs.length > 0}
         onClose={() => !deletingMsgs && setDeleteTargetMsgs([])}
@@ -2077,39 +2158,81 @@ export default function ChatThread({
         <div className="space-y-4">
           <p className="text-xs text-slate-600 dark:text-zinc-300">
             {canDeleteForEveryone
-              ? 'Choose whether to revoke sent messages on the customer’s WhatsApp too, or remove them from CRM only.'
-              : 'This removes the selected message content from CRM chat history.'}
+              ? 'You can delete these messages for everyone on WhatsApp, or remove them from CRM only.'
+              : deleteTargetMsgs.length > 1 && deleteTargetMsgs.some((m) => m.direction === 'outbound')
+                ? 'Customer messages cannot be deleted for everyone, so these selected messages can only be deleted for you in CRM.'
+                : 'This removes the selected message from CRM chat history for your team.'}
           </p>
-          {canDeleteForEveryone && (
-            <label className="flex items-start gap-2.5 p-3 rounded-xl bg-slate-50 dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 cursor-pointer text-xs">
-              <input
-                type="checkbox"
-                checked={deleteForEveryone}
-                onChange={(e) => setDeleteForEveryone(e.target.checked)}
-                className="mt-0.5 rounded text-rose-600 focus:ring-rose-500/20 border-slate-300"
-              />
-              <div>
-                <span className="font-semibold text-slate-800 dark:text-zinc-100">Delete for everyone on WhatsApp</span>
-                <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
-                  Revokes your sent messages from the customer&apos;s phone (QR sessions).
-                </p>
-              </div>
-            </label>
-          )}
-          <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-zinc-800">
-            <Button type="button" variant="ghost" onClick={() => setDeleteTargetMsgs([])} disabled={deletingMsgs}>
-              Cancel
+          <div className="flex flex-col gap-2 pt-2 border-t border-slate-100 dark:border-zinc-800">
+            {canDeleteForEveryone && (
+              <Button
+                type="button"
+                onClick={() => handleConfirmDelete(true)}
+                disabled={deletingMsgs}
+                className="w-full justify-center !bg-rose-600 hover:!bg-rose-700"
+              >
+                {deletingMsgs ? 'Deleting...' : 'Delete for everyone'}
+              </Button>
+            )}
+            <Button
+              type="button"
+              variant={canDeleteForEveryone ? 'outline' : 'primary'}
+              onClick={() => handleConfirmDelete(false)}
+              disabled={deletingMsgs}
+              className={`w-full justify-center ${
+                canDeleteForEveryone
+                  ? '!border-rose-200 !text-rose-600 hover:!bg-rose-50 dark:!border-rose-800 dark:!text-rose-400 dark:hover:!bg-rose-950/30'
+                  : '!bg-rose-600 hover:!bg-rose-700'
+              }`}
+            >
+              {deletingMsgs ? 'Deleting...' : 'Delete for me'}
             </Button>
             <Button
               type="button"
-              onClick={handleConfirmDelete}
+              variant="ghost"
+              onClick={() => setDeleteTargetMsgs([])}
               disabled={deletingMsgs}
-              className="!bg-rose-600 hover:!bg-rose-700"
+              className="w-full justify-center"
             >
-              {deletingMsgs ? 'Deleting...' : 'Delete'}
+              Cancel
             </Button>
           </div>
         </div>
+      </Modal>
+
+      {/* Edit Message Modal */}
+      <Modal
+        open={Boolean(editTargetMsg)}
+        onClose={() => !savingEdit && setEditTargetMsg(null)}
+        title="Edit message"
+        size="sm"
+        zIndex="z-[70]"
+      >
+        <form onSubmit={handleConfirmEdit} className="space-y-3">
+          <textarea
+            value={editText}
+            onChange={(e) => setEditText(e.target.value)}
+            rows={4}
+            autoFocus
+            placeholder="Edit your message..."
+            className="w-full rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-sm text-slate-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500"
+          />
+          <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+            Updates your message on the customer&apos;s WhatsApp as well (supported within 15 minutes of sending).
+          </p>
+          <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-zinc-800">
+            <Button type="button" variant="ghost" onClick={() => setEditTargetMsg(null)} disabled={savingEdit}>
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              disabled={savingEdit || !editText.trim()}
+              className="!bg-emerald-600 hover:!bg-emerald-700"
+            >
+              {savingEdit ? 'Saving...' : 'Save'}
+            </Button>
+          </div>
+        </form>
       </Modal>
     </div>
   );

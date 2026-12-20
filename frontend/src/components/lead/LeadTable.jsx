@@ -1,5 +1,5 @@
 import React from 'react';
-import { Eye, Trash2, Edit2, MessageSquare, UserX } from 'lucide-react';
+import { Eye, Trash2, Edit2, MessageSquare, UserX, User, ArrowRightLeft } from 'lucide-react';
 import { formatRelativeDate, formatDate, daysUntil, dueLabel } from '../../utils/formatters';
 import { LeadStageBadge, LeadPriorityBadge } from '../common/StatusBadge.jsx';
 import { SkeletonTableRows } from '../common/Skeleton.jsx';
@@ -26,6 +26,7 @@ export default function LeadTable({
   onEdit,
   onDelete,
   onNotALead,
+  onTransfer,
   onOpenChat,
   onStageChange,
   selectedIds,
@@ -127,7 +128,19 @@ export default function LeadTable({
                   )}
                 </Td>
                 {!isTeamMember && <Td className="text-slate-500 dark:text-zinc-400">{l.source}</Td>}
-                {!isTeamMember && <Td className="text-slate-500 dark:text-zinc-400">{l.assignedTo || '-'}</Td>}
+                {!isTeamMember && (
+                  <Td className="text-slate-500 dark:text-zinc-400">
+                    <div>{l.assignedTo || '-'}</div>
+                    {l.pendingTransfer && (
+                      <div
+                        className="inline-flex items-center gap-1 mt-0.5 px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 text-[10px] font-semibold"
+                        title={`Pending transfer: ${l.pendingTransfer.reason}`}
+                      >
+                        <span>&#9203; &rarr; {l.pendingTransfer.toUserName || 'Open Pool'}</span>
+                      </div>
+                    )}
+                  </Td>
+                )}
                 <Td>{getFollowUpDisplay(l.nextFollowUpDate)}</Td>
                 <Td className="text-slate-500 dark:text-zinc-400 text-xs">{formatRelativeDate(l.createdAt)}</Td>
                 <Td><LeadPriorityBadge priority={l.priority} stage={l.stage} /></Td>
@@ -167,6 +180,16 @@ export default function LeadTable({
                     {canEdit && (
                       <button onClick={() => onEdit(l)} className="btn-icon text-slate-400 dark:text-zinc-500 hover:text-slate-700 dark:hover:text-zinc-300" title="Edit Lead">
                         <Edit2 size={14} />
+                      </button>
+                    )}
+                    {canEdit && onTransfer && !l.pendingTransfer && !l.convertedBookingId && !['Won', 'Lost'].includes(l.stage) && (
+                      <button
+                        type="button"
+                        onClick={() => onTransfer(l)}
+                        className="btn-icon text-indigo-600 hover:bg-indigo-50 dark:text-indigo-400 dark:hover:bg-indigo-950/30"
+                        title="Transfer Lead"
+                      >
+                        <ArrowRightLeft size={14} />
                       </button>
                     )}
                     {canEdit && onNotALead && !l.convertedBookingId && (
@@ -263,7 +286,7 @@ export default function LeadTable({
               </span>
             </div>
 
-            {(l.departureDate || l.travelers) && (
+            {(l.departureDate || l.travelers || !isTeamMember || l.pendingTransfer) && (
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500 dark:text-zinc-400">
                 {l.departureDate && (
                   <span>
@@ -273,6 +296,29 @@ export default function LeadTable({
                 {l.travelers && (
                   <span>
                     👥 {l.travelers} {Number(l.travelers) === 1 ? 'Traveler' : 'Travelers'}
+                  </span>
+                )}
+                {!isTeamMember && (
+                  l.assignedTo?.trim() ? (
+                    <span
+                      className="inline-flex items-center gap-1 text-slate-600 dark:text-zinc-300 font-medium max-w-[140px]"
+                      title={`Assigned to ${l.assignedTo}`}
+                    >
+                      <User size={11} className="shrink-0 text-slate-400" />
+                      <span className="truncate">{l.assignedTo}</span>
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 font-semibold text-[10px]">
+                      Unassigned
+                    </span>
+                  )
+                )}
+                {l.pendingTransfer && (
+                  <span
+                    className="inline-flex items-center px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 font-semibold text-[10px]"
+                    title={l.pendingTransfer.reason}
+                  >
+                    &#9203; &rarr; {l.pendingTransfer.toUserName || 'Open Pool'}
                   </span>
                 )}
               </div>
@@ -291,9 +337,9 @@ export default function LeadTable({
                     <Trash2 size={16} />
                   </button>
                 )}
-                <div className="text-[11px] text-slate-400 truncate">
-                  {l.source && <span className="mr-2">Via {l.source}</span>}
-                  {l.nextFollowUpDate && <span>Follow-up: {getFollowUpDisplay(l.nextFollowUpDate)}</span>}
+                <div className="text-[11px] text-slate-400 flex items-center gap-1.5 min-w-0">
+                  {l.source && <span className="truncate">Via {l.source}</span>}
+                  {l.nextFollowUpDate && <span className="shrink-0">· {getFollowUpDisplay(l.nextFollowUpDate)}</span>}
                 </div>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
@@ -312,6 +358,17 @@ export default function LeadTable({
                     title="Open WhatsApp Chat"
                   >
                     <MessageSquare size={16} />
+                  </button>
+                )}
+                {canEdit && onTransfer && !l.pendingTransfer && !l.convertedBookingId && !['Won', 'Lost'].includes(l.stage) && (
+                  <button
+                    type="button"
+                    onClick={() => onTransfer(l)}
+                    className="p-1.5 rounded-lg text-indigo-600 hover:bg-indigo-50 dark:text-indigo-400 dark:hover:bg-indigo-950/30 transition min-h-[36px] min-w-[36px] flex items-center justify-center cursor-pointer"
+                    title="Transfer Lead"
+                    aria-label="Transfer Lead"
+                  >
+                    <ArrowRightLeft size={16} />
                   </button>
                 )}
                 {canEdit && onNotALead && !l.convertedBookingId && (

@@ -672,6 +672,24 @@ async function deleteMessages(req, res, next) {
   }
 }
 
+async function editMessage(req, res, next) {
+  try {
+    const { chatId, messageId } = req.params;
+    const { messageText } = req.body || {};
+    const chat = await whatsappWebRepository.findChatById(req.user.tenantId, chatId);
+    if (!chat) return res.status(404).json({ message: 'Chat not found' });
+
+    const message = await whatsappSendService.editMessage(req.user.tenantId, {
+      chat,
+      dbMessageId: messageId,
+      newText: messageText,
+    });
+    res.json({ success: true, message });
+  } catch (err) {
+    next(err);
+  }
+}
+
 async function addInternalNote(req, res, next) {
   try {
     const { chatId } = req.params;
@@ -755,6 +773,7 @@ module.exports = {
   sendMessage,
   forwardMessages,
   deleteMessages,
+  editMessage,
   addInternalNote,
   pinChat,
   markChatUnread,
