@@ -58,32 +58,32 @@ export default function WhoItsFor() {
           intro="Agencies, tour operators, solo consultants and small teams each get the pipeline, quotes and permissions they need."
         />
 
-        <ul className="mt-[clamp(40px,5vw,80px)] grid grid-cols-1 md:grid-cols-2 gap-4 lg:gap-6">
+        <p className="mt-6 text-[12px] uppercase tracking-wider text-ink-600 md:hidden">Swipe to explore →</p>
+        <ul className="mt-3 md:mt-[clamp(28px,4vw,64px)] flex overflow-x-auto snap-x snap-mandatory gap-3.5 -mx-5 px-5 pb-2 no-scrollbar md:grid md:grid-cols-2 md:overflow-visible md:mx-0 md:px-0 md:pb-0 sm:gap-4 lg:gap-6">
           {featured.map((p) => {
             const c = CARD[p.slug];
             const Icon = c.icon;
             return (
-              <li key={p.slug}>
+              <li key={p.slug} className="min-w-[82vw] sm:min-w-[58vw] md:min-w-0 snap-center shrink-0">
                 <Link
                   href={`/solutions/${p.slug}`}
                   data-cursor="View"
-                  className={`group h-full flex flex-col rounded-2xl p-6 lg:p-8 transition-transform duration-500 hover:-translate-y-1 ${c.tone}`}
+                  className={`group h-full flex flex-col rounded-2xl p-5 sm:p-6 lg:p-8 transition-transform duration-500 hover:-translate-y-1 ${c.tone}`}
                 >
                   <div className="flex items-start justify-between gap-4" aria-hidden="true">
-                    <span className="grid place-items-center h-11 w-11 shrink-0 rounded-full bg-current/10">
+                    <span className="grid place-items-center h-10 w-10 sm:h-11 sm:w-11 shrink-0 rounded-full bg-current/10">
                       <Icon className="w-5 h-5" strokeWidth={1.75} />
                     </span>
-                    <span className={`min-w-0 rounded-xl px-3 py-2 text-right text-[13px] leading-tight ${c.chipTone}`}>
+                    <span className={`min-w-0 rounded-xl px-3 py-1.5 sm:py-2 text-right text-[13px] leading-tight ${c.chipTone}`}>
                       <span className="block truncate opacity-80">{c.chip[0]}</span>
                       <span className="block font-medium tabular-nums">{c.chip[1]}</span>
                     </span>
                   </div>
-                  {/* One title, one line: the card's whole accessible name */}
-                  <h3 className="mt-8 lg:mt-12 flex items-center gap-2 font-display text-[clamp(24px,2.2vw,34px)] leading-[1.1] tracking-[-0.03em]">
+                  <h3 className="mt-6 sm:mt-8 lg:mt-10 flex items-center gap-2 font-display text-[clamp(22px,2.2vw,34px)] leading-[1.1] tracking-[-0.03em]">
                     {p.label}
                     <ArrowUpRight className="w-5 h-5 shrink-0 transition-transform duration-500 group-hover:translate-x-1 group-hover:-translate-y-1" strokeWidth={1.5} aria-hidden="true" />
                   </h3>
-                  <p className={`mt-2 text-[16px] leading-relaxed max-w-[46ch] ${c.sub}`}>{c.line}</p>
+                  <p className={`mt-2 text-[15px] sm:text-[16px] leading-relaxed max-w-[46ch] ${c.sub}`}>{c.line}</p>
                 </Link>
               </li>
             );

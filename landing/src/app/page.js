@@ -24,7 +24,7 @@ import { withSeo } from "@/lib/seoOverrides";
 
 const HOME_TITLE = "Travel CRM for Travel Agencies & Tour Operators | EzzySync";
 const HOME_DESCRIPTION =
-  "Travel CRM for Indian agencies and tour operators: WhatsApp leads, day-wise itineraries, GST quotes and payment tracking in one place. Start a free trial.";
+  "Travel CRM for Indian agencies and tour operators: WhatsApp leads, day-wise itineraries, branded quotes and payment tracking in one place. Start a free trial.";
 
 export const metadata = withSeo("/", {
   title: HOME_TITLE,
@@ -81,14 +81,14 @@ export default function Home() {
       "operatingSystem": "Web",
       "url": SITE_URL,
       "featureList": [
-        "Official Meta WhatsApp Cloud API integration",
+        "Shared WhatsApp inbox (QR Web & Cloud API)",
         "Day-wise travel itinerary builder with PDF",
-        "GST quotations and invoices (SAC 998555)",
+        "Branded quotations and invoices with agency GSTIN",
         "Lead management and follow-up pipeline",
         "Hotel and driver service vouchers",
-        "Razorpay milestone payment sync"
+        "Advance and balance payment ledger"
       ],
-      "description": "Travel CRM software for tour operators and travel agents in India. Capture WhatsApp leads, generate day-wise itineraries, issue GST quotations, and track bookings.",
+      "description": "Travel CRM software for tour operators and travel agents in India. Capture WhatsApp leads, generate day-wise itineraries, issue branded quotations, and track bookings.",
       "offers": {
         "@type": "AggregateOffer",
         "priceCurrency": "INR",

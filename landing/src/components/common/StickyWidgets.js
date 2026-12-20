@@ -102,7 +102,7 @@ export default function StickyWidgets({ crmUrl }) {
       <div
         data-sticky-cta
         aria-hidden={!phoneShown}
-        className={`md:hidden fixed inset-x-0 bottom-0 z-50 flex items-center gap-2 bg-paper/95 backdrop-blur border-t border-line pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+        className={`md:hidden fixed inset-x-0 bottom-0 z-50 flex items-center gap-2.5 bg-paper/95 backdrop-blur border-t border-line shadow-[0_-4px_20px_rgba(0,0,0,0.06)] py-2 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pb-[max(0.5rem,env(safe-area-inset-bottom))] transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
           phoneShown ? "" : "translate-y-full pointer-events-none"
         }`}
       >

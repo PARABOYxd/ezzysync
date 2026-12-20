@@ -25,22 +25,20 @@ import { usePathname } from "next/navigation";
  * stay out of the critical JavaScript for every page.
  */
 
-let lenis = null;
 let motionLib = null;
 
 async function loadMotion() {
   if (motionLib) return motionLib;
-  const [{ gsap }, { ScrollTrigger }, { SplitText }, { CustomEase }, { default: Lenis }] = await Promise.all([
+  const [{ gsap }, { ScrollTrigger }, { SplitText }, { CustomEase }] = await Promise.all([
     import("gsap"),
     import("gsap/ScrollTrigger"),
     import("gsap/SplitText"),
     import("gsap/CustomEase"),
-    import("lenis"),
   ]);
   gsap.registerPlugin(ScrollTrigger, SplitText, CustomEase);
   CustomEase.create("studio", "0.22, 1, 0.36, 1");
   ScrollTrigger.config({ ignoreMobileResize: true });
-  motionLib = { gsap, ScrollTrigger, SplitText, Lenis };
+  motionLib = { gsap, ScrollTrigger, SplitText };
   return motionLib;
 }
 
@@ -60,66 +58,56 @@ function setupReveals({ gsap, ScrollTrigger, SplitText }, root, pending) {
     return tween;
   };
 
-  gsap.utils.toArray("[data-split]", root).forEach((el) => {
-    SplitText.create(el, {
-      type: "lines",
-      mask: "lines",
-      linesClass: "split-line",
-      autoSplit: true,
-      onSplit(self) {
-        if (!belowFold(el)) return undefined;
-        return track(
-          gsap.from(self.lines, {
-            yPercent: 130,
-            duration: 0.9,
-            ease: "studio",
-            stagger: 0.08,
-            scrollTrigger: { trigger: el, start, once: true },
-          }),
-          el
-        );
-      },
+  if (window.innerWidth >= 768) {
+    gsap.utils.toArray("[data-split]", root).forEach((el) => {
+      SplitText.create(el, {
+        type: "lines",
+        mask: "lines",
+        linesClass: "split-line",
+        autoSplit: true,
+        onSplit(self) {
+          if (!belowFold(el)) return undefined;
+          return track(
+            gsap.from(self.lines, {
+              yPercent: 110,
+              duration: 0.55,
+              ease: "studio",
+              stagger: 0.05,
+              scrollTrigger: { trigger: el, start, once: true },
+            }),
+            el
+          );
+        },
+      });
     });
-  });
+  }
 
   gsap.utils.toArray('[data-reveal="media"]', root).forEach((el) => {
     if (!belowFold(el)) return;
     track(
       gsap.fromTo(
         el,
-        { clipPath: "inset(8% 6% 8% 6% round 16px)" },
+        { opacity: 0.85, y: 16 },
         {
-          clipPath: "inset(0% 0% 0% 0% round 16px)",
-          duration: 1.1,
+          opacity: 1,
+          y: 0,
+          duration: 0.5,
           ease: "studio",
-          clearProps: "clipPath",
+          clearProps: "opacity,transform",
           scrollTrigger: { trigger: el, start: "top 92%", once: true },
         }
       ),
       el
     );
-    const zoom = el.querySelector("[data-zoom]");
-    if (zoom) {
-      track(
-        gsap.fromTo(zoom, { scale: 1.08 }, {
-          scale: 1,
-          duration: 1.3,
-          ease: "studio",
-          clearProps: "transform",
-          scrollTrigger: { trigger: el, start: "top 92%", once: true },
-        }),
-        el
-      );
-    }
   });
 
   gsap.utils.toArray('[data-reveal="fade"]', root).forEach((el) => {
     if (!belowFold(el)) return;
     track(
       gsap.from(el, {
-        y: 24,
+        y: 16,
         opacity: 0,
-        duration: 0.8,
+        duration: 0.45,
         ease: "studio",
         clearProps: "opacity,transform",
         scrollTrigger: { trigger: el, start, once: true },
@@ -132,29 +120,16 @@ function setupReveals({ gsap, ScrollTrigger, SplitText }, root, pending) {
     if (!belowFold(el)) return;
     track(
       gsap.from(el.children, {
-        y: 20,
+        y: 14,
         opacity: 0,
-        duration: 0.7,
+        duration: 0.45,
         ease: "studio",
-        stagger: 0.06,
+        stagger: 0.04,
         clearProps: "opacity,transform",
         scrollTrigger: { trigger: el, start, once: true },
       }),
       el
     );
-  });
-
-  // Parallax only where there is room for it; on phones it only adds jank.
-  const mm = gsap.matchMedia();
-  mm.add("(min-width: 768px)", () => {
-    gsap.utils.toArray("[data-parallax]", root).forEach((el) => {
-      const amount = parseFloat(el.dataset.parallax) || -10;
-      gsap.fromTo(el, { yPercent: -amount / 2 }, {
-        yPercent: amount / 2,
-        ease: "none",
-        scrollTrigger: { trigger: el.parentElement || el, start: "top bottom", end: "bottom top", scrub: true },
-      });
-    });
   });
 
   // Safety net: finish any reveal that is on screen but never started.
@@ -178,7 +153,6 @@ function setupReveals({ gsap, ScrollTrigger, SplitText }, root, pending) {
     ScrollTrigger.removeEventListener("scrollEnd", sweep);
     ScrollTrigger.removeEventListener("refresh", sweep);
     window.removeEventListener("beforeprint", finishAll);
-    mm.revert();
   };
 }
 
@@ -186,39 +160,14 @@ export default function MotionProvider({ children }) {
   const pathname = usePathname();
   const prevPathRef = useRef(pathname);
 
-  // Smooth scrolling, once for the whole session.
-  useEffect(() => {
-    if (prefersReducedMotion()) return;
-    let cancelled = false;
-    let cleanup = () => {};
-    loadMotion().then(({ gsap, ScrollTrigger, Lenis }) => {
-      if (cancelled) return;
-      lenis = new Lenis({ duration: 1.1, easing: (t) => 1 - Math.pow(1 - t, 4), anchors: true });
-      window.__lenis = lenis;
-      lenis.on("scroll", ScrollTrigger.update);
-      const raf = (time) => lenis.raf(time * 1000);
-      gsap.ticker.add(raf);
-      gsap.ticker.lagSmoothing(0);
-      cleanup = () => {
-        gsap.ticker.remove(raf);
-        lenis.destroy();
-        lenis = null;
-        window.__lenis = null;
-      };
-    });
-    return () => {
-      cancelled = true;
-      cleanup();
-    };
-  }, []);
-
+  // Native hardware-accelerated scrolling (no Lenis scroll hijacking).
   // Reveals, rebuilt for each page.
   useEffect(() => {
     if (prefersReducedMotion()) return;
     if (prevPathRef.current !== pathname) {
       prevPathRef.current = pathname;
       if (!window.location.hash) {
-        lenis?.scrollTo(0, { immediate: true });
+        window.scrollTo({ top: 0, behavior: "auto" });
       }
     }
     let cancelled = false;

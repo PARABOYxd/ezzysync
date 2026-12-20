@@ -18,7 +18,7 @@ export const articlesData = {
     metaTitle: "7 Best Travel Agency CRM Software in India (2026 Review)",
     metaDescription: "Seven travel agency CRMs in India compared for 2026: WhatsApp API, day-wise itineraries, GST invoicing and pricing, side by side.",
     date: "August 30, 2026",
-    readTime: "8 min read",
+    readTime: "4 min read",
     category: "Comparison",
     image: "/blog_best_crm.jpg",
     content: (
@@ -125,7 +125,7 @@ export const articlesData = {
                 <td className="p-3">Large Tour Franchises</td>
                 <td className="p-3">✓ Enterprise WhatsApp</td>
                 <td className="p-3 text-slate-400">✗ Custom Module Needed</td>
-                <td className="p-3">₹2,500+ /user/mo</td>
+                <td className="p-3">Starts ₹1,250 /user/mo</td>
               </tr>
               <tr>
                 <td className="p-3 font-semibold">7. Tutterfly CRM</td>
@@ -145,16 +145,16 @@ export const articlesData = {
 
         <div className="space-y-4 my-6">
           <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
-            <h3 className="font-bold text-slate-900 text-sm mb-1">⚡ 1-Click WhatsApp Business API & Multi-Agent Inbox</h3>
+            <h3 className="font-bold text-slate-900 text-sm mb-1">⚡ Shared WhatsApp Inbox (QR Web &amp; Business API)</h3>
             <p className="text-xs text-slate-600">Connect your agency number to receive, assign, and reply to client inquiries from a single screen. Never lose leads when an employee is on leave.</p>
           </div>
           <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
-            <h3 className="font-bold text-slate-900 text-sm mb-1">🗺️ AI Day-Wise Itinerary & Quotation Builder</h3>
+            <h3 className="font-bold text-slate-900 text-sm mb-1">🗺️ AI Day-Wise Itinerary &amp; Quotation Builder</h3>
             <p className="text-xs text-slate-600">Generate professional, branded PDF itineraries with hotel ratings, daily sightseeing, inclusions, and exclusions in under 60 seconds.</p>
           </div>
           <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
-            <h3 className="font-bold text-slate-900 text-sm mb-1">🧾 GST Compliant Travel Invoicing & Supplier Costing</h3>
-            <p className="text-xs text-slate-600">Calculate net margins on flights, hotels, and transport. Issue GST invoices and payment receipts with 1-click Razorpay payment links.</p>
+            <h3 className="font-bold text-slate-900 text-sm mb-1">🧾 Branded Travel Invoices &amp; Supplier Costing</h3>
+            <p className="text-xs text-slate-600">Calculate net margins on flights, hotels, and transport. Issue branded invoices (with agency logo, GSTIN, and UPI details) and track every advance and balance.</p>
           </div>
         </div>
 
