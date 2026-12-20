@@ -239,11 +239,13 @@ function toSecretBuffer(rawSecret) {
 
 function extractMessageSecretBase64(rawMsgContent) {
   if (!rawMsgContent || typeof rawMsgContent !== 'object') return null;
-  const unwrapped = normalizeMessageContent(rawMsgContent?.deviceSentMessage?.message || rawMsgContent) || rawMsgContent;
+  const dsmMsg = rawMsgContent?.deviceSentMessage?.message;
+  const unwrapped = normalizeMessageContent(dsmMsg || rawMsgContent) || rawMsgContent;
   const secretRaw =
     rawMsgContent?.messageContextInfo?.messageSecret ||
+    rawMsgContent?.deviceSentMessage?.messageContextInfo?.messageSecret ||
+    dsmMsg?.messageContextInfo?.messageSecret ||
     unwrapped?.messageContextInfo?.messageSecret ||
-    rawMsgContent?.deviceSentMessage?.message?.messageContextInfo?.messageSecret ||
     null;
   const buf = toSecretBuffer(secretRaw);
   return buf ? buf.toString('base64') : null;
@@ -764,25 +766,40 @@ async function initWhatsAppSession(tenantId, forceNew = false, { resetAuth = fal
           continue;
         }
 
-        const unwrappedMsg =
-          normalizeMessageContent(msg.message?.deviceSentMessage?.message || msg.message) || msg.message;
-        const protocolMsg = unwrappedMsg?.protocolMessage || null;
+        const dsmInner = msg.message?.deviceSentMessage?.message || null;
+        const unwrappedMsg = normalizeMessageContent(dsmInner || msg.message) || msg.message;
+        const directEditedWrapper =
+          msg.message?.editedMessage || dsmInner?.editedMessage || null;
+        const protocolMsg =
+          unwrappedMsg?.protocolMessage ||
+          directEditedWrapper?.message?.protocolMessage ||
+          msg.message?.protocolMessage ||
+          dsmInner?.protocolMessage ||
+          null;
         if (protocolMsg?.type === proto.Message.ProtocolMessage.Type.REVOKE && protocolMsg?.key?.id) {
           await handleRemoteRevoke(tenantId, protocolMsg.key.id);
           continue;
         }
-        if (protocolMsg?.type === proto.Message.ProtocolMessage.Type.MESSAGE_EDIT && protocolMsg?.key?.id) {
-          await handleRemoteEdit(tenantId, protocolMsg.key.id, {
+        if (protocolMsg?.type === proto.Message.ProtocolMessage.Type.MESSAGE_EDIT && (protocolMsg?.key?.id || msg.key?.id)) {
+          await handleRemoteEdit(tenantId, protocolMsg.key?.id || msg.key.id, {
             editedMessage: { message: protocolMsg.editedMessage },
           });
           continue;
         }
-        const secretEncMsg = unwrappedMsg?.secretEncryptedMessage || null;
+        const secretEncMsg =
+          unwrappedMsg?.secretEncryptedMessage ||
+          msg.message?.secretEncryptedMessage ||
+          dsmInner?.secretEncryptedMessage ||
+          null;
         if (
           secretEncMsg?.targetMessageKey?.id &&
           secretEncMsg.secretEncType === proto.Message.SecretEncryptedMessage.SecretEncType.MESSAGE_EDIT
         ) {
           await handleSecretEncryptedEdit(tenantId, sock, msg, secretEncMsg);
+          continue;
+        }
+        if (directEditedWrapper && msg.key?.id) {
+          await handleRemoteEdit(tenantId, msg.key.id, { editedMessage: directEditedWrapper });
           continue;
         }
 
@@ -909,18 +926,40 @@ async function initWhatsAppSession(tenantId, forceNew = false, { resetAuth = fal
           continue;
         }
 
-        if (update.update?.message?.editedMessage || update.update?.message?.protocolMessage?.editedMessage) {
-          await handleRemoteEdit(tenantId, targetId, update.update.message);
+        const updateRaw = update.update?.message;
+        const updateDsmInner = updateRaw?.deviceSentMessage?.message || null;
+        const updateUnwrapped = updateRaw
+          ? (normalizeMessageContent(updateDsmInner || updateRaw) || updateRaw)
+          : null;
+        const updateProtocol =
+          updateRaw?.editedMessage?.message?.protocolMessage ||
+          updateRaw?.protocolMessage ||
+          updateUnwrapped?.protocolMessage ||
+          null;
+        const editTargetId = updateProtocol?.key?.id || targetId;
+
+        if (updateProtocol?.type === proto.Message.ProtocolMessage.Type.MESSAGE_EDIT && editTargetId) {
+          await handleRemoteEdit(tenantId, editTargetId, {
+            editedMessage: { message: updateProtocol.editedMessage },
+          });
+          continue;
+        }
+        if (updateRaw?.editedMessage || updateRaw?.protocolMessage?.editedMessage) {
+          await handleRemoteEdit(tenantId, editTargetId, updateRaw);
           continue;
         }
 
-        const updateUnwrapped = update.update?.message ? normalizeMessageContent(update.update.message) : null;
+        const updateSecretEnc =
+          updateUnwrapped?.secretEncryptedMessage ||
+          updateRaw?.secretEncryptedMessage ||
+          updateDsmInner?.secretEncryptedMessage ||
+          null;
         if (
-          updateUnwrapped?.secretEncryptedMessage?.targetMessageKey?.id &&
-          updateUnwrapped.secretEncryptedMessage.secretEncType ===
+          updateSecretEnc?.targetMessageKey?.id &&
+          updateSecretEnc.secretEncType ===
             proto.Message.SecretEncryptedMessage.SecretEncType.MESSAGE_EDIT
         ) {
-          await handleSecretEncryptedEdit(tenantId, sock, { key: update.key }, updateUnwrapped.secretEncryptedMessage);
+          await handleSecretEncryptedEdit(tenantId, sock, { key: update.key }, updateSecretEnc);
         }
       }
     });
@@ -1784,6 +1823,26 @@ async function handleSecretEncryptedEdit(tenantId, sock, msg, secretEnc) {
       return null;
     }
 
+    const lidMap = sock?.signalRepository?.lidMapping;
+    const expandJids = async (jids = []) => {
+      const expanded = [];
+      for (const raw of jids) {
+        if (!raw) continue;
+        expanded.push(raw);
+        const norm = jidNormalizedUser(String(raw));
+        if (!norm) continue;
+        expanded.push(norm);
+        if (isLidUser(norm)) {
+          const pn = await lidMap?.getPNForLID?.(norm).catch(() => null);
+          if (pn) expanded.push(pn, jidNormalizedUser(pn));
+        } else {
+          const lid = await lidMap?.getLIDForPN?.(norm).catch(() => null);
+          if (lid) expanded.push(lid, jidNormalizedUser(lid));
+        }
+      }
+      return [...new Set(expanded.filter(Boolean))];
+    };
+
     const remoteJids = [
       ...(cacheEntry?.jids || []),
       dbMeta?.chat_jid,
@@ -1791,28 +1850,27 @@ async function handleSecretEncryptedEdit(tenantId, sock, msg, secretEnc) {
       msg?.key?.remoteJid,
       msg?.key?.remoteJidAlt,
       targetKey?.remoteJid,
+      targetKey?.remoteJidAlt,
       targetKey?.participant,
-    ].filter(Boolean);
+      msg?.key?.participant,
+      msg?.key?.participantAlt,
+    ];
 
-    // Resolve PN <-> LID pairs so candidate JIDs work regardless of addressing mode.
-    const lidMap = sock?.signalRepository?.lidMapping;
-    const expandedRemote = [...remoteJids];
-    for (const rj of remoteJids) {
-      const norm = jidNormalizedUser(rj);
-      if (!norm) continue;
-      if (isLidUser(norm)) {
-        const pn = await lidMap?.getPNForLID?.(norm).catch(() => null);
-        if (pn) expandedRemote.push(pn);
-      } else {
-        const lid = await lidMap?.getLIDForPN?.(norm).catch(() => null);
-        if (lid) expandedRemote.push(lid);
-      }
-    }
+    const meJidsRaw = [
+      sock?.user?.id,
+      sock?.user?.lid,
+      sock?.authState?.creds?.me?.id,
+      sock?.authState?.creds?.me?.lid,
+    ];
 
-    const meJids = [sock?.user?.id, sock?.user?.lid].filter(Boolean);
+    const [expandedRemote, meJids] = await Promise.all([
+      expandJids(remoteJids),
+      expandJids(meJidsRaw),
+    ]);
+
     const targetFromMe = Boolean(targetKey?.fromMe || dbMeta?.direction === 'outbound');
     const creatorCandidates = targetFromMe ? [...meJids, ...expandedRemote] : [...expandedRemote, ...meJids];
-    const senderCandidates = msg?.key?.fromMe ? [...meJids, ...expandedRemote] : [...expandedRemote, ...meJids];
+    const senderCandidates = (msg?.key?.fromMe || targetFromMe) ? [...meJids, ...expandedRemote] : [...expandedRemote, ...meJids];
 
     const decoded = decryptSecretEncryptedEdit(
       { encPayload: secretEnc.encPayload, encIv: secretEnc.encIv },

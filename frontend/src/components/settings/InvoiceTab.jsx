@@ -1,15 +1,93 @@
-import React from 'react';
-import { Eye, QrCode } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { Eye, Mail, MessageSquare, QrCode, RotateCcw } from 'lucide-react';
 import Input from '../ui/Input.jsx';
 import Select from '../ui/Select.jsx';
 import Textarea from '../ui/Textarea.jsx';
 import Button from '../ui/Button.jsx';
 import ImageUploadField from '../ui/ImageUploadField.jsx';
+import {
+  INVOICE_TEMPLATE_PLACEHOLDERS,
+  DEFAULT_INVOICE_EMAIL_SUBJECT,
+  DEFAULT_INVOICE_EMAIL_BODY,
+  DEFAULT_INVOICE_WHATSAPP_MESSAGE,
+  renderSampleInvoiceTemplate,
+} from '../../utils/invoiceTemplates.js';
+
+function PlaceholderChipBar({ onInsert, hint }) {
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+          Click to insert placeholder
+        </span>
+        {hint && <span className="text-[11px] text-slate-400">{hint}</span>}
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        {INVOICE_TEMPLATE_PLACEHOLDERS.map((p) => (
+          <button
+            key={p.key}
+            type="button"
+            onClick={() => onInsert(`{{${p.key}}}`)}
+            className="px-2 py-1 rounded-md border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-800/80 hover:bg-brand-50 hover:border-brand-300 hover:text-brand-700 text-[11px] font-medium text-slate-600 dark:text-zinc-300 transition-colors"
+            title={`Insert {{${p.key}}} (${p.label})`}
+          >
+            {`{{${p.key}}}`}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 export default function InvoiceTab({
   settings, setSettings, saving, handleSave,
   uploadingQr, setSelectedQrFile,
 }) {
+  const [activeEmailField, setActiveEmailField] = useState('invoiceEmailBody');
+  const [showMessagePreview, setShowMessagePreview] = useState(false);
+
+  const emailSubjectRef = useRef(null);
+  const emailBodyRef = useRef(null);
+  const whatsappMessageRef = useRef(null);
+
+  const fieldRefs = {
+    invoiceEmailSubject: emailSubjectRef,
+    invoiceEmailBody: emailBodyRef,
+    invoiceWhatsappMessage: whatsappMessageRef,
+  };
+
+  const insertTokenAtCursor = (fieldKey, token) => {
+    const el = fieldRefs[fieldKey]?.current;
+    const current = settings[fieldKey] || '';
+    if (!el) {
+      setSettings({ ...settings, [fieldKey]: `${current}${token}` });
+      return;
+    }
+    const start = el.selectionStart ?? current.length;
+    const end = el.selectionEnd ?? current.length;
+    const nextValue = `${current.slice(0, start)}${token}${current.slice(end)}`;
+    setSettings({ ...settings, [fieldKey]: nextValue });
+    window.requestAnimationFrame(() => {
+      el.focus();
+      const cursor = start + token.length;
+      el.setSelectionRange(cursor, cursor);
+    });
+  };
+
+  const handleClearShareTemplates = () => {
+    setSettings({
+      ...settings,
+      invoiceEmailSubject: '',
+      invoiceEmailBody: '',
+      invoiceWhatsappMessage: '',
+    });
+  };
+
+  const emailSubjectValue = settings.invoiceEmailSubject || '';
+  const emailBodyValue = settings.invoiceEmailBody || '';
+  const whatsappMessageValue = settings.invoiceWhatsappMessage || '';
+  const hasCustomEmail = Boolean(emailSubjectValue.trim() || emailBodyValue.trim());
+  const hasCustomWhatsapp = Boolean(whatsappMessageValue.trim());
   return (
     <form onSubmit={handleSave} className="space-y-6">
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
@@ -280,6 +358,207 @@ export default function InvoiceTab({
             </div>
           </div>
         </div>
+      </div>
+
+      {/* Invoice Share Message Templates (per company) */}
+      <div className="card space-y-5 max-w-3xl">
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 dark:border-zinc-800 pb-4">
+          <div className="flex items-start gap-2.5">
+            <Mail size={18} className="text-brand-600 mt-0.5 shrink-0" />
+            <div>
+              <h3 className="font-bold text-slate-800 dark:text-zinc-100">Invoice Share Message Templates</h3>
+              <p className="text-xs text-slate-400">
+                Customize the message sent alongside the invoice PDF when sharing on Email or WhatsApp. Leave blank to use the default message.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowMessagePreview((v) => !v)}
+              className="btn-secondary !px-3 !py-1.5 text-xs flex items-center gap-1.5"
+            >
+              <Eye size={13} />
+              {showMessagePreview ? 'Hide Sample' : 'Sample Preview'}
+            </button>
+            <button
+              type="button"
+              onClick={handleClearShareTemplates}
+              className="btn-secondary !px-3 !py-1.5 text-xs flex items-center gap-1.5"
+              title="Clear custom messages and revert to default fallback templates"
+            >
+              <RotateCcw size={13} />
+              Use Defaults
+            </button>
+          </div>
+        </div>
+
+        {/* Email Template */}
+        <div className="space-y-3 rounded-xl border border-slate-200/80 dark:border-zinc-800 p-4 bg-slate-50/50 dark:bg-zinc-900/40">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-slate-600 dark:text-zinc-300">
+              <Mail size={14} className="text-brand-600" />
+              <span>Email Share Message</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${hasCustomEmail ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>
+                {hasCustomEmail ? 'Custom Configured' : 'Using Default Fallback'}
+              </span>
+              {hasCustomEmail && (
+                <button
+                  type="button"
+                  onClick={() => setSettings({ ...settings, invoiceEmailSubject: '', invoiceEmailBody: '' })}
+                  className="text-[11px] font-medium text-slate-500 hover:text-slate-800 underline"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+          </div>
+
+          <PlaceholderChipBar
+            hint={`Inserting into: ${activeEmailField === 'invoiceEmailSubject' ? 'Email Subject' : 'Email Body'}`}
+            onInsert={(token) => insertTokenAtCursor(activeEmailField, token)}
+          />
+
+          <div className="space-y-1">
+            <label className="label">Email Subject</label>
+            <input
+              ref={emailSubjectRef}
+              type="text"
+              className="input"
+              placeholder={`Leave blank to use default: ${DEFAULT_INVOICE_EMAIL_SUBJECT}`}
+              value={emailSubjectValue}
+              onFocus={() => setActiveEmailField('invoiceEmailSubject')}
+              onChange={(e) => setSettings({ ...settings, invoiceEmailSubject: e.target.value })}
+            />
+          </div>
+
+          <div className="space-y-1">
+            <label className="label">Email Message Body</label>
+            <textarea
+              ref={emailBodyRef}
+              rows={5}
+              className="input resize-y"
+              placeholder="Leave blank to send the default Email fallback message shown below..."
+              value={emailBodyValue}
+              onFocus={() => setActiveEmailField('invoiceEmailBody')}
+              onChange={(e) => setSettings({ ...settings, invoiceEmailBody: e.target.value })}
+            />
+          </div>
+
+          <div className="rounded-lg border border-dashed border-slate-300 dark:border-zinc-700 bg-white/80 dark:bg-zinc-900/60 p-3 space-y-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                Default Email Fallback (sent when fields above are blank)
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  setSettings({
+                    ...settings,
+                    invoiceEmailSubject: emailSubjectValue || DEFAULT_INVOICE_EMAIL_SUBJECT,
+                    invoiceEmailBody: emailBodyValue || DEFAULT_INVOICE_EMAIL_BODY,
+                  })
+                }
+                className="text-[11px] font-semibold text-brand-600 hover:text-brand-700"
+              >
+                Copy Default to Edit
+              </button>
+            </div>
+            <div className="text-xs font-semibold text-slate-700 dark:text-zinc-200">
+              Subject: <span className="font-mono font-normal">{DEFAULT_INVOICE_EMAIL_SUBJECT}</span>
+            </div>
+            <pre className="text-[11px] text-slate-500 dark:text-zinc-400 whitespace-pre-wrap font-sans leading-relaxed">
+              {DEFAULT_INVOICE_EMAIL_BODY}
+            </pre>
+          </div>
+        </div>
+
+        {/* WhatsApp Template */}
+        <div className="space-y-3 rounded-xl border border-slate-200/80 dark:border-zinc-800 p-4 bg-emerald-50/30 dark:bg-zinc-900/40">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-emerald-700 dark:text-emerald-400">
+              <MessageSquare size={14} />
+              <span>WhatsApp Invoice Caption</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${hasCustomWhatsapp ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>
+                {hasCustomWhatsapp ? 'Custom Configured' : 'Using Default Fallback'}
+              </span>
+              {hasCustomWhatsapp && (
+                <button
+                  type="button"
+                  onClick={() => setSettings({ ...settings, invoiceWhatsappMessage: '' })}
+                  className="text-[11px] font-medium text-slate-500 hover:text-slate-800 underline"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+          </div>
+
+          <PlaceholderChipBar
+            hint="Supports *bold* & _italic_"
+            onInsert={(token) => insertTokenAtCursor('invoiceWhatsappMessage', token)}
+          />
+
+          <div className="space-y-1">
+            <label className="label">WhatsApp Message</label>
+            <textarea
+              ref={whatsappMessageRef}
+              rows={5}
+              className="input resize-y"
+              placeholder="Leave blank to send the default WhatsApp fallback message shown below..."
+              value={whatsappMessageValue}
+              onChange={(e) => setSettings({ ...settings, invoiceWhatsappMessage: e.target.value })}
+            />
+          </div>
+
+          <div className="rounded-lg border border-dashed border-emerald-300/80 dark:border-zinc-700 bg-white/80 dark:bg-zinc-900/60 p-3 space-y-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-wide text-emerald-700 dark:text-emerald-400">
+                Default WhatsApp Fallback (sent when field above is blank)
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  setSettings({
+                    ...settings,
+                    invoiceWhatsappMessage: whatsappMessageValue || DEFAULT_INVOICE_WHATSAPP_MESSAGE,
+                  })
+                }
+                className="text-[11px] font-semibold text-emerald-700 hover:text-emerald-800"
+              >
+                Copy Default to Edit
+              </button>
+            </div>
+            <pre className="text-[11px] text-slate-500 dark:text-zinc-400 whitespace-pre-wrap font-sans leading-relaxed">
+              {DEFAULT_INVOICE_WHATSAPP_MESSAGE}
+            </pre>
+          </div>
+        </div>
+
+        {/* Compact Sample Preview */}
+        {showMessagePreview && (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
+            <div className="rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 p-3.5 space-y-2">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Email Sample Preview</div>
+              <div className="text-xs font-semibold text-slate-800 dark:text-zinc-100 border-b border-slate-100 dark:border-zinc-800 pb-1.5">
+                Subject: {renderSampleInvoiceTemplate(emailSubjectValue.trim() || DEFAULT_INVOICE_EMAIL_SUBJECT, settings.companyName)}
+              </div>
+              <div className="text-xs text-slate-600 dark:text-zinc-300 whitespace-pre-wrap leading-relaxed">
+                {renderSampleInvoiceTemplate(emailBodyValue.trim() || DEFAULT_INVOICE_EMAIL_BODY, settings.companyName)}
+              </div>
+            </div>
+            <div className="rounded-xl border border-emerald-200/80 dark:border-zinc-700 bg-[#efeae2] dark:bg-zinc-900 p-3.5 space-y-2">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">WhatsApp Sample Preview</div>
+              <div className="rounded-lg bg-[#d9fdd3] dark:bg-emerald-950/60 p-2.5 text-xs text-slate-800 dark:text-zinc-100 whitespace-pre-wrap leading-relaxed shadow-sm">
+                {renderSampleInvoiceTemplate(whatsappMessageValue.trim() || DEFAULT_INVOICE_WHATSAPP_MESSAGE, settings.companyName)}
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Payment Collection Details - configured once here, then reused on
