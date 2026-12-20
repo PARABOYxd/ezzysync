@@ -147,6 +147,7 @@ CRITICAL RULES:
 3. If this is a trek, start from the actual base village (${trekData?.baseVillage || "trailhead"}), distinguish road transit from the mountain trek, and specify trail safety.
 4. On the final day (${days}), feature check-out, souvenir shopping, and return journey back to ${routeData.origin}.
 5. Extract realistic package inclusions and exclusions.
+6. If the request or trip style mentions family, kids, children, toddler, baby, parents, or seniors, keep the entire itinerary strictly family-friendly: do NOT include nightlife, pubs, clubs, bars, casinos, Tito's Lane, cocktails, or alcohol.
 
 Format strictly in clean markdown:
 # ${destination} ${days}D/${Math.max(1, Number(days) - 1)}N Tour Itinerary ✈️

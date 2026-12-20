@@ -115,10 +115,9 @@ export default function PricingPage() {
       <Navbar crmUrl={crmUrl} />
       <main id="main" tabIndex={-1}>
         <PageHero
-          code="Fares"
           label="Pricing"
           title="Travel CRM pricing for every agency size"
-          intro={`Try everything free for ${TRIAL_DAYS} days, then pick the plan that fits your booking volume. No hidden setup fees or markup charges on any plan.`}
+          intro={`Try everything free for ${TRIAL_DAYS} days, then pick the plan that fits your booking volume. No hidden setup fees or per-user charges.`}
           facts={[TRIAL_LABEL, "Nothing auto-renews", "No card required"]}
           actions={
             <a href={`${crmUrl}/register`} className={heroPrimaryClass}>
@@ -126,8 +125,8 @@ export default function PricingPage() {
             </a>
           }
         />
-        <Pricing crmUrl={crmUrl} />
-        <FAQ items={pricingFaqs} heading="Pricing questions, answered" />
+        <Pricing crmUrl={crmUrl} index="" compact />
+        <FAQ items={pricingFaqs} heading="Pricing questions, answered" index="" />
       </main>
       <Footer crmUrl={crmUrl} />
     </div>

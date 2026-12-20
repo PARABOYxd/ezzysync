@@ -8,20 +8,22 @@ import { getTrialUrl } from "@/lib/crmUrl";
  * Plans as three columns of a single sheet (thin rules, no cards). The
  * featured plan is inverted to ink rather than lifted with a shadow.
  */
-export default function Pricing({ crmUrl, index = "06" }) {
+export default function Pricing({ crmUrl, index = "06", compact = false }) {
   const trialUrl = getTrialUrl(crmUrl);
 
   return (
-    <section id="pricing" className="section-y scroll-mt-20">
+    <section id="pricing" className={`${compact ? "pt-4 pb-[var(--section-y)]" : "section-y"} scroll-mt-20`}>
       <div className="wrap">
-        <SectionHeading
-          index={index}
-          label="Pricing"
-          title="Simple monthly plans, every feature included"
-          intro={`Every plan starts with a ${TRIAL_LABEL}. No credit card, cancel or switch plans anytime.`}
-        />
+        {!compact && (
+          <SectionHeading
+            index={index}
+            label="Pricing"
+            title="Simple monthly plans, every feature included"
+            intro={`Every plan starts with a ${TRIAL_LABEL}. No credit card, cancel or switch plans anytime.`}
+          />
+        )}
 
-        <div className="mt-[clamp(48px,6vw,96px)] grid grid-cols-1 lg:grid-cols-3 border-t border-ink-900">
+        <div className={`${compact ? "mt-6" : "mt-[clamp(48px,6vw,96px)]"} grid grid-cols-1 lg:grid-cols-3 border-t border-ink-900`}>
           {plans.map((plan) => {
             const featured = plan.featured;
             const isContact = plan.cta === "contact";

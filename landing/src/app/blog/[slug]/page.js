@@ -164,6 +164,22 @@ export default async function BlogPostPage({ params }) {
             )}
           </div>
 
+          {/* Author E-E-A-T Bio Card */}
+          {author && (
+            <aside className="mt-10 p-6 rounded-2xl border border-slate-200 bg-white flex flex-col sm:flex-row items-start sm:items-center gap-4">
+              <Image src={author.avatar} alt={author.name} width={56} height={56} className="w-14 h-14 rounded-full shrink-0" />
+              <div className="space-y-1">
+                <div className="text-sm font-bold text-slate-900">
+                  {author.name} <span className="font-normal text-slate-500">· {author.role}</span>
+                </div>
+                <p className="text-sm text-slate-600 leading-relaxed">{author.bio}</p>
+                <Link href="/about" className="inline-block text-xs font-semibold text-brand-700 hover:underline pt-0.5">
+                  About EzzySync &rarr;
+                </Link>
+              </div>
+            </aside>
+          )}
+
           {/* Free Tool & Contact Money-Page CTAs (Glox Rule #23) */}
           <div className="mt-12 p-6 sm:p-8 rounded-2xl bg-gradient-to-br from-brand-50 to-orange-50 border border-brand-100 flex flex-col sm:flex-row items-center justify-between gap-6">
             <div className="space-y-2 text-center sm:text-left">
