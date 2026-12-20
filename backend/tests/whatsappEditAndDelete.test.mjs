@@ -122,6 +122,67 @@ describe('WhatsApp message edit and delete sync', () => {
     expect(refreshedChat.last_message).toBe('Hi updated via SecretEncryptedMessage');
   });
 
+  it('decrypts outbound phone-sent (fromMe) SecretEncryptedMessage edit using own LID resolved via lidMapping', async () => {
+    const { proto } = appRequire('@whiskeysockets/baileys');
+    const secretBuf = crypto.randomBytes(32);
+    const targetMsgId = '3EB0FROMMEEDIT002';
+    const customerJid = '919876543210@s.whatsapp.net';
+    const myPn = '918291861360@s.whatsapp.net';
+    const myLid = '555666777888@lid';
+
+    const key0 = crypto.createHmac('sha256', Buffer.alloc(32)).update(secretBuf).digest();
+    const sign = Buffer.concat([
+      Buffer.from(targetMsgId),
+      Buffer.from(myLid),
+      Buffer.from(myLid),
+      Buffer.from('Message Edit'),
+      Buffer.from([1]),
+    ]);
+    const encKey = crypto.createHmac('sha256', key0).update(sign).digest();
+    const iv = crypto.randomBytes(12);
+    const innerProto = proto.Message.encode({
+      editedMessage: { message: { conversation: 'Hello edited from phone' } },
+    }).finish();
+    const cipher = crypto.createCipheriv('aes-256-gcm', encKey, iv);
+    cipher.setAAD(Buffer.from(`${targetMsgId}\u0000${myLid}`));
+    const encPayload = Buffer.concat([cipher.update(innerProto), cipher.final(), cipher.getAuthTag()]);
+
+    const { chat } = await seedChatWithMessage({
+      direction: 'outbound',
+      sender: 'agent',
+      messageText: 'Hello',
+      messageId: targetMsgId,
+    });
+    await webRepo.saveMessageSecret(tenant.tenantId, targetMsgId, secretBuf.toString('base64'));
+
+    const res = await webService.handleSecretEncryptedEdit(
+      tenant.tenantId,
+      {
+        user: { id: '918291861360:42@s.whatsapp.net' },
+        signalRepository: {
+          lidMapping: {
+            getLIDForPN: async (pn) => (pn === myPn ? myLid : null),
+            getPNForLID: async () => null,
+          },
+        },
+      },
+      { key: { remoteJid: customerJid, fromMe: true } },
+      {
+        targetMessageKey: { id: targetMsgId, remoteJid: customerJid, fromMe: true },
+        encPayload,
+        encIv: iv,
+        secretEncType: 2,
+      }
+    );
+
+    expect(res).toBeTruthy();
+    expect(res.message_text).toBe('Hello edited from phone');
+    expect(res.edited_at).toBeTruthy();
+
+    const refreshedChat = await webRepo.findChatById(tenant.tenantId, chat.id);
+    expect(refreshedChat.last_message).toBe('Hello edited from phone');
+  });
+
   it('syncs remote phone/customer REVOKE deletes into CRM soft-delete state', async () => {
     const { chat } = await seedChatWithMessage({
       direction: 'inbound',

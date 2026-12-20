@@ -3,6 +3,10 @@ const axios = require('axios');
 const emailService = require('./emailService');
 const whatsappSendService = require('./whatsappSendService');
 const logger = require('../utils/logger').child({ module: 'invoice' });
+const {
+  buildInvoiceEmailContent,
+  buildInvoiceWhatsappMessage,
+} = require('../utils/invoiceTemplates');
 
 // In-memory cache for fonts to support Rupee symbol (₹) rendering
 let regularFontBuffer = null;
@@ -431,14 +435,7 @@ async function sendInvoiceForBooking(tenantId, booking, settings, { userId = nul
   const result = { emailSent: false, emailError: null, whatsappSent: false, whatsappError: null };
 
   if (channels.email && booking.email) {
-    const summaryHtml = `
-      <ul>
-        <li>Trip: ${booking.trip}</li>
-        <li>Departure: ${booking.departure}</li>
-        <li>Members: ${booking.members}</li>
-        <li>Total Amount: ₹${booking.totalAmount}</li>
-        <li>Remaining Amount: ₹${booking.remaining}</li>
-      </ul>`;
+    const emailContent = buildInvoiceEmailContent(booking, settings, { invoiceNumber });
     try {
       await emailService.sendInvoiceEmail({
         tenantId,
@@ -446,8 +443,9 @@ async function sendInvoiceForBooking(tenantId, booking, settings, { userId = nul
         customerName: booking.customerName,
         tripName: booking.trip,
         pdfBuffer,
-        bookingSummaryHtml: summaryHtml,
         invoiceFileName: fileName,
+        subject: emailContent.subject,
+        html: emailContent.html,
       });
       result.emailSent = true;
     } catch (err) {
@@ -462,7 +460,7 @@ async function sendInvoiceForBooking(tenantId, booking, settings, { userId = nul
         phone: booking.phone,
         customerName: booking.customerName,
       });
-      const messageText = `Hello *${booking.customerName}*! 🧾\n\nYour invoice for *${booking.trip}* is ready — please find it attached.\n\nTotal: ₹${booking.totalAmount}\nRemaining: ₹${booking.remaining}\n\n— ${settings.companyName || 'EzzySync'}`;
+      const messageText = buildInvoiceWhatsappMessage(booking, settings, { invoiceNumber });
       await whatsappSendService.sendText(tenantId, {
         chat,
         userId,
