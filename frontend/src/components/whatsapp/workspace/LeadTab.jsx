@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { Briefcase, CalendarPlus, Loader2, Pencil, Users, CalendarDays, Target, FileText, MapPin, Trash2, UserX } from 'lucide-react';
+import { Briefcase, CalendarPlus, Loader2, Pencil, Users, CalendarDays, Target, FileText, MapPin, Trash2, UserX, ArrowRightLeft, Ban, Check } from 'lucide-react';
 import * as leadService from '../../../services/leadService';
 import { mediaTypeOf, mediaNameOf } from '../../../utils/whatsappMessageFormatters';
+import { useAuth } from '../../../hooks/useAuth.jsx';
+import { useToast } from '../../../hooks/useToast.jsx';
 import LeadQuickControls from './LeadQuickControls.jsx';
 import AtAGlance from './AtAGlance.jsx';
 import { sectionTitleCls } from './helpers';
@@ -19,12 +21,15 @@ function Detail({ icon: Icon, label, value }) {
 }
 
 export default function LeadTab({
-  chat, users, refreshToken, onChanged, onCreateLead, creatingLead, onCreateBooking, creatingBooking, onConvertToWon, chatMediaFiles, onViewMedia,
+  chat, users, refreshToken, onChanged, onCreateLead, creatingLead, onCreateBooking, creatingBooking, onConvertToWon, onTransferLead, chatMediaFiles, onViewMedia,
   waitingSince, onGoToTab, onDeleteChat, deletingChat = false, onMarkNotALead, markingNotALead = false,
 }) {
+  const { user } = useAuth();
+  const toast = useToast();
   const leadId = chat.formatted_lead_id;
   const [lead, setLead] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [transferBusy, setTransferBusy] = useState(false);
 
   useEffect(() => {
     if (!leadId) { setLead(null); return undefined; }
@@ -101,8 +106,84 @@ export default function LeadTab({
               is only for when the header hides them. */}
           <div className="space-y-2 lg:hidden">
             <h4 className={sectionTitleCls}>Stage &amp; owner</h4>
-            <LeadQuickControls chat={chat} users={users} onChanged={onChanged} onCreateLead={onCreateLead} creatingLead={creatingLead} onConvertToWon={onConvertToWon} layout="grid" />
+            <LeadQuickControls chat={chat} users={users} onChanged={onChanged} onCreateLead={onCreateLead} creatingLead={creatingLead} onConvertToWon={onConvertToWon} onTransferLead={onTransferLead} layout="grid" />
           </div>
+
+          {chat.pending_transfer_id && !hasLinkedBooking && !['Won', 'Lost'].includes(chat.lead_stage) && (() => {
+            const meLower = String(user?.name || '').trim().toLowerCase();
+            const isSender = Boolean(meLower && String(chat.pending_transfer_from_name || '').trim().toLowerCase() === meLower);
+            const isAdmin = user?.role !== 'TEAM_MEMBER';
+            const handleAccept = async () => {
+              setTransferBusy(true);
+              try {
+                await leadService.acceptLeadTransfer(leadId);
+                toast.success('Transfer accepted — lead & chat are now assigned to you!');
+                window.dispatchEvent(new CustomEvent('lead-transfers:updated'));
+                await onChanged?.();
+              } catch (err) {
+                toast.error(err?.response?.data?.message || 'Could not accept transfer.');
+              } finally {
+                setTransferBusy(false);
+              }
+            };
+            const handleCancel = async () => {
+              setTransferBusy(true);
+              try {
+                await leadService.cancelLeadTransfer(leadId);
+                toast.success('Transfer request cancelled.');
+                window.dispatchEvent(new CustomEvent('lead-transfers:updated'));
+                await onChanged?.();
+              } catch (err) {
+                toast.error(err?.response?.data?.message || 'Could not cancel transfer.');
+              } finally {
+                setTransferBusy(false);
+              }
+            };
+            return (
+              <div className="p-3 rounded-xl bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800/70 space-y-2 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
+                    <ArrowRightLeft size={12} /> Transfer Pending
+                  </span>
+                  <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-400">
+                    {chat.pending_transfer_from_name || 'Owner'} &rarr; {chat.pending_transfer_to_name || 'Open Pool'}
+                  </span>
+                </div>
+                {chat.pending_transfer_reason && (
+                  <p className="text-[11px] text-slate-700 dark:text-slate-300">&ldquo;{chat.pending_transfer_reason}&rdquo;</p>
+                )}
+                {chat.pending_transfer_declined_by_target && (
+                  <p className="text-[10px] text-rose-600 dark:text-rose-400 font-medium">
+                    Target declined — open in Lead Pool for team pickup.
+                  </p>
+                )}
+                <div className="flex items-center gap-2 pt-0.5">
+                  {!isSender && (
+                    <button
+                      type="button"
+                      disabled={transferBusy}
+                      onClick={handleAccept}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold disabled:opacity-50 cursor-pointer"
+                    >
+                      {transferBusy ? <Loader2 size={11} className="animate-spin" /> : <Check size={11} />}
+                      Accept
+                    </button>
+                  )}
+                  {(isSender || isAdmin) && (
+                    <button
+                      type="button"
+                      disabled={transferBusy}
+                      onClick={handleCancel}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-rose-600 text-[11px] font-semibold disabled:opacity-50 cursor-pointer"
+                    >
+                      <Ban size={11} />
+                      Cancel Request
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
 
           <div className="space-y-2">
             <div className="flex items-center justify-between">
@@ -158,6 +239,17 @@ export default function LeadTab({
                 {creatingBooking ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CalendarPlus className="w-3.5 h-3.5" />}
                 Convert to booking
               </button>
+              {onTransferLead && !chat.pending_transfer_id && !['Won', 'Lost'].includes(chat.lead_stage) && (
+                <button
+                  type="button"
+                  onClick={onTransferLead}
+                  className="w-full flex items-center justify-center gap-1.5 py-2 rounded-lg border border-indigo-200 dark:border-indigo-800/70 bg-indigo-50/70 dark:bg-indigo-950/30 hover:bg-indigo-100/80 text-indigo-700 dark:text-indigo-300 text-xs font-semibold transition cursor-pointer"
+                  title="Request handover to another team member"
+                >
+                  <ArrowRightLeft className="w-3.5 h-3.5" />
+                  Transfer / Reassign Lead
+                </button>
+              )}
               {onMarkNotALead && (
                 <button
                   type="button"

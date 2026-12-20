@@ -44,6 +44,20 @@ function rowToLead(row) {
     leadSheetId: row.lead_sheet_id || null,
     sourceRecordId: row.source_record_id || '',
     priority: row.priority || 'Cold',
+    pendingTransfer: row.pending_transfer_id
+      ? {
+          id: row.pending_transfer_id,
+          fromUserName: row.pending_transfer_from_name || '',
+          toUserName: row.pending_transfer_to_name || '',
+          reason: row.pending_transfer_reason || '',
+          declinedByTarget: Boolean(row.pending_transfer_declined_by_target),
+          declineReason: row.pending_transfer_decline_reason || '',
+          declinedByNames: Array.isArray(row.pending_transfer_declined_by_names)
+            ? row.pending_transfer_declined_by_names
+            : [],
+          createdAt: toIsoOrNull(row.pending_transfer_created_at),
+        }
+      : null,
   };
 }
 

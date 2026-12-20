@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Loader2, Flame, Plus, Check } from 'lucide-react';
+import { Loader2, Flame, Plus, ArrowRightLeft } from 'lucide-react';
 import * as leadService from '../../../services/leadService';
 import { whatsappWebService } from '../../../services/whatsappWebService';
 import { useToast } from '../../../hooks/useToast.jsx';
@@ -12,7 +12,7 @@ import { LEAD_STAGES, STAGE_STYLES } from './helpers';
  * `users` is null when this agent may not list the team (team members get a
  * 403 from /users) - the owner then shows as text instead of a picker.
  */
-export default function LeadQuickControls({ chat, users, onChanged, onCreateLead, creatingLead, onConvertToWon, layout = 'row' }) {
+export default function LeadQuickControls({ chat, users, onChanged, onCreateLead, creatingLead, onConvertToWon, onTransferLead, layout = 'row' }) {
   const toast = useToast();
   const [saving, setSaving] = useState(null); // 'stage' | 'owner'
   const leadId = chat?.formatted_lead_id;
@@ -20,6 +20,10 @@ export default function LeadQuickControls({ chat, users, onChanged, onCreateLead
 
   const stage = chat.lead_stage || 'New';
   const owner = chat.lead_assigned_to || chat.assigned_to || '';
+  const hasLinkedBooking = Boolean(
+    chat?.booking_uuid || chat?.formatted_booking_id || chat?.booking_trip || chat?.lead_converted_booking_id
+  );
+  const canTransfer = Boolean(leadId && onTransferLead && !hasLinkedBooking && !['Won', 'Lost'].includes(stage));
 
   const save = async (field, value) => {
     const hasLinkedBooking = Boolean(
@@ -102,8 +106,30 @@ export default function LeadQuickControls({ chat, users, onChanged, onCreateLead
           </select>
         </label>
       ) : (
-        <span className="px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-600 dark:text-slate-300 truncate">
-          {owner || 'Unassigned'}
+        <div className="flex items-center gap-1 min-w-0">
+          <span className="px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-600 dark:text-slate-300 truncate">
+            {owner || 'Unassigned'}
+          </span>
+          {canTransfer && !chat?.pending_transfer_id && (
+            <button
+              type="button"
+              onClick={onTransferLead}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/30 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 text-[11px] font-semibold transition cursor-pointer shrink-0"
+              title="Request transfer to another teammate"
+            >
+              <ArrowRightLeft className="w-3 h-3" />
+              <span>Transfer</span>
+            </button>
+          )}
+        </div>
+      )}
+
+      {canTransfer && chat?.pending_transfer_id && (
+        <span
+          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 text-[10px] font-bold shrink-0"
+          title={chat.pending_transfer_reason || 'Pending transfer'}
+        >
+          &#9203; &rarr; {chat.pending_transfer_to_name || 'Pool'}
         </span>
       )}
 

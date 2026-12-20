@@ -2,12 +2,28 @@ const { query } = require('../config/db');
 const { appendDepartureDateFilter } = require('../utils/departureFilterSql');
 const { escapeLike, buildTokenPredicate, buildAssignedPredicate, canonicalPhone, phoneLast10 } = require('../utils/sqlSearch');
 
+const PENDING_TRANSFER_COLS = `
+  lt.id AS pending_transfer_id,
+  lt.from_user_name AS pending_transfer_from_name,
+  lt.to_user_name AS pending_transfer_to_name,
+  lt.reason AS pending_transfer_reason,
+  lt.declined_by_target AS pending_transfer_declined_by_target,
+  lt.decline_reason AS pending_transfer_decline_reason,
+  lt.declined_by_names AS pending_transfer_declined_by_names,
+  lt.created_at AS pending_transfer_created_at
+`.trim();
+
 // Deleted leads are soft-deleted, so without the filter a "deleted" lead kept
 // opening from its own URL, and could still be edited, converted, claimed or
 // broadcast to. Nothing restores a deleted lead, so nothing needs to see one.
 async function getLeadById(tenantId, leadId) {
   const { rows } = await query(
-    `SELECT * FROM leads WHERE tenant_id = $1 AND lead_id = $2 AND deleted IS NOT TRUE`,
+    `SELECT l.*, ${PENDING_TRANSFER_COLS}
+     FROM (
+       SELECT * FROM leads WHERE tenant_id = $1 AND lead_id = $2 AND deleted IS NOT TRUE
+     ) l
+     LEFT JOIN lead_transfers lt
+       ON lt.tenant_id = l.tenant_id AND lt.lead_uuid = l.id AND lt.status = 'pending'`,
     [tenantId, leadId]
   );
   return rows[0];
@@ -219,7 +235,12 @@ async function listLeadsPaged(params) {
   const offsetIndex = paramIndex++;
 
   const { rows } = await query(
-    `SELECT * FROM leads WHERE ${whereSql} ${orderSql} LIMIT $${limitIndex} OFFSET $${offsetIndex}`,
+    `SELECT l.*, ${PENDING_TRANSFER_COLS}
+     FROM (
+       SELECT * FROM leads WHERE ${whereSql} ${orderSql} LIMIT $${limitIndex} OFFSET $${offsetIndex}
+     ) l
+     LEFT JOIN lead_transfers lt
+       ON lt.tenant_id = l.tenant_id AND lt.lead_uuid = l.id AND lt.status = 'pending'`,
     values
   );
 
@@ -311,7 +332,14 @@ async function listLeadsForPipeline(tenantId, assignedTo) {
     queryStr += ` AND ${assignedPredicate}`;
   }
   queryStr += ` ORDER BY created_at DESC`;
-  const { rows } = await query(queryStr, params);
+  const { rows } = await query(
+    `SELECT l.*, ${PENDING_TRANSFER_COLS}
+     FROM (${queryStr}) l
+     LEFT JOIN lead_transfers lt
+       ON lt.tenant_id = l.tenant_id AND lt.lead_uuid = l.id AND lt.status = 'pending'
+     ORDER BY l.created_at DESC`,
+    params
+  );
   return rows;
 }
 
@@ -427,6 +455,9 @@ async function insertInstagramLead(tenantId, leadId, customerName, phone, notes,
      VALUES ($1,$2,$3,$4,'Instagram DM','New',$5,$6,NOW(),NOW())`,
     [tenantId, leadId, customerName, phone, notes, igSenderId]
   );
+  Promise.resolve()
+    .then(() => require('../services/leadTransferService').broadcastPoolUpdated(tenantId))
+    .catch(() => {});
 }
 
 /** Whether any (non-deleted) lead already exists for this phone - used to

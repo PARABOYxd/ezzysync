@@ -370,13 +370,23 @@ export default function ChatListPanel({
                         const ownerName = String(chat.lead_assigned_to || chat.assigned_to || '').trim();
                         if (ownerName) {
                           const shortOwner = ownerName.split(/\s+/)[0];
+                          const hasPendingTransfer = Boolean(chat.pending_transfer_id);
                           return (
                             <span
-                              className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[10px] font-medium max-w-[74px]"
-                              title={`Assigned to ${ownerName}`}
+                              className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-medium max-w-[82px] ${
+                                hasPendingTransfer
+                                  ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300'
+                                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                              }`}
+                              title={
+                                hasPendingTransfer
+                                  ? `Assigned to ${ownerName} · Transfer pending → ${chat.pending_transfer_to_name || 'Open Pool'}`
+                                  : `Assigned to ${ownerName}`
+                              }
                             >
-                              <User className="w-2.5 h-2.5 shrink-0 text-slate-400" />
+                              <User className="w-2.5 h-2.5 shrink-0 opacity-70" />
                               <span className="truncate">{shortOwner}</span>
+                              {hasPendingTransfer && <span className="shrink-0">&#9203;</span>}
                             </span>
                           );
                         }

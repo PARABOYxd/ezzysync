@@ -71,14 +71,9 @@ async function createLead(tenantId, data, createdBy) {
     'note', null, createdBy || 'System'
   );
 
-  const websocketService = require('./websocketService');
   if (!row.assigned_to) {
-    getLeadPool(tenantId).then((poolLeads) => {
-      websocketService.broadcastToTenant(tenantId, {
-        type: 'LEAD_POOL_UPDATED',
-        count: poolLeads.length
-      });
-    }).catch(() => {});
+    const leadTransferService = require('./leadTransferService');
+    leadTransferService.broadcastPoolUpdated(tenantId).catch(() => {});
   }
 
   return rowToLead(row);
@@ -289,6 +284,31 @@ async function updateLead(tenantId, leadId, updates, updatedByUser) {
     );
   }
 
+  try {
+    if (!updates.deleted && existing.id) {
+      const assignedChanged = updates.assignedTo !== undefined && updates.assignedTo !== existing.assignedTo;
+      const movedToClosedStage = stageChanged && ['Won', 'Lost'].includes(updates.stage);
+      if (assignedChanged) {
+        const leadTransferService = require('./leadTransferService');
+        const resolved = await leadTransferService.resolvePendingOnLeadStateChange(tenantId, existing.id, leadId, {
+          status: 'overridden',
+          actorName: updatedByUser || 'Admin',
+          note: `Reassigned directly to *${updates.assignedTo || 'Unassigned'}* by *${updatedByUser || 'Admin'}* — pending transfer cleared.`,
+        });
+        if (!resolved) {
+          await leadTransferService.broadcastPoolUpdated(tenantId);
+        }
+      } else if (movedToClosedStage) {
+        const leadTransferService = require('./leadTransferService');
+        await leadTransferService.resolvePendingOnLeadStateChange(tenantId, existing.id, leadId, {
+          status: 'cancelled',
+          actorName: updatedByUser || 'System',
+          note: `Pending transfer closed automatically because stage changed to *${updates.stage}*.`,
+        });
+      }
+    }
+  } catch (e) {}
+
   return rowToLead(row);
 }
 
@@ -303,6 +323,14 @@ async function softDeleteLead(tenantId, leadId, updatedByUser) {
     if (existing?.id) {
       const followUpRepository = require('../repositories/followUpRepository');
       await followUpRepository.cancelPendingFollowUpsForEntity(tenantId, { leadUuid: existing.id });
+      const leadTransferService = require('./leadTransferService');
+      const resolvedTransfer = await leadTransferService.resolvePendingOnLeadStateChange(tenantId, existing.id, leadId, {
+        status: 'cancelled',
+        actorName: updatedByUser || 'System',
+      });
+      if (!resolvedTransfer && !existing.assignedTo) {
+        await leadTransferService.broadcastPoolUpdated(tenantId);
+      }
       await query(
         `UPDATE whatsapp_chats SET lead_id = NULL, updated_at = now() WHERE tenant_id = $1 AND lead_id = $2`,
         [tenantId, existing.id]
@@ -334,6 +362,14 @@ async function markAsNotALead(tenantId, leadId, markedBy = '') {
   try {
     const followUpRepository = require('../repositories/followUpRepository');
     await followUpRepository.cancelPendingFollowUpsForEntity(tenantId, { leadUuid: existingRow.id });
+    const leadTransferService = require('./leadTransferService');
+    const resolvedTransfer = await leadTransferService.resolvePendingOnLeadStateChange(tenantId, existingRow.id, existingRow.lead_id, {
+      status: 'cancelled',
+      actorName: markedBy || 'System',
+    });
+    if (!resolvedTransfer && !existingRow.assigned_to) {
+      await leadTransferService.broadcastPoolUpdated(tenantId);
+    }
     const hotelRepository = require('../repositories/hotelRepository');
     await hotelRepository.deleteLeadHoldAllocations(tenantId, existingRow.id).catch(() => {});
 
@@ -515,6 +551,12 @@ async function convertToBooking(tenantId, leadId, bookingExtras, actor) {
         [booking.customerName.trim(), tenantId, lead.id, booking.id]
       );
     }
+    const leadTransferService = require('./leadTransferService');
+    await leadTransferService.resolvePendingOnLeadStateChange(tenantId, lead.id, leadId, {
+      status: 'cancelled',
+      actorName: actor || 'System',
+      note: 'Pending transfer closed automatically because lead converted to booking.',
+    });
     const websocketService = require('./websocketService');
     websocketService.broadcastToTenant(tenantId, {
       type: 'WHATSAPP_CHATS_UPDATED',
