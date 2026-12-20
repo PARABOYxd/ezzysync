@@ -39,6 +39,24 @@ jobs:
           npm ci
           node --check server.js
 
+      - name: Validate & Build Admin Frontend
+        working-directory: ./AdminFE
+        run: |
+          npm ci
+          npm run build
+
+      - name: Validate Admin Backend
+        working-directory: ./AdminBE
+        run: |
+          npm ci
+          node --check server.js
+
+      - name: Validate & Build Landing
+        working-directory: ./landing
+        run: |
+          npm ci
+          npm run build
+
   db-health-check:
     # Diagnostic only: runs alongside the deploy and never blocks it.
     # Open this job's log (or the run's Summary tab) to see which layer fails:
@@ -89,6 +107,21 @@ jobs:
             echo "Triggering Render Dev deploy hook..."
             curl -f -X POST "${{ secrets.RENDER_DEV_DEPLOY_HOOK }}"
             echo "Render deploy hook triggered successfully!"
+          fi
+
+  deploy-admin-backend-render:
+    name: Deploy Admin Backend to Render (Dev)
+    needs: ci-validate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Render Admin Dev Deploy Hook
+        run: |
+          if [ -z "${{ secrets.RENDER_ADMIN_DEV_DEPLOY_HOOK }}" ]; then
+            echo "::warning::RENDER_ADMIN_DEV_DEPLOY_HOOK secret is not set. Skipping Admin Render deployment trigger (relying on Render Git auto-deploy)."
+          else
+            echo "Triggering Render Admin Dev deploy hook..."
+            curl -f -X POST "${{ secrets.RENDER_ADMIN_DEV_DEPLOY_HOOK }}"
+            echo "Render Admin Dev deploy hook triggered successfully!"
           fi
 
   deploy-frontend-vercel:

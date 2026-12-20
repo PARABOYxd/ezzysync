@@ -66,6 +66,8 @@ const allowedOrigins = [
   env.frontendUrl,
   'https://ezzysync.com',
   'https://www.ezzysync.com',
+  'https://preview.ezzysync.com',
+  'https://dev.ezzysync.com',
   'http://localhost:5173',
   'http://localhost:5001',
   'http://localhost:3000',
