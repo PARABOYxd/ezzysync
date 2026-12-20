@@ -3,6 +3,7 @@ import { appRequire, helpers, db } from './app.mjs';
 
 const leadService = appRequire('../services/leadService');
 const leadTransferService = appRequire('../services/leadTransferService');
+const whatsappWebRepo = appRequire('../repositories/whatsappWebRepository');
 const { createTenant, createUser, resetTenantData } = helpers;
 
 describe('Lead Handover / Transfer workflow', () => {
@@ -39,13 +40,16 @@ describe('Lead Handover / Transfer workflow', () => {
     );
 
     // Link a WhatsApp chat to this lead so we verify chat assignment sync on Accept
-    const { rows: chatRows } = await db.query(
-      `INSERT INTO whatsapp_chats (tenant_id, phone, phone_key, customer_name, lead_id, assigned_to)
-       VALUES ($1, '919876500901', '9876500901', 'Karan', $2, 'Rishab')
-       RETURNING id`,
-      [tenant.tenantId, lead.id]
-    );
-    const chatId = chatRows[0].id;
+    const chat = await whatsappWebRepo.createChat(tenant.tenantId, {
+      phone: '919876500901',
+      jid: '919876500901@s.whatsapp.net',
+      customerName: 'Karan',
+      leadId: lead.id,
+      lastMessage: 'Hi',
+      aiEnabled: false,
+    });
+    await whatsappWebRepo.assignChat(tenant.tenantId, chat.id, 'Rishab');
+    const chatId = chat.id;
 
     // Restricted target rejected
     await expect(
