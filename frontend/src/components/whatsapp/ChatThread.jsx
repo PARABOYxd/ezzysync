@@ -270,6 +270,9 @@ export default function ChatThread({
   const [chatSearchQuery, setChatSearchQuery] = useState('');
   const [activeMatchIdx, setActiveMatchIdx] = useState(0);
   const [showScrollBottom, setShowScrollBottom] = useState(false);
+  const [stickyDateLabel, setStickyDateLabel] = useState('');
+  const [showStickyDate, setShowStickyDate] = useState(false);
+  const stickyDateTimerRef = useRef(null);
   const [internalNoteMode, setInternalNoteMode] = useState(false);
   const [savingNote, setSavingNote] = useState(false);
   const dragDepthRef = useRef(0);
@@ -287,6 +290,9 @@ export default function ChatThread({
     setChatSearchQuery('');
     setActiveMatchIdx(0);
     setShowScrollBottom(false);
+    setStickyDateLabel('');
+    setShowStickyDate(false);
+    clearTimeout(stickyDateTimerRef.current);
     setInternalNoteMode(false);
     dragDepthRef.current = 0;
     setIsDraggingFile(false);
@@ -447,20 +453,50 @@ export default function ChatThread({
     }
   }, [chatSearchQuery, searchMatches.length]);
 
-  const renderHighlightedText = (text) => {
+  const highlightSearchFragment = (fragment, keyPrefix) => {
     const q = chatSearchQuery.trim();
-    if (!q || !chatSearchOpen) return text;
+    if (!q || !chatSearchOpen) return fragment;
     const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const parts = String(text).split(new RegExp(`(${escaped})`, 'gi'));
+    const parts = String(fragment).split(new RegExp(`(${escaped})`, 'gi'));
     return parts.map((part, i) =>
       part.toLowerCase() === q.toLowerCase() ? (
-        <mark key={i} className="bg-amber-200 dark:bg-amber-500/40 text-inherit rounded px-0.5">
+        <mark key={`${keyPrefix}-${i}`} className="bg-amber-200 dark:bg-amber-500/40 text-inherit rounded px-0.5">
           {part}
         </mark>
       ) : (
-        <React.Fragment key={i}>{part}</React.Fragment>
+        <React.Fragment key={`${keyPrefix}-${i}`}>{part}</React.Fragment>
       )
     );
+  };
+
+  const renderHighlightedText = (text) => {
+    const raw = String(text || '');
+    const urlPattern = /(https?:\/\/[^\s<>"']+|www\.[^\s<>"']+)/gi;
+    const segments = raw.split(urlPattern);
+    return segments.map((seg, idx) => {
+      if (!seg) return null;
+      if (/^(https?:\/\/|www\.)/i.test(seg)) {
+        const trailingMatch = seg.match(/([.,!?;:)\]]+)$/);
+        const trailing = trailingMatch ? trailingMatch[1] : '';
+        const cleanUrl = trailing ? seg.slice(0, -trailing.length) : seg;
+        const href = /^https?:\/\//i.test(cleanUrl) ? cleanUrl : `https://${cleanUrl}`;
+        return (
+          <React.Fragment key={`url-${idx}`}>
+            <a
+              href={href}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(e) => e.stopPropagation()}
+              className="underline underline-offset-2 text-sky-700 dark:text-sky-300 hover:text-sky-800 dark:hover:text-sky-200 break-all cursor-pointer"
+            >
+              {highlightSearchFragment(cleanUrl, `link-${idx}`)}
+            </a>
+            {trailing}
+          </React.Fragment>
+        );
+      }
+      return <React.Fragment key={`txt-${idx}`}>{highlightSearchFragment(seg, `txt-${idx}`)}</React.Fragment>;
+    });
   };
 
   const handleThreadScroll = () => {
@@ -468,6 +504,28 @@ export default function ChatThread({
     if (!box) return;
     const distFromBottom = box.scrollHeight - box.scrollTop - box.clientHeight;
     setShowScrollBottom(distFromBottom > 180);
+
+    const boxTop = box.getBoundingClientRect().top;
+    const dayNodes = box.querySelectorAll('[data-day-label]');
+    let currentDay = '';
+    for (const node of dayNodes) {
+      const rect = node.getBoundingClientRect();
+      if (rect.bottom > boxTop + 14) {
+        currentDay = node.getAttribute('data-day-label') || '';
+        break;
+      }
+    }
+    if (!currentDay && dayNodes.length > 0) {
+      currentDay = dayNodes[dayNodes.length - 1].getAttribute('data-day-label') || '';
+    }
+    if (currentDay) {
+      setStickyDateLabel(currentDay);
+      setShowStickyDate(true);
+      clearTimeout(stickyDateTimerRef.current);
+      stickyDateTimerRef.current = setTimeout(() => {
+        setShowStickyDate(false);
+      }, 1400);
+    }
   };
 
   const scrollToLatest = () => {
@@ -1018,15 +1076,28 @@ export default function ChatThread({
         </div>
       )}
 
-      <div
-        ref={scrollBoxRef}
-        onScroll={handleThreadScroll}
-        style={{
-          backgroundImage: 'radial-gradient(rgba(15, 23, 42, 0.045) 1px, transparent 1px)',
-          backgroundSize: '18px 18px',
-        }}
-        className="flex-1 min-h-0 px-3 sm:px-6 py-3 sm:py-5 overflow-y-auto space-y-2 bg-[#EFEAE2] dark:bg-[#0B141A] [transform:translateZ(0)]"
-      >
+      <div className="relative flex-1 min-h-0 flex flex-col">
+        {/* WhatsApp-style floating date pill while scrolling */}
+        <div
+          className={`pointer-events-none absolute top-2.5 left-1/2 -translate-x-1/2 z-20 transition-opacity duration-200 ${
+            showStickyDate && stickyDateLabel ? 'opacity-100' : 'opacity-0'
+          }`}
+          aria-hidden="true"
+        >
+          <span className="px-3 py-1 rounded-full bg-white/95 dark:bg-slate-800/95 border border-slate-200/80 dark:border-slate-700/80 text-[10px] font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wide shadow-md backdrop-blur-xs whitespace-nowrap">
+            {stickyDateLabel}
+          </span>
+        </div>
+
+        <div
+          ref={scrollBoxRef}
+          onScroll={handleThreadScroll}
+          style={{
+            backgroundImage: 'radial-gradient(rgba(15, 23, 42, 0.045) 1px, transparent 1px)',
+            backgroundSize: '18px 18px',
+          }}
+          className="flex-1 min-h-0 px-3 sm:px-6 py-3 sm:py-5 overflow-y-auto space-y-2 bg-[#EFEAE2] dark:bg-[#0B141A] [transform:translateZ(0)]"
+        >
         {loadingThread && messages.length === 0 && (
           <div className="space-y-3 py-4 animate-pulse">
             <div className="flex justify-start">
@@ -1105,6 +1176,7 @@ export default function ChatThread({
                 </div>
               )}
             <div
+              data-day-label={formatDayLabel(timeMsg.message_timestamp)}
               ref={(el) => {
                 groupItems.forEach((item) => {
                   if (el) msgNodeMapRef.current.set(item.id, el);
@@ -1143,7 +1215,9 @@ export default function ChatThread({
                 onTouchStart={(e) => handleTouchStartBubble(e, msg)}
                 onTouchMove={handleTouchMoveBubble}
                 onTouchEnd={(e) => handleTouchEndBubble(e, msg)}
-                className={`group relative ${isAlbum ? 'max-w-[85%] sm:max-w-[300px]' : 'max-w-[80%] sm:max-w-md'} min-w-[96px] rounded-2xl ${isTightMediaBubble ? 'p-1' : 'px-3 py-2'} shadow-sm text-xs leading-relaxed break-words ${
+                className={`group relative ${isAlbum ? 'max-w-[85%] sm:max-w-[300px]' : 'max-w-[80%] sm:max-w-md'} min-w-[96px] rounded-2xl ${
+                  isTightMediaBubble ? 'p-1' : (!isDeleted && !selectMode ? 'pl-3 pr-8 py-2' : 'px-3 py-2')
+                } shadow-sm text-xs leading-relaxed break-words ${
                   isDeleted
                     ? 'bg-white/80 dark:bg-[#202C33]/70 text-slate-500 dark:text-slate-400 border border-slate-200/70 dark:border-slate-700 italic'
                     : isInternalNote
@@ -1159,7 +1233,7 @@ export default function ChatThread({
                     type="button"
                     onClick={(e) => openBubbleMenu(e, msg, false, isAlbum ? groupItems : null)}
                     aria-label="Message options"
-                    className={`absolute top-1.5 right-1.5 z-10 w-6 h-6 rounded-full flex items-center justify-center opacity-80 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 transition cursor-pointer ${
+                    className={`absolute top-1.5 right-1.5 z-10 w-5 h-5 rounded-full flex items-center justify-center opacity-85 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 transition cursor-pointer ${
                       isInternalNote
                         ? 'bg-amber-100/90 hover:bg-amber-200 text-amber-800 dark:bg-amber-900/80 dark:hover:bg-amber-800 dark:text-amber-100'
                         : isOutbound
@@ -1431,6 +1505,7 @@ export default function ChatThread({
           </div>
         )}
         <div ref={messagesEndRef} />
+        </div>
       </div>
 
       {/* Floating Scroll-to-Bottom Button */}

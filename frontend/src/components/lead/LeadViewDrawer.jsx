@@ -77,11 +77,13 @@ export default function LeadViewDrawer({ open, onClose, lead, onRefresh, onEdit,
 
   useEffect(() => {
     if (open && lead?.leadId) {
+      loadLogs();
       leadService.getLead(lead.leadId)
         .then((data) => setLeadDetails(data))
         .catch(() => setLeadDetails(lead));
     } else {
       setLeadDetails(null);
+      setFollowUps([]);
     }
   }, [open, lead?.leadId, loadLogs]);
 
@@ -478,7 +480,15 @@ export default function LeadViewDrawer({ open, onClose, lead, onRefresh, onEdit,
                         <span>{new Date(log.created_at).toLocaleDateString('en-IN')} &middot; {new Date(log.created_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</span>
                       </div>
                       <div className="bg-slate-50 border border-slate-200/70 rounded-xl p-3 text-xs text-slate-600 leading-relaxed shadow-sm">
-                        <p className="whitespace-pre-wrap">{log.note}</p>
+                        <p className="whitespace-pre-wrap">
+                          {String(log.note || '').split(/(\*[^*\n]+\*)/g).map((part, idx) =>
+                            part.startsWith('*') && part.endsWith('*') && part.length > 2 ? (
+                              <strong key={idx} className="font-semibold text-slate-800">{part.slice(1, -1)}</strong>
+                            ) : (
+                              <React.Fragment key={idx}>{part}</React.Fragment>
+                            )
+                          )}
+                        </p>
                       </div>
                     </div>
                   </div>
