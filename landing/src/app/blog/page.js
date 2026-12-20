@@ -42,7 +42,7 @@ const blogPosts = [
     title: "7 Best Travel Agency CRM Software in India (2026 Comparison & Review)",
     excerpt: "Compare the top travel CRMs in India. Discover how AI day-wise itineraries, native WhatsApp Business API, and automated follow-ups help Indian travel agencies scale to ₹1Cr+.",
     date: "August 30, 2026",
-    readTime: "8 min read",
+    readTime: "4 min read",
     category: "Comparison",
     thumbnail: (
       <div className="w-full h-full bg-slate-50 relative p-4 flex flex-col justify-between overflow-hidden">

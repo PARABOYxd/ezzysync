@@ -206,8 +206,8 @@ body {
 .t-h1 {
   font-family: var(--font-display);
   font-weight: 500;
-  font-size: clamp(2.25rem, 7vw, 5.5rem);
-  line-height: 1.02;
+  font-size: clamp(2.125rem, 4.4vw, 4rem);
+  line-height: 1.04;
   letter-spacing: -0.04em;
 }
 .t-h2 {
@@ -643,3 +643,19 @@ body {
 .prose-blog th, .prose-blog td { border: 1px solid #d9d5cc; padding: 0.5em 0.75em; text-align: left; }
 .prose-blog th { background: #f8f7f4; color: #111; }
 @media (min-width: 640px) { .prose-blog { font-size: 17px; } }
+
+@keyframes floatSlow {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-6px); }
+}
+
+.animate-float-slow {
+  animation: floatSlow 6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-float-slow { animation: none; }
+}
+
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }

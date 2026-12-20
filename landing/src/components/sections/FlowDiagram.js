@@ -57,13 +57,13 @@ const steps = [
     id: "quote",
     icon: FileCheck,
     label: "Quote",
-    title: "Branded GST quote on WhatsApp",
-    body: "Package cost, tax and per-person price calculated for you, on your agency letterhead, sent to the client in one click.",
+    title: "Branded quote on WhatsApp",
+    body: "Package totals and per-person pricing on your agency letterhead (with logo & GSTIN), sent to the client in one click.",
     card: {
       heading: "Quote QT-089",
       rows: [
-        ["Package", "₹46,190"],
-        ["GST 5% (SAC 998555)", "₹2,310"],
+        ["Package (4 pax)", "₹48,500"],
+        ["Per person", "₹12,125"],
         ["Total", "₹48,500"],
       ],
     },

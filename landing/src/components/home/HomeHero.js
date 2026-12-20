@@ -13,69 +13,69 @@ import { TRIAL_MICROCOPY } from "@/data/plans";
 // here once they come from real, published data (see Testimonials.js).
 const TRUST = [
   "Made in India",
-  "Official Meta WhatsApp Cloud API",
-  "Payments via Razorpay",
-  "Data isolated per agency, export anytime",
+  "WhatsApp Web + API",
+  "Advance tracking",
+  "Isolated agency data",
 ];
 
 export default function HomeHero({ crmUrl }) {
   const trialUrl = getTrialUrl(crmUrl);
 
   return (
-    <section className="pt-[clamp(32px,6vw,96px)]">
+    <section className="pt-[clamp(24px,4vw,56px)]">
       <div className="wrap">
-        <p className="t-label text-ink-600 fade-in-up">Travel CRM · Built in India for Indian agencies</p>
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
+          <div className="lg:col-span-6">
+            <p className="t-label text-ink-600">Travel CRM · Built in India for Indian agencies</p>
 
-        <h1 className="t-h1 mt-6 sm:mt-8 text-ink-900 max-w-[16ch]">
-          Travel CRM Software for Tour Operators <span className="text-accent">&amp;</span> Travel Agencies
-        </h1>
+            <h1 className="t-h1 mt-4 sm:mt-6 text-ink-900 max-w-[16ch]">
+              Travel CRM Software for Tour Operators <span className="text-accent">&amp;</span> Travel Agencies
+            </h1>
 
-        {/* Subtitle, then the actions directly under it, all left-aligned */}
-        <div className="mt-[clamp(24px,3vw,48px)] max-w-[640px]">
-          <p className="t-lead text-ink-600">
-            Capture every inquiry, build day-wise itineraries, send GST quotes on WhatsApp and track every advance,
-            without Excel sheets or lost chats.
-          </p>
-          <div data-hero-cta className="mt-8 flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-3">
-            <Pill href={trialUrl} wrapperClassName="w-full sm:w-auto" className="w-full sm:w-auto">
-              Start free trial
-            </Pill>
-            <Pill
-              href={waLink(WA_DEMO_TEXT)}
-              variant="ghost"
-              arrow={false}
-              icon={<WhatsAppIcon className="w-4 h-4 text-emerald-700" />}
-              wrapperClassName="w-full sm:w-auto"
-              className="w-full sm:w-auto"
-            >
-              Book a WhatsApp demo
-            </Pill>
+            <p className="t-lead mt-5 text-ink-600 max-w-[540px]">
+              Capture every inquiry, build day-wise itineraries, send branded quotes on WhatsApp and track every advance,
+              without Excel sheets or lost chats.
+            </p>
+            <div data-hero-cta className="mt-6 flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-3">
+              <Pill href={trialUrl} wrapperClassName="w-full sm:w-auto" className="w-full sm:w-auto">
+                Start free trial
+              </Pill>
+              <Pill
+                href={waLink(WA_DEMO_TEXT)}
+                variant="ghost"
+                arrow={false}
+                icon={<WhatsAppIcon className="w-4 h-4 text-emerald-700" />}
+                wrapperClassName="w-full sm:w-auto"
+                className="w-full sm:w-auto"
+              >
+                Book a WhatsApp demo
+              </Pill>
+            </div>
+            <p className="mt-3 text-[14px] text-ink-600 text-center sm:text-left">{TRIAL_MICROCOPY}</p>
           </div>
-          <p className="mt-4 text-[14px] text-ink-600 text-center sm:text-left">{TRIAL_MICROCOPY}</p>
+
+          {/* Right-side hero product visual: visible above the fold on laptop */}
+          <figure className="lg:col-span-6">
+            <div data-reveal="media" className="media-frame">
+              <div data-zoom>
+                <ProductShot />
+              </div>
+            </div>
+            <figcaption className="hidden sm:block mt-2.5 text-[12px] text-ink-500">
+              Live leads pipeline from WhatsApp, Instagram &amp; web forms.
+            </figcaption>
+          </figure>
         </div>
 
-        <ul className="mt-[clamp(32px,4vw,56px)] flex flex-wrap gap-x-6 gap-y-2 border-t border-line pt-5 text-[14px] text-ink-700 fade-in-up" style={{ "--d": "500ms" }}>
+        <ul className="mt-[clamp(20px,3vw,36px)] grid grid-cols-2 sm:flex sm:flex-wrap gap-x-4 sm:gap-x-6 gap-y-2 border-t border-line pt-4 text-[13px] sm:text-[14px] text-ink-700">
           {TRUST.map((t) => (
             <li key={t} className="inline-flex items-center gap-2">
-              <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-accent" />
-              {t}
+              <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-accent shrink-0" />
+              <span>{t}</span>
             </li>
           ))}
         </ul>
       </div>
-
-      {/* Full-width media: an illustration, so assistive tech gets the caption instead */}
-      <figure className="wrap mt-[clamp(40px,5vw,80px)]">
-        <div data-reveal="media" data-cursor="Explore" className="media-frame">
-          <div data-zoom>
-            <ProductShot />
-          </div>
-        </div>
-        <figcaption className="mt-4 text-[14px] text-ink-600 measure">
-          Illustration of the EzzySync leads pipeline. Leads come in from WhatsApp, Instagram DMs and your website form,
-          or from an Excel import.
-        </figcaption>
-      </figure>
     </section>
   );
 }
