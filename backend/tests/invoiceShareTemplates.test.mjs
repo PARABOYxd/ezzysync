@@ -92,19 +92,21 @@ describe('Invoice share message templates', () => {
     const customSettings = {
       companyName: 'Alpine Tours',
       invoiceEmailSubject: 'Invoice {{invoice_number}}\r\nBcc: evil@test.com for {{trip}}',
-      invoiceEmailBody: 'Hi {{customer_name}},\nCompany: {{company_name}}\nPaid {{paid}} / {{total_amount}}, Rem {{remaining}}, Pickup {{pickup}}, Pax {{members}}, Dep {{departure}}',
-      invoiceWhatsappMessage: 'Hey *{{customer_name}}*! {{invoice_number}} ({{company_name}}) Rem: {{remaining}}',
+      invoiceEmailBody: 'Hi {{customer_name}},\nCompany: {{company_name}}\nPaid {{paid}} / {{total_amount}}, Rem {{remaining}}, Pickup {{pickup}}, Pax {{members}}, Stay {{sharing_type}}, Dep {{departure}}',
+      invoiceWhatsappMessage: 'Hey *{{customer_name}}*! {{invoice_number}} ({{company_name}}) {{sharing_type}} Rem: {{remaining}}',
     };
 
-    const customEmail = buildInvoiceEmailContent(booking, customSettings);
+    const bookingTriple = { ...booking, sharingType: 'Triple' };
+    const customEmail = buildInvoiceEmailContent(bookingTriple, customSettings);
     expect(customEmail.isDefaultBody).toBe(false);
     expect(customEmail.subject).not.toMatch(/[\r\n]/);
     expect(customEmail.subject).toContain('INV-BK-501');
     expect(customEmail.html).toContain('<br />');
+    expect(customEmail.html).toContain('Stay Triple Sharing');
     expect(customEmail.html).toContain('₹30,000');
 
-    const customWa = buildInvoiceWhatsappMessage(booking, customSettings);
-    expect(customWa).toBe('Hey *<script>alert(1)</script> Rohan*! INV-BK-501 (Alpine Tours) Rem: ₹30,000');
+    const customWa = buildInvoiceWhatsappMessage(bookingTriple, customSettings);
+    expect(customWa).toBe('Hey *<script>alert(1)</script> Rohan*! INV-BK-501 (Alpine Tours) Triple Sharing Rem: ₹30,000');
   });
 
   it('uses tenant configured email and WhatsApp templates inside invoiceService.sendInvoiceForBooking', async () => {

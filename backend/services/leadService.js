@@ -491,6 +491,7 @@ async function convertToBooking(tenantId, leadId, bookingExtras, actor) {
     departure: resolvedDeparture,
     members: bookingExtras?.members || (lead.travelers ? Number(lead.travelers) : 1),
     pricePerPerson: bookingExtras?.pricePerPerson || 0,
+    sharingType: bookingExtras?.sharingType || 'Double',
     teamMember: lead.assignedTo,
     travelStatus: 'Booked',
     notes: `Converted from Lead #${leadId}.` + (lead.notes ? `\n${lead.notes}` : ''),

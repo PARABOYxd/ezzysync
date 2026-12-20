@@ -153,6 +153,8 @@ export default function FinancialsTab({
   user,
   showCosting,
   setShowCosting,
+  showPayments = false,
+  setShowPayments,
   templates,
   totalAmount,
   remaining,
@@ -252,18 +254,24 @@ export default function FinancialsTab({
         </label>
       )}
 
-      {isEdit && bookingId && (
-        <PaymentLedger
-          bookingId={bookingId}
-          paid={Number(form.paid || 0)}
-          totalAmount={totalAmount}
-          onTotalsChange={(paid, paymentStatus) => setForm((prev) => ({ ...prev, paid, paymentStatus }))}
-        />
-      )}
+      {/* Toggle Buttons Row for Payment History & Costing Section */}
+      <div className="flex flex-wrap gap-2.5">
+        {isEdit && bookingId && (
+          <button
+            type="button"
+            onClick={() => setShowPayments?.(!showPayments)}
+            className="text-xs font-bold text-emerald-700 hover:text-emerald-800 bg-emerald-50 hover:bg-emerald-100/70 border border-emerald-200 rounded-xl px-4 py-2.5 flex items-center gap-1.5 shadow-sm transition active:scale-[0.98]"
+          >
+            <CreditCard size={14} />
+            <span>
+              {showPayments
+                ? 'Hide Payment History'
+                : `Payment History (${formatCurrency(Number(form.paid || 0))} paid)`}
+            </span>
+          </button>
+        )}
 
-      {/* Toggle Button for Costing Section - Admin Only */}
-      {user?.role === 'ADMIN' && (
-        <div className="flex justify-start">
+        {user?.role === 'ADMIN' && (
           <button
             type="button"
             onClick={() => setShowCosting(!showCosting)}
@@ -272,7 +280,16 @@ export default function FinancialsTab({
             <IndianRupee size={14} />
             {showCosting ? 'Hide Costing' : 'Add Costing (Internal)'}
           </button>
-        </div>
+        )}
+      </div>
+
+      {isEdit && bookingId && showPayments && (
+        <PaymentLedger
+          bookingId={bookingId}
+          paid={Number(form.paid || 0)}
+          totalAmount={totalAmount}
+          onTotalsChange={(paid, paymentStatus) => setForm((prev) => ({ ...prev, paid, paymentStatus }))}
+        />
       )}
 
       {/* B2B Supplier Cost Section - ONLY visible to ADMIN when showCosting is true */}

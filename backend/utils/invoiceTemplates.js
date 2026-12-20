@@ -6,6 +6,7 @@ const INVOICE_TEMPLATE_PLACEHOLDERS = [
   { key: 'departure', label: 'Departure' },
   { key: 'pickup', label: 'Pickup' },
   { key: 'members', label: 'Travelers' },
+  { key: 'sharing_type', label: 'Sharing Type' },
   { key: 'total_amount', label: 'Total Amount' },
   { key: 'paid', label: 'Paid' },
   { key: 'remaining', label: 'Remaining' },
@@ -60,6 +61,15 @@ function formatCurrencyInr(value) {
   return `₹${safeNum.toLocaleString('en-IN')}`;
 }
 
+function formatSharingType(value) {
+  const val = String(value || 'Double').trim();
+  if (!val) return 'Double Sharing';
+  if (/^(single|double|triple|quad)$/i.test(val)) {
+    return `${val.charAt(0).toUpperCase()}${val.slice(1).toLowerCase()} Sharing`;
+  }
+  return val;
+}
+
 function buildTemplateVariables(booking = {}, settings = {}, opts = {}) {
   const invoiceNumber = opts.invoiceNumber || (booking?.bookingId ? `INV-${booking.bookingId}` : 'INV');
   return {
@@ -70,6 +80,7 @@ function buildTemplateVariables(booking = {}, settings = {}, opts = {}) {
     departure: String(booking?.departure || '-').trim(),
     pickup: String(booking?.pickup || '-').trim(),
     members: String(booking?.members ?? 1),
+    sharing_type: formatSharingType(booking?.sharingType),
     total_amount: formatCurrencyInr(booking?.totalAmount),
     paid: formatCurrencyInr(booking?.paid),
     remaining: formatCurrencyInr(booking?.remaining),
