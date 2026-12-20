@@ -12,7 +12,7 @@ import { LEAD_STAGES, STAGE_STYLES } from './helpers';
  * `users` is null when this agent may not list the team (team members get a
  * 403 from /users) - the owner then shows as text instead of a picker.
  */
-export default function LeadQuickControls({ chat, users, onChanged, onCreateLead, creatingLead, layout = 'row' }) {
+export default function LeadQuickControls({ chat, users, onChanged, onCreateLead, creatingLead, onConvertToWon, layout = 'row' }) {
   const toast = useToast();
   const [saving, setSaving] = useState(null); // 'stage' | 'owner'
   const leadId = chat?.formatted_lead_id;
@@ -22,6 +22,13 @@ export default function LeadQuickControls({ chat, users, onChanged, onCreateLead
   const owner = chat.lead_assigned_to || chat.assigned_to || '';
 
   const save = async (field, value) => {
+    const hasLinkedBooking = Boolean(
+      chat?.booking_uuid || chat?.formatted_booking_id || chat?.booking_trip || chat?.lead_converted_booking_id
+    );
+    if (field === 'stage' && value === 'Won' && !hasLinkedBooking && onConvertToWon) {
+      onConvertToWon();
+      return;
+    }
     setSaving(field);
     try {
       if (field === 'stage') {
@@ -43,7 +50,7 @@ export default function LeadQuickControls({ chat, users, onChanged, onCreateLead
   };
 
   const selectCls =
-    'appearance-none cursor-pointer rounded-lg border pl-2 pr-6 py-1 text-[11px] font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500/40 disabled:opacity-60 bg-[length:12px] bg-no-repeat bg-[right_6px_center]';
+    'appearance-none cursor-pointer rounded-lg border pl-2.5 pr-6 py-1.5 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500/40 disabled:opacity-60 bg-[length:12px] bg-no-repeat bg-[right_6px_center]';
   const chevron = {
     backgroundImage:
       "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2.5'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E\")",
@@ -85,7 +92,7 @@ export default function LeadQuickControls({ chat, users, onChanged, onCreateLead
             value={owner}
             disabled={saving !== null}
             onChange={(e) => save('owner', e.target.value)}
-            className={`${selectCls} w-full max-w-[140px] bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700`}
+            className={`${selectCls} w-full ${layout === 'row' ? 'max-w-[140px]' : ''} bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700`}
             style={chevron}
             title="Assigned team member"
           >

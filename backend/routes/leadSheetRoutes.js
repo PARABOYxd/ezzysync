@@ -7,6 +7,7 @@ const router = express.Router();
 router.use(requireAuth, requireAdmin);
 
 router.get('/', ctrl.list);
+router.post('/inspect', ctrl.inspect);
 router.post('/preview', ctrl.preview);
 router.post('/', ctrl.create);
 router.put('/:id', ctrl.update);

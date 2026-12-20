@@ -5,15 +5,10 @@ const bookingRepository = require('../repositories/bookingRepository');
 const customerService = require('./customerService');
 const bookingService = require('./bookingService');
 const { rowToLead } = require('../models/leadSchema');
+const { cleanPhoneValue, canonicalPhone } = require('../utils/sqlSearch');
 
-// Deliberately does NOT add a country-code prefix - leads/bookings store
-// phone numbers exactly as entered everywhere else in the app (no forced
-// '91'), and existsByPhone's suffix match only works if a shorter digits-only
-// value here can genuinely be a suffix of whatever's already stored. Adding
-// a prefix here would make this value longer than a shorter existing record
-// and the match would silently fail.
 function normalizePhone(phone = '') {
-  return String(phone).replace(/\D/g, '');
+  return canonicalPhone(phone);
 }
 
 /**
@@ -43,7 +38,8 @@ async function createLead(tenantId, data, createdBy) {
   const now = new Date().toISOString();
 
   const customerName = data.customerName || 'New Inquiry';
-  data = { ...data, nextFollowUpDate: parseOptionalDate(data.nextFollowUpDate, 'Next follow-up date') };
+  const cleanedPhone = data.phone !== undefined ? cleanPhoneValue(data.phone) : data.phone;
+  data = { ...data, phone: cleanedPhone, nextFollowUpDate: parseOptionalDate(data.nextFollowUpDate, 'Next follow-up date') };
 
   // The form has always shown an "Active Enquiry Found" choice for this, but
   // nothing ever raised it, so the same customer piled up as parallel leads.
@@ -148,11 +144,46 @@ async function updateLead(tenantId, leadId, updates, updatedByUser) {
     throw err;
   }
 
+  if (updates.phone !== undefined) {
+    updates = { ...updates, phone: cleanPhoneValue(updates.phone) };
+  }
   if (updates.nextFollowUpDate !== undefined) {
     updates = { ...updates, nextFollowUpDate: parseOptionalDate(updates.nextFollowUpDate, 'Next follow-up date') };
   }
   const merged = { ...existing, ...updates };
   const updatedAt = new Date().toISOString();
+
+  let linkedBookingSnapshot = null;
+  if (
+    existing.convertedBookingId &&
+    !updates.deleted &&
+    (
+      updates.customerName !== undefined ||
+      updates.email !== undefined ||
+      updates.phone !== undefined ||
+      updates.interest !== undefined ||
+      updates.departureDate !== undefined ||
+      updates.travelers !== undefined
+    )
+  ) {
+    const { rows: bkRows } = await query(
+      `SELECT booking_id, members, price_per_person, paid FROM bookings
+       WHERE tenant_id = $1 AND booking_id = $2 AND deleted IS NOT TRUE
+       LIMIT 1`,
+      [tenantId, existing.convertedBookingId]
+    );
+    linkedBookingSnapshot = bkRows[0] || null;
+    if (linkedBookingSnapshot && updates.travelers !== undefined) {
+      const nextMembers = merged.travelers ? Math.max(1, Number(merged.travelers)) : Number(linkedBookingSnapshot.members || 1);
+      const nextTotal = nextMembers * Number(linkedBookingSnapshot.price_per_person || 0);
+      const paid = Number(linkedBookingSnapshot.paid || 0);
+      if (paid > nextTotal) {
+        const err = new Error(`Cannot reduce travelers to ${nextMembers}: booking total (₹${nextTotal.toLocaleString('en-IN')}) would be less than already paid ₹${paid.toLocaleString('en-IN')}.`);
+        err.status = 400;
+        throw err;
+      }
+    }
+  }
 
   const contactChanged = updates.phone !== undefined || updates.email !== undefined || updates.customerName !== undefined;
   const customerId = contactChanged
@@ -161,23 +192,87 @@ async function updateLead(tenantId, leadId, updates, updatedByUser) {
 
   const row = await leadRepository.updateLead(tenantId, leadId, merged, updatedAt, customerId);
 
-  // Sync assignment change to linked WhatsApp chats and broadcast in real time
-  if (updates.assignedTo !== undefined && updates.assignedTo !== existing.assignedTo) {
+  // Two-way sync: if this lead is already linked to a booking and core details
+  // changed from the Leads screen or WhatsApp drawer, mirror them to the booking.
+  if (linkedBookingSnapshot) {
     try {
+      const bk = linkedBookingSnapshot;
+      const nextMembers = merged.travelers ? Math.max(1, Number(merged.travelers)) : Number(bk.members || 1);
+      const pricePerPerson = Number(bk.price_per_person || 0);
+      const paid = Number(bk.paid || 0);
+      const nextTotal = nextMembers * pricePerPerson;
+      const nextRemaining = Math.max(nextTotal - paid, 0);
+      const nextPaymentStatus = nextRemaining <= 0 && nextTotal > 0 ? 'Paid' : paid > 0 ? 'Partial' : 'Pending';
       await query(
-        `UPDATE whatsapp_chats SET assigned_to = $1, updated_at = now() WHERE tenant_id = $2 AND lead_id = $3`,
-        [updates.assignedTo || null, tenantId, existing.id]
+        `UPDATE bookings
+         SET customer_name = $3,
+             email = $4,
+             phone = $5,
+             trip = $6,
+             departure = $7,
+             members = $8,
+             total_amount = $9,
+             remaining = $10,
+             payment_status = $11,
+             updated_at = $12
+         WHERE tenant_id = $1 AND booking_id = $2 AND deleted IS NOT TRUE`,
+        [
+          tenantId,
+          bk.booking_id,
+          merged.customerName,
+          merged.email || '',
+          merged.phone,
+          merged.interest || '',
+          merged.departureDate || '',
+          nextMembers,
+          nextTotal,
+          nextRemaining,
+          nextPaymentStatus,
+          updatedAt,
+        ]
       );
       const websocketService = require('./websocketService');
       websocketService.broadcastToTenant(tenantId, {
-        type: 'WHATSAPP_CHAT_ASSIGNED',
-        leadId: existing.id,
-        assignedTo: updates.assignedTo,
-        previousAssignee: existing.assignedTo,
+        type: 'BOOKING_UPDATED',
+        bookingId: bk.booking_id,
       });
+    } catch (syncErr) {}
+  }
+
+  // Keep linked WhatsApp chats in sync whenever lead name, assignee, or
+  // trip/stage details change from any page.
+  if (existing.id) {
+    try {
+      const websocketService = require('./websocketService');
+      if (updates.customerName !== undefined && updates.customerName.trim() && updates.customerName.trim() !== existing.customerName) {
+        await query(
+          `UPDATE whatsapp_chats SET customer_name = $1, updated_at = now() WHERE tenant_id = $2 AND lead_id = $3`,
+          [updates.customerName.trim(), tenantId, existing.id]
+        );
+      }
+      if (updates.assignedTo !== undefined && updates.assignedTo !== existing.assignedTo) {
+        await query(
+          `UPDATE whatsapp_chats SET assigned_to = $1, updated_at = now() WHERE tenant_id = $2 AND lead_id = $3`,
+          [updates.assignedTo || null, tenantId, existing.id]
+        );
+        websocketService.broadcastToTenant(tenantId, {
+          type: 'WHATSAPP_CHAT_ASSIGNED',
+          leadId: existing.id,
+          leadCode: leadId,
+          customerName: merged.customerName,
+          assignedTo: updates.assignedTo,
+          previousAssignee: existing.assignedTo,
+        });
+      }
       websocketService.broadcastToTenant(tenantId, {
         type: 'WHATSAPP_CHATS_UPDATED',
         leadId: existing.id,
+        leadCode: leadId,
+      });
+      websocketService.broadcastToTenant(tenantId, {
+        type: 'LEAD_UPDATED',
+        leadId: existing.id,
+        leadCode: leadId,
       });
     } catch (e) {}
   }
@@ -203,6 +298,8 @@ async function softDeleteLead(tenantId, leadId, updatedByUser) {
   const result = await updateLead(tenantId, leadId, { deleted: true }, updatedByUser);
   try {
     if (existing?.id) {
+      const followUpRepository = require('../repositories/followUpRepository');
+      await followUpRepository.cancelPendingFollowUpsForEntity(tenantId, { leadUuid: existing.id });
       await query(
         `UPDATE whatsapp_chats SET lead_id = NULL, updated_at = now() WHERE tenant_id = $1 AND lead_id = $2`,
         [tenantId, existing.id]
@@ -214,6 +311,70 @@ async function softDeleteLead(tenantId, leadId, updatedByUser) {
     }
   } catch (e) {}
   return result;
+}
+
+async function markAsNotALead(tenantId, leadId, markedBy = '') {
+  const existingRow = await leadRepository.getLeadById(tenantId, leadId);
+  if (!existingRow) {
+    const err = new Error('Lead not found.');
+    err.status = 404;
+    throw err;
+  }
+  if (existingRow.converted_booking_id) {
+    const err = new Error('This lead is already converted to a Booking and cannot be marked as Not a Lead.');
+    err.status = 400;
+    throw err;
+  }
+
+  const updated = await leadRepository.markLeadNotALead(tenantId, existingRow, markedBy);
+
+  try {
+    const followUpRepository = require('../repositories/followUpRepository');
+    await followUpRepository.cancelPendingFollowUpsForEntity(tenantId, { leadUuid: existingRow.id });
+    const hotelRepository = require('../repositories/hotelRepository');
+    await hotelRepository.deleteLeadHoldAllocations(tenantId, existingRow.id).catch(() => {});
+
+    // Keep the WhatsApp conversation intact, just unlink the lead and pause AI autopilot
+    const digits = String(existingRow.phone || '').replace(/\D/g, '');
+    const phoneKey = digits.length >= 10 ? digits.slice(-10) : digits;
+    await query(
+      `UPDATE whatsapp_chats
+          SET lead_id = NULL, ai_enabled = FALSE, needs_human = FALSE, updated_at = now()
+        WHERE tenant_id = $1 AND (lead_id = $2 OR ($3 <> '' AND phone_key = $3))`,
+      [tenantId, existingRow.id, phoneKey]
+    );
+
+    const websocketService = require('./websocketService');
+    websocketService.broadcastToTenant(tenantId, { type: 'WHATSAPP_CHATS_UPDATED' });
+    websocketService.broadcastToTenant(tenantId, { type: 'LEAD_UPDATED', leadId: existingRow.id, leadCode: existingRow.lead_id });
+  } catch (e) {}
+
+  return rowToLead(updated);
+}
+
+async function listNotALeads(tenantId) {
+  const rows = await leadRepository.listNotALeads(tenantId);
+  return rows.map((r) => ({
+    ...rowToLead(r),
+    notALeadAt: r.not_a_lead_at || null,
+    markedBy: r.marked_by || '',
+  }));
+}
+
+async function restoreFromNotALead(tenantId, leadId) {
+  const restored = await leadRepository.restoreNotALead(tenantId, leadId);
+  if (!restored) {
+    const err = new Error('Marked lead not found.');
+    err.status = 404;
+    throw err;
+  }
+  await leadRepository.recomputeAllPriorities().catch(() => {});
+  try {
+    const websocketService = require('./websocketService');
+    websocketService.broadcastToTenant(tenantId, { type: 'WHATSAPP_CHATS_UPDATED' });
+    websocketService.broadcastToTenant(tenantId, { type: 'LEAD_UPDATED', leadId: restored.id, leadCode: restored.lead_id });
+  } catch {}
+  return rowToLead(restored);
 }
 
 async function listLeadsPaged(tenantId, params) {
@@ -270,7 +431,17 @@ async function convertToBooking(tenantId, leadId, bookingExtras, actor) {
 
   await leadRepository.updateLead(
     tenantId, leadId,
-    { ...lead, stage: 'Won', convertedBookingId: booking.bookingId },
+    {
+      ...lead,
+      customerName: booking.customerName || lead.customerName,
+      email: booking.email !== undefined ? booking.email : lead.email,
+      phone: booking.phone || lead.phone,
+      interest: booking.trip || lead.interest,
+      departureDate: booking.departure || lead.departureDate,
+      travelers: Number(booking.members || lead.travelers || 1),
+      stage: 'Won',
+      convertedBookingId: booking.bookingId,
+    },
     new Date().toISOString(),
     null
   );
@@ -279,6 +450,50 @@ async function convertToBooking(tenantId, leadId, bookingExtras, actor) {
     `Converted to Booking #${booking.bookingId}.`,
     'meeting', null, actor || 'System'
   );
+
+  // Convert any lead room hold into the confirmed booking allocation cleanly
+  try {
+    if (lead.id) {
+      const hotelRepository = require('../repositories/hotelRepository');
+      await hotelRepository.deleteLeadHoldAllocations(tenantId, lead.id);
+    }
+  } catch (e) {}
+
+  try {
+    if (lead.id) {
+      await query(
+        `UPDATE whatsapp_chats c
+         SET booking_id = $1, updated_at = now()
+         WHERE c.tenant_id = $2
+           AND c.lead_id = $3
+           AND (
+             c.booking_id IS NULL
+             OR NOT EXISTS (
+               SELECT 1 FROM bookings b WHERE b.id = c.booking_id AND b.deleted = FALSE
+             )
+           )`,
+        [booking.id, tenantId, lead.id]
+      );
+    }
+    if (booking.customerName && booking.customerName.trim()) {
+      await query(
+        `UPDATE whatsapp_chats SET customer_name = $1, updated_at = now() WHERE tenant_id = $2 AND (lead_id = $3 OR booking_id = $4)`,
+        [booking.customerName.trim(), tenantId, lead.id, booking.id]
+      );
+    }
+    const websocketService = require('./websocketService');
+    websocketService.broadcastToTenant(tenantId, {
+      type: 'WHATSAPP_CHATS_UPDATED',
+      leadId: lead.id,
+      leadCode: leadId,
+      bookingId: booking.id,
+    });
+    websocketService.broadcastToTenant(tenantId, {
+      type: 'LEAD_UPDATED',
+      leadId: lead.id,
+      leadCode: leadId,
+    });
+  } catch (e) {}
 
   return { lead: await getLeadById(tenantId, leadId), booking };
 }
@@ -310,7 +525,41 @@ async function claimLead(tenantId, leadId, username) {
  * exactly like a human logging what the customer said, and is just as easy
  * to correct by hand if the AI got it wrong.
  */
-async function autoFillFromConversation(tenantId, phone, conversationText) {
+const SIGNAL_STOP_WORDS = new Set([
+  'the', 'and', 'for', 'with', 'from', 'trip', 'tour', 'trek', 'package',
+  'days', 'nights', 'day', 'night', 'ex', 'via', 'new', 'special',
+]);
+
+/**
+ * Lightweight pre-filter so Human Mode auto-extraction skips plain greetings
+ * or acknowledgements ("hi", "ok", "thanks") without consuming AI quota.
+ */
+function hasLeadExtractionSignal(text, knownTitles = []) {
+  const clean = String(text || '').trim();
+  if (clean.length < 2) return false;
+  if (/^\[(image|document|audio|video|sticker|unsupported[^\]]*)\]$/i.test(clean)) return false;
+
+  if (/\d/.test(clean)) return true;
+  if (/\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t|tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|today|tomorrow|kal|parso|mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\b/i.test(clean)) return true;
+  if (/\b(pax|member|members|people|person|persons|ppl|adult|adults|child|children|kids|couple|family|friends|solo|group|bande|log|travellers?|travelers?)\b/i.test(clean)) return true;
+  if (/\b(pickup|pick\s*up|drop|boarding|my\s+name|mera\s+naam)\b/i.test(clean)) return true;
+  if (/\b(trip|tour|trek|package|yatra|itinerary|budget)\b/i.test(clean)) return true;
+
+  const lower = clean.toLowerCase();
+  for (const title of knownTitles) {
+    const tokens = String(title || '').toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 3 && !SIGNAL_STOP_WORDS.has(w));
+    if (tokens.some((tok) => lower.includes(tok))) return true;
+  }
+  return false;
+}
+
+/**
+ * Fills blank lead fields (name, trip, travellers, departure date, plus pickup
+ * note when stated) from the conversation using AI extraction. Never
+ * overwrites values already entered by a user or an earlier extraction, and
+ * skips non-informative inbound messages when `latestMessage` has no signal.
+ */
+async function autoFillFromConversation(tenantId, phone, conversationText, { latestMessage = '' } = {}) {
   let lead = await leadRepository.findByPhone(tenantId, phone);
   if (!lead) {
     try {
@@ -342,13 +591,26 @@ async function autoFillFromConversation(tenantId, phone, conversationText) {
   const missingDeparture = !lead.departure_date;
   if (!missingName && !missingTrip && !missingMembers && !missingDeparture) return;
 
+  const aiContextRepository = require('../repositories/aiContextRepository');
+  const knownTitles = await aiContextRepository.listKnownTripTitles(tenantId).catch(() => []);
+
+  // When triggered per inbound message (including Human Mode), skip Gemini if
+  // that message carries no trip/pax/date/pickup/name signal.
+  const signalText = latestMessage ? String(latestMessage) : String(conversationText || '');
+  if (!hasLeadExtractionSignal(signalText, knownTitles)) return;
+
   // An AI action, like any other: skipped quietly once the month's allowance
   // is gone - the lead just keeps what a person typed.
   const aiUsageService = require('./aiUsageService');
   if (!(await aiUsageService.tryConsume(tenantId, 'lead_autofill')).ok) return;
 
   const aiService = require('./aiService');
-  const extracted = await aiService.extractLeadFieldsFromConversation(conversationText);
+  const currentDate = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  const extracted = await aiService.extractLeadFieldsFromConversation(conversationText, {
+    currentDate,
+    knownPackages: knownTitles,
+    adContext: lead.notes || '',
+  });
   if (!extracted) return;
 
   const updates = {};
@@ -363,17 +625,29 @@ async function autoFillFromConversation(tenantId, phone, conversationText) {
       [cleanName, tenantId, lead.id]
     ).catch(() => {});
   }
-  if (missingTrip && extracted.tripName) {
-    updates.interest = extracted.tripName;
-    filled.push(`Trip: ${extracted.tripName}`);
+  if (missingTrip && extracted.tripName && extracted.tripName.trim()) {
+    const cleanTrip = extracted.tripName.trim();
+    updates.interest = cleanTrip;
+    filled.push(`Trip: ${cleanTrip}`);
   }
   if (missingMembers && Number(extracted.members) > 0) {
-    updates.travelers = Number(extracted.members);
-    filled.push(`Travelers: ${extracted.members}`);
+    updates.travelers = Math.round(Number(extracted.members));
+    filled.push(`Travelers: ${updates.travelers}`);
   }
   if (missingDeparture && /^\d{4}-\d{2}-\d{2}$/.test(extracted.departureDate || '')) {
-    updates.departureDate = extracted.departureDate;
-    filled.push(`Departure: ${extracted.departureDate}`);
+    const parsed = new Date(`${extracted.departureDate}T00:00:00Z`);
+    if (Number.isFinite(parsed.getTime())) {
+      updates.departureDate = extracted.departureDate;
+      filled.push(`Departure: ${extracted.departureDate}`);
+    }
+  }
+  if (extracted.pickupDrop && extracted.pickupDrop.trim()) {
+    const cleanPickup = extracted.pickupDrop.trim();
+    const existingNotes = String(lead.notes || '');
+    if (!existingNotes.toLowerCase().includes(cleanPickup.toLowerCase())) {
+      updates.notes = existingNotes ? `${existingNotes}\nPickup/Drop: ${cleanPickup}` : `Pickup/Drop: ${cleanPickup}`;
+      filled.push(`Pickup/Drop: ${cleanPickup}`);
+    }
   }
   if (Object.keys(updates).length === 0) return;
 
@@ -384,6 +658,26 @@ async function autoFillFromConversation(tenantId, phone, conversationText) {
     'note', null, 'AI Auto-Fill'
   );
   await leadRepository.recomputeAllPriorities().catch(() => {});
+
+  try {
+    const websocketService = require('./websocketService');
+    websocketService.broadcastToTenant(tenantId, {
+      type: 'LEAD_UPDATED',
+      leadId: lead.id,
+      leadCode: lead.lead_id,
+    });
+  } catch (wsErr) {}
+}
+
+/** Loads recent WhatsApp turns for a contact phone and runs auto-fill. */
+async function autoFillFromChatHistory(tenantId, phone, { latestMessage = '', limit = 12 } = {}) {
+  const aiContextRepository = require('../repositories/aiContextRepository');
+  const historyRows = await aiContextRepository.getChatHistoryByPhone(tenantId, phone, limit);
+  const conversationText = historyRows
+    .map((r) => `${r.direction === 'inbound' ? 'Customer' : 'Agent'}: ${r.message_text || ''}`)
+    .join('\n');
+  if (!conversationText) return;
+  await autoFillFromConversation(tenantId, phone, conversationText, { latestMessage });
 }
 
 module.exports = {
@@ -392,6 +686,9 @@ module.exports = {
   updateLead,
   updateStage,
   softDeleteLead,
+  markAsNotALead,
+  listNotALeads,
+  restoreFromNotALead,
   listLeadsPaged,
   listLeadsForPipeline,
   getFollowUps,
@@ -400,5 +697,7 @@ module.exports = {
   getLeadPool,
   claimLead,
   autoFillFromConversation,
+  autoFillFromChatHistory,
+  hasLeadExtractionSignal,
   bulkImportLeads,
 };

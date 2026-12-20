@@ -15,10 +15,21 @@
   --foreground: var(--ink);
   --border: #d9d5cc;
 
-  /* Rhythm */
+  /* Rhythm: 4/8px spacing scale; sections use one fluid step */
   --gutter: clamp(20px, 4vw, 56px);
-  --section-y: clamp(96px, 12vw, 200px);
+  --section-y: clamp(64px, 10vw, 160px);
   --wrap: 1600px;
+
+  /* Radius scale: chips, controls, cards, panels */
+  --radius-chip: 6px;
+  --radius-control: 10px;
+  --radius-card: 12px;
+  --radius-panel: 16px;
+
+  /* Shadow scale (product mockups only; the page itself stays flat) */
+  --shadow-1: 0 1px 2px rgba(17, 17, 17, 0.06);
+  --shadow-2: 0 12px 32px -12px rgba(17, 17, 17, 0.18);
+  --shadow-3: 0 30px 60px -30px rgba(17, 17, 17, 0.38);
 
   /* Motion */
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
@@ -83,6 +94,9 @@
   --shadow-soft: none;
   --shadow-card: none;
   --shadow-ticket: none;
+  --shadow-mock-1: var(--shadow-1);
+  --shadow-mock-2: var(--shadow-2);
+  --shadow-mock-3: var(--shadow-3);
 
   --ease-studio: cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -105,14 +119,41 @@
   input:focus-visible,
   select:focus-visible,
   textarea:focus-visible,
+  summary:focus-visible,
+  [tabindex]:focus-visible,
   [role="tab"]:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 3px;
+  }
+  /* The accent ring is too faint on accent-coloured bands; switch to ink. */
+  .bg-accent a:focus-visible,
+  .bg-accent button:focus-visible {
+    outline-color: var(--ink);
   }
 }
 
 html {
   -webkit-text-size-adjust: 100%;
+}
+/* Skip link: off-screen until focused with the keyboard */
+.skip-link {
+  position: fixed;
+  top: 12px;
+  left: 12px;
+  z-index: 10000;
+  padding: 12px 18px;
+  border-radius: 9999px;
+  background: var(--ink);
+  color: var(--paper);
+  font-weight: 500;
+  transform: translateY(-200%);
+  transition: transform var(--dur-fast) var(--ease);
+}
+.skip-link:focus-visible {
+  transform: none;
+}
+main:focus {
+  outline: none;
 }
 html.lenis,
 html.lenis body {
@@ -128,7 +169,7 @@ html.lenis body {
 body {
   background: var(--background);
   color: var(--foreground);
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 @layer components {
@@ -142,6 +183,11 @@ body {
 .section-y {
   padding-block: var(--section-y);
 }
+/* Two plain sections in a row share one gap instead of stacking two full
+   paddings. Sections with their own background keep full padding. */
+.section-y:not([data-theme]):not([class*="bg-"]) + .section-y:not([data-theme]):not([class*="bg-"]) {
+  padding-top: calc(var(--section-y) * 0.5);
+}
 .grid-12 {
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));
@@ -149,52 +195,62 @@ body {
 }
 
 /* ------------------------------------------------------------ type scale */
+/* Line-heights leave room for descenders (g, p, y) inside line masks. */
 .t-display {
   font-family: var(--font-display);
   font-weight: 500;
-  font-size: clamp(48px, 9vw, 160px);
-  line-height: 0.95;
+  font-size: clamp(2.5rem, 8vw, 7rem);
+  line-height: 1;
   letter-spacing: -0.045em;
 }
 .t-h1 {
   font-family: var(--font-display);
   font-weight: 500;
-  font-size: clamp(44px, 7.4vw, 132px);
-  line-height: 0.96;
-  letter-spacing: -0.045em;
+  font-size: clamp(2.125rem, 4.4vw, 4rem);
+  line-height: 1.04;
+  letter-spacing: -0.04em;
 }
 .t-h2 {
   font-family: var(--font-display);
   font-weight: 500;
-  font-size: clamp(40px, 6vw, 104px);
-  line-height: 0.98;
-  letter-spacing: -0.04em;
+  font-size: clamp(1.75rem, 5vw, 4rem);
+  line-height: 1.06;
+  letter-spacing: -0.035em;
 }
 .t-h3 {
   font-family: var(--font-display);
   font-weight: 500;
-  font-size: clamp(28px, 3vw, 46px);
-  line-height: 1.04;
-  letter-spacing: -0.03em;
+  font-size: clamp(1.5rem, 2.6vw, 2.5rem);
+  line-height: 1.12;
+  letter-spacing: -0.025em;
 }
 .t-stat {
   font-family: var(--font-display);
   font-weight: 400;
-  font-size: clamp(72px, 13vw, 220px);
-  line-height: 0.85;
-  letter-spacing: -0.06em;
+  font-size: clamp(64px, 11vw, 176px);
+  line-height: 0.9;
+  letter-spacing: -0.05em;
 }
 .t-lead {
-  font-size: clamp(17px, 1.35vw, 21px);
-  line-height: 1.5;
+  font-size: clamp(17px, 1.35vw, 20px);
+  line-height: 1.55;
+  max-width: 65ch;
 }
+/* Eyebrow: one size, tracking and weight everywhere ("(01) The problem",
+   "01 Shared WhatsApp inbox"). Colour comes from the context: ink-600 on
+   paper, white/60 on ink. */
 .t-label,
 .code-label {
   font-family: var(--font-sans);
-  font-size: 12px;
+  font-size: 14px;
+  line-height: 1.4;
   font-weight: 500;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
+}
+/* Readable measure for running text */
+.measure {
+  max-width: 65ch;
 }
 
 /* --------------------------------------------------------------- buttons
@@ -249,6 +305,13 @@ body {
 .btn-pill:hover svg {
   transform: translateX(4px);
 }
+.btn-pill:active {
+  transform: scale(0.98);
+}
+.btn-pill:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
 .btn-ghost {
   --btn-bg: transparent;
   --btn-fg: var(--ink);
@@ -291,10 +354,10 @@ body {
 }
 
 /* ----------------------------------------------------------------- forms
-   Large underlined inputs with floating labels. Inputs need placeholder=" ". */
+   Large underlined inputs with a visible label above each field. */
 .field {
-  position: relative;
-  padding-top: 1.1rem;
+  display: flex;
+  flex-direction: column;
 }
 .field input,
 .field select,
@@ -332,26 +395,21 @@ body {
   box-shadow: 0 2px 0 0 var(--accent);
 }
 .field label {
-  position: absolute;
-  left: 0;
-  top: 2rem;
-  font-size: clamp(18px, 1.5vw, 22px);
-  opacity: 0.6;
-  pointer-events: none;
-  transform-origin: 0 0;
-  transition: transform var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease), top var(--dur-fast) var(--ease);
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.4;
+  opacity: 0.85;
 }
-.field input:focus + label,
-.field input:not(:placeholder-shown) + label,
-.field select + label,
-.field textarea:focus + label,
-.field textarea:not(:placeholder-shown) + label {
-  top: 0;
-  transform: scale(0.62);
-  opacity: 0.8;
+.field input::placeholder {
+  color: currentColor;
+  opacity: 0.4;
 }
 .field[data-invalid="true"] input {
   border-bottom-color: #dc2626;
+}
+.field[data-invalid="true"] label {
+  color: #b91c1c;
+  opacity: 1;
 }
 .field-error {
   margin-top: 0.45rem;
@@ -365,24 +423,6 @@ body {
   overflow: hidden;
   border-radius: 1rem;
 }
-/* Hero headline: CSS-only word mask reveal, so it starts at first paint
-   (no wait for JavaScript, which keeps LCP fast). */
-.word-mask {
-  display: inline-block;
-  overflow: hidden;
-  vertical-align: top;
-  padding-bottom: 0.1em;
-  margin-bottom: -0.1em;
-}
-.word-mask > span {
-  display: inline-block;
-  transform: translateY(105%);
-  animation: word-up var(--dur-slow) var(--ease) forwards;
-  animation-delay: calc(var(--i, 0) * 45ms + 80ms);
-}
-@keyframes word-up {
-  to { transform: translateY(0); }
-}
 .fade-in-up {
   opacity: 0;
   transform: translateY(18px);
@@ -393,11 +433,13 @@ body {
   to { opacity: 1; transform: none; }
 }
 
-/* SplitText line masks (created by the motion layer) */
-.split-line {
-  overflow: hidden;
-  padding-bottom: 0.08em;
-  margin-bottom: -0.08em;
+/* SplitText line masks (created by the motion layer). SplitText clips on
+   the wrapper (.split-line-mask), so that is where the extra room for
+   descenders and accents has to go; padding on the inner line was outside
+   the clip and cut off g/p/y. */
+.split-line-mask {
+  padding-block: 0.08em 0.2em;
+  margin-block: -0.08em -0.2em;
 }
 
 @keyframes marquee { to { transform: translateX(-50%); } }
@@ -417,7 +459,7 @@ body {
   margin: -6px 0 0 -6px;
   border-radius: 9999px;
   background: var(--ink);
-  display: flex;
+  display: none;
   align-items: center;
   justify-content: center;
   opacity: 0;
@@ -450,8 +492,9 @@ body {
   opacity: 1;
   transform: none;
 }
-@media (hover: none), (pointer: coarse) {
-  .cursor { display: none !important; }
+/* Only a real mouse on a wide screen gets the custom cursor. */
+@media (hover: hover) and (pointer: fine) and (min-width: 768px) {
+  .cursor { display: flex; }
 }
 
 /* ------------------------------------------------------- route transitions */
@@ -479,16 +522,15 @@ body {
 .perf-x { border-top: 1px solid var(--border); }
 .perf-y { border-left: 1px solid var(--border); }
 
-/* Scroll-reveal: IntersectionObserver toggles .is-visible, CSS does the animating */
+/* Scroll-reveal: visible by default (server HTML, no JS). ScrollReveal adds
+   .is-pending only to blocks below the fold, and removes it in view. */
 .reveal {
-  opacity: 0;
-  transform: translateY(24px);
   transition: opacity var(--dur-slow) var(--ease), transform var(--dur-slow) var(--ease);
   transition-delay: var(--reveal-delay, 0ms);
 }
-.reveal.is-visible {
-  opacity: 1;
-  transform: translateY(0);
+.reveal.is-pending {
+  opacity: 0;
+  transform: translateY(24px);
 }
 @keyframes fade-up-in {
   from { opacity: 0; transform: translateY(16px); }
@@ -503,9 +545,8 @@ body {
 
 @media (prefers-reduced-motion: reduce) {
   .reveal,
-  .reveal.is-visible,
+  .reveal.is-pending,
   .load-in,
-  .word-mask > span,
   .fade-in-up {
     opacity: 1 !important;
     transform: none !important;
@@ -602,3 +643,19 @@ body {
 .prose-blog th, .prose-blog td { border: 1px solid #d9d5cc; padding: 0.5em 0.75em; text-align: left; }
 .prose-blog th { background: #f8f7f4; color: #111; }
 @media (min-width: 640px) { .prose-blog { font-size: 17px; } }
+
+@keyframes floatSlow {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-6px); }
+}
+
+.animate-float-slow {
+  animation: floatSlow 6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-float-slow { animation: none; }
+}
+
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }

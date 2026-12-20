@@ -21,6 +21,7 @@ function publicUser(user) {
     createdAt: user.createdAt,
     trialDays: env.defaultTrialDays,
     isSuperAdmin: Boolean(user.isSuperAdmin),
+    isRestricted: Boolean(user.isRestricted),
   };
 }
 
@@ -137,6 +138,13 @@ async function login(req, res, next) {
       return res.status(401).json({ message: 'Invalid email or password.' });
     }
 
+    if (user.isRestricted && !user.isSuperAdmin) {
+      return res.status(403).json({
+        message: 'Your CRM access has been restricted by your agency administrator. Please contact your admin.',
+        code: 'USER_RESTRICTED',
+      });
+    }
+
     // Check if team member logins are disabled under the agency's plan (e.g. Solo Agent Plan)
     if (user.role !== 'ADMIN' && !user.is_super_admin) {
       const limits = await planService.getTenantPlanLimits(user.tenantId);
@@ -197,6 +205,13 @@ async function refresh(req, res) {
     const user = await userService.findUserById(stored.user_id);
     if (!user) {
       return res.status(401).json({ message: 'Invalid or expired session. Please log in again.' });
+    }
+
+    if (user.isRestricted && !user.isSuperAdmin) {
+      return res.status(403).json({
+        message: 'Your CRM access has been restricted by your agency administrator. Please contact your admin.',
+        code: 'USER_RESTRICTED',
+      });
     }
 
     if (user.role !== 'ADMIN' && !user.is_super_admin) {

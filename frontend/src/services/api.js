@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { clearAllTenantCaches } from '../utils/tenantCache';
 
 let rawApiUrl = import.meta.env.VITE_API_URL || 'http://localhost:5001/api';
 if (rawApiUrl && !rawApiUrl.startsWith("http://") && !rawApiUrl.startsWith("https://")) {
@@ -6,7 +7,7 @@ if (rawApiUrl && !rawApiUrl.startsWith("http://") && !rawApiUrl.startsWith("http
 }
 export const API_BASE_URL = rawApiUrl;
 
-const api = axios.create({ baseURL: API_BASE_URL });
+const api = axios.create({ baseURL: API_BASE_URL, timeout: 20000 });
 
 // Attach the JWT to every outgoing request
 api.interceptors.request.use((config) => {
@@ -19,6 +20,7 @@ function clearAuth() {
   localStorage.removeItem('hf_token');
   localStorage.removeItem('hf_user');
   localStorage.removeItem('hf_refresh_token');
+  clearAllTenantCaches();
 }
 
 function redirectToLogin() {
@@ -121,6 +123,21 @@ api.interceptors.response.use(
   async (err) => {
     const { response, config } = err;
     attachRequestReference(response);
+
+    if (
+      response?.status === 403 &&
+      response?.data?.code === 'USER_RESTRICTED' &&
+      !isPublicAuthRoute(config?.url)
+    ) {
+      clearAuth();
+      const msg = encodeURIComponent(
+        response.data.message || 'Your CRM access has been restricted by your agency administrator.'
+      );
+      if (!window.location.pathname.startsWith('/login')) {
+        window.location.href = `/login?error=${msg}`;
+      }
+      return Promise.reject(err);
+    }
 
     if (response?.status !== 401 || !config || config._retried || isPublicAuthRoute(config.url)) {
       return Promise.reject(err);

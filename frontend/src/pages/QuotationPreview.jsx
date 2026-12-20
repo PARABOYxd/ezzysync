@@ -1,19 +1,26 @@
 import React, { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import * as quotationService from '../services/quotationService';
+import { API_BASE_URL } from '../services/api';
 import { formatCurrency } from '../utils/formatters';
-import { Plane, ChevronDown, CheckCircle2, XCircle, MapPin, ShieldCheck, Calendar, CalendarDays, Sparkles, Navigation, Users } from 'lucide-react';
-import { useToast } from '../hooks/useToast.jsx';
+import { Plane, ChevronDown, CheckCircle2, XCircle, MapPin, ShieldCheck, Calendar, CalendarDays, Sparkles, Navigation, Users, FileText, Home, Utensils, Camera, X } from 'lucide-react';
+
+const resolveMediaUrl = (url) => {
+  if (!url) return '';
+  if (url.includes('/uploads/')) {
+    const relativePath = url.substring(url.indexOf('/uploads/'));
+    return `${API_BASE_URL.replace('/api', '')}${relativePath}`;
+  }
+  return url;
+};
 
 export default function QuotationPreview() {
   const { uuid } = useParams();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [expandedDay, setExpandedDay] = useState(1);
+  const [lightboxUrl, setLightboxUrl] = useState(null);
   const [errorMsg, setErrorMsg] = useState('');
-  const [accepting, setAccepting] = useState(false);
-  const [accepted, setAccepted] = useState(false);
-  const toast = useToast();
 
   useEffect(() => {
     quotationService
@@ -21,7 +28,6 @@ export default function QuotationPreview() {
       .then((res) => {
         // res contains { quotation, settings }
         setData(res);
-        if (res.quotation?.status === 'Accepted') setAccepted(true);
       })
       .catch((err) => {
         setErrorMsg(err.response?.data?.message || 'Could not load itinerary details.');
@@ -53,28 +59,19 @@ export default function QuotationPreview() {
   const brandColor = settings.invoiceAccentColor || '#0f766e';
   const days = quotation.itineraryDays?.length || 0;
 
-  const handleAccept = async () => {
-    setAccepting(true);
-    try {
-      await quotationService.acceptQuotationPublic(quotation.quotationId, quotation.tenantId);
-      setAccepted(true);
-      toast.success('Thank you! Your trip is confirmed.');
-    } catch (err) {
-      toast.error(err.response?.data?.message || 'Could not confirm this itinerary. Please contact us directly.');
-    } finally {
-      setAccepting(false);
-    }
-  };
-
   return (
     <div className="min-h-screen bg-gradient-to-b from-slate-50 to-white pb-20 font-sans">
       {/* Top Navbar */}
-      <div className="absolute top-0 left-0 right-0 z-10 px-6 py-4 flex items-center justify-between">
+      <div className="absolute top-0 left-0 right-0 z-10 px-4 sm:px-6 py-4 flex items-center justify-between">
         {settings.companyLogoUrl ? (
-          <img src={settings.companyLogoUrl} alt="Logo" className="h-10 object-contain bg-white/90 rounded-lg px-3 py-1.5 shadow-sm backdrop-blur-sm" />
+          <img
+            src={settings.companyLogoUrl}
+            alt={settings.companyName || 'Logo'}
+            className="h-11 sm:h-12 w-auto max-w-[170px] object-contain rounded-xl drop-shadow-[0_2px_10px_rgba(0,0,0,0.45)]"
+          />
         ) : (
-          <div className="h-10 flex items-center gap-2 font-bold text-white text-lg bg-black/30 px-3 py-1.5 rounded-lg backdrop-blur-md">
-            <Plane size={20} />
+          <div className="h-10 flex items-center gap-2 font-bold text-white text-base sm:text-lg bg-black/35 px-3 py-1.5 rounded-xl backdrop-blur-md">
+            <Plane size={18} />
             {settings.companyName || 'EzzySync Travels'}
           </div>
         )}
@@ -152,43 +149,82 @@ export default function QuotationPreview() {
           </div>
         </div>
 
-        {/* Departure & Tour Availability Banner */}
+        {/* Departure & Tour Availability Card */}
         {((quotation.departureDays && quotation.departureDays.length > 0) || (quotation.tripTypes && quotation.tripTypes.length > 0)) && (
-          <div className="bg-white border border-slate-200 rounded-2xl p-4.5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-            <div className="flex items-center gap-3">
-              <div className="p-2.5 rounded-xl bg-brand-50 text-brand-700 shrink-0">
-                <CalendarDays size={18} />
+          <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
+            <div className="grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-slate-100">
+              {/* Departure Schedule */}
+              <div className="p-4 sm:p-5 flex items-start gap-3">
+                <div className="p-2.5 rounded-xl bg-blue-50 text-blue-600 shrink-0">
+                  <CalendarDays size={18} />
+                </div>
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                    Departure Schedule
+                  </span>
+                  <p className="text-xs font-bold text-slate-800 leading-snug">
+                    {quotation.departureDays?.length === 7
+                      ? 'Daily Departures Available'
+                      : quotation.departureDays?.length > 0
+                        ? `Weekly Departures`
+                        : 'Flexible / Custom Dates'}
+                  </p>
+                  {quotation.departureDays?.length === 7 ? (
+                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                      Every Day (Mon – Sun)
+                    </span>
+                  ) : quotation.departureDays?.length > 0 ? (
+                    <div className="flex flex-wrap gap-1.5 pt-0.5">
+                      {quotation.departureDays.map((day) => (
+                        <span
+                          key={day}
+                          className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200"
+                        >
+                          Every {day}
+                        </span>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
               </div>
-              <div>
-                <span className="font-bold text-slate-800 block text-xs">
-                  {quotation.departureDays?.length === 7
-                    ? 'Daily Departures Available'
-                    : quotation.departureDays?.length > 0
-                    ? `Departs Weekly on ${quotation.departureDays.join(', ')}`
-                    : 'Custom Departure Dates'}
-                </span>
-                <span className="text-slate-500 text-[11px]">
-                  {quotation.tripTypes?.includes('group') && quotation.tripTypes?.includes('customized')
-                    ? 'Available both as a Fixed Group Batch & 100% Customized Private Tour'
-                    : quotation.tripTypes?.includes('group')
-                    ? 'Fixed Group Batch departures'
-                    : quotation.tripTypes?.includes('customized')
-                    ? '100% Customized Private Tour'
-                    : 'Contact us for departures and customization'}
-                </span>
-              </div>
-            </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
-              {quotation.departureDays?.length === 7 ? (
-                <span className="px-3 py-1 rounded-full text-[11px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-200">
-                  Daily
-                </span>
-              ) : quotation.departureDays?.length > 0 ? (
-                <span className="px-3 py-1 rounded-full text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
-                  {quotation.departureDays.join(', ')}
-                </span>
-              ) : null}
+              {/* Tour Format / Batch Availability */}
+              <div className="p-4 sm:p-5 flex items-start gap-3">
+                <div className="p-2.5 rounded-xl bg-violet-50 text-violet-600 shrink-0">
+                  <Users size={18} />
+                </div>
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                    Tour Availability
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {quotation.tripTypes?.includes('group') && (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-brand-50 text-brand-700 border border-brand-200">
+                        <Users size={11} /> Fixed Group Batch
+                      </span>
+                    )}
+                    {quotation.tripTypes?.includes('customized') && (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-violet-50 text-violet-700 border border-violet-200">
+                        <Sparkles size={11} /> Customized Private
+                      </span>
+                    )}
+                    {(!quotation.tripTypes || quotation.tripTypes.length === 0) && (
+                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600">
+                        On Request
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-slate-500 leading-snug">
+                    {quotation.tripTypes?.includes('group') && quotation.tripTypes?.includes('customized')
+                      ? 'Book seats in a scheduled batch or request a private customized trip.'
+                      : quotation.tripTypes?.includes('group')
+                        ? 'Join fellow travelers on fixed group departures.'
+                        : quotation.tripTypes?.includes('customized')
+                          ? '100% private trip tailored to your preferred dates.'
+                          : 'Contact us for batch and private tour options.'}
+                  </p>
+                </div>
+              </div>
             </div>
           </div>
         )}
@@ -244,7 +280,7 @@ export default function QuotationPreview() {
                         <div>
                           <span className="text-[9px] uppercase font-bold tracking-wider" style={{ color: brandColor }}>Day {d.day}</span>
                           <h4 className="text-sm font-bold text-slate-800 leading-tight mt-0.5">
-                            {d.title || `Day ${d.day} Outline`}
+                            {String(d.title || '').replace(/^day\s*\d+\s*[:\-–.]*\s*/i, '').trim() || `Day ${d.day} Outline`}
                           </h4>
                         </div>
                       </div>
@@ -255,10 +291,26 @@ export default function QuotationPreview() {
                     </button>
 
                     {isExpanded && (
-                      <div className="px-5 pb-5 pl-5 sm:pl-[4.25rem] border-t border-slate-100 pt-3 bg-slate-50/30">
+                      <div className="px-5 pb-5 pl-5 sm:pl-[4.25rem] border-t border-slate-100 pt-3 bg-slate-50/30 space-y-2.5">
                         <p className="text-xs text-slate-600 whitespace-pre-line leading-relaxed">
                           {d.description || 'Outline details not specified.'}
                         </p>
+                        {(String(d.stay || '').trim() || String(d.meals || '').trim()) && (
+                          <div className="flex flex-wrap gap-2 pt-0.5">
+                            {String(d.stay || '').trim() && (
+                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-teal-50 text-teal-800 border border-teal-200/80">
+                                <Home size={11} className="text-teal-600 shrink-0" />
+                                Stay: {d.stay}
+                              </span>
+                            )}
+                            {String(d.meals || '').trim() && (
+                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200/80">
+                                <Utensils size={11} className="text-amber-600 shrink-0" />
+                                Meals: {d.meals}
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
@@ -323,6 +375,132 @@ export default function QuotationPreview() {
           </div>
         )}
 
+        {/* Trip Photo Gallery (Strictly hidden if not added) */}
+        {Array.isArray(quotation.galleryUrls) && quotation.galleryUrls.length > 0 && (
+          <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
+            <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1.5 mb-3">
+              <Camera size={14} style={{ color: brandColor }} /> Trip Gallery
+            </h4>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+              {quotation.galleryUrls.map((rawUrl, i) => {
+                const src = resolveMediaUrl(rawUrl);
+                return (
+                  <button
+                    key={i}
+                    type="button"
+                    onClick={() => setLightboxUrl(src)}
+                    className="group relative aspect-[4/3] rounded-xl overflow-hidden bg-slate-100 border border-slate-200 cursor-pointer focus:outline-none"
+                  >
+                    <img
+                      src={src}
+                      alt={`${quotation.tripName} photo ${i + 1}`}
+                      loading="lazy"
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                    />
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Custom Sections & Policies */}
+        {Array.isArray(quotation.customSections) && quotation.customSections.length > 0 && (
+          <div className="space-y-4">
+            {quotation.customSections.map((sec, idx) => {
+              const title = sec?.title;
+              const style = sec?.style || 'list';
+              const items = Array.isArray(sec?.items) ? sec.items.filter(Boolean) : [];
+              const pairs = Array.isArray(sec?.pairs) ? sec.pairs.filter((p) => p?.label || p?.value) : [];
+              const text = sec?.text || '';
+              if (!title && items.length === 0 && pairs.length === 0 && !text) return null;
+
+              if (style === 'key_value') {
+                return (
+                  <div key={sec.id || idx} className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
+                    {title && (
+                      <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1.5 mb-3">
+                        <FileText size={14} style={{ color: brandColor }} />
+                        {title}
+                      </h4>
+                    )}
+                    <ul className="divide-y divide-slate-100">
+                      {pairs.map((row, i) => (
+                        <li key={i} className="flex items-center justify-between gap-4 py-2.5 text-xs">
+                          <span className="text-slate-600 font-medium">{row.label || '-'}</span>
+                          <span className="font-bold text-slate-900 text-right">{row.value || '-'}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                );
+              }
+
+              if (style === 'highlight') {
+                return (
+                  <div
+                    key={sec.id || idx}
+                    className="bg-amber-50/80 border border-amber-200 border-l-4 border-l-amber-500 rounded-2xl p-5 shadow-sm"
+                  >
+                    {title && (
+                      <h4 className="text-xs font-bold text-amber-900 uppercase tracking-wider flex items-center gap-1.5 mb-2">
+                        <Sparkles size={14} className="text-amber-600" />
+                        {title}
+                      </h4>
+                    )}
+                    {items.length > 0 ? (
+                      <ul className="space-y-1.5">
+                        {items.map((item, i) => (
+                          <li key={i} className="flex items-start gap-2 text-xs text-amber-950 font-medium">
+                            <span className="text-amber-600 font-bold mt-0.5">•</span>
+                            <span>{item}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="text-xs text-amber-950 whitespace-pre-line leading-relaxed font-medium">{text}</p>
+                    )}
+                  </div>
+                );
+              }
+
+              if (style === 'paragraph') {
+                return (
+                  <div key={sec.id || idx} className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
+                    {title && (
+                      <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1.5 mb-2.5">
+                        <FileText size={14} style={{ color: brandColor }} />
+                        {title}
+                      </h4>
+                    )}
+                    <p className="text-xs text-slate-600 whitespace-pre-line leading-relaxed">{text}</p>
+                  </div>
+                );
+              }
+
+              const bulletLines = items.length > 0 ? items : text.split('\n').map((l) => l.trim()).filter(Boolean);
+              return (
+                <div key={sec.id || idx} className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
+                  {title && (
+                    <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1.5 mb-3">
+                      <FileText size={14} style={{ color: brandColor }} />
+                      {title}
+                    </h4>
+                  )}
+                  <ul className="space-y-2">
+                    {bulletLines.map((item, i) => (
+                      <li key={i} className="flex items-start gap-2 text-xs text-slate-600">
+                        <span className="w-1.5 h-1.5 rounded-full shrink-0 mt-1.5" style={{ backgroundColor: brandColor }} />
+                        <span>{item}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
         {/* Related Quotations */}
         {quotation.relatedQuotations?.length > 0 && (
           <div className="mt-10">
@@ -363,6 +541,28 @@ export default function QuotationPreview() {
         <p>{settings.companyName || 'EzzySync Travels'} | Address: {settings.address || '-'}</p>
         {settings.invoiceFooter && <p className="mt-1">{settings.invoiceFooter}</p>}
       </footer>
+
+      {lightboxUrl && (
+        <div
+          className="fixed inset-0 z-50 bg-black/85 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setLightboxUrl(null)}
+        >
+          <button
+            type="button"
+            onClick={() => setLightboxUrl(null)}
+            className="absolute top-4 right-4 w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer"
+            aria-label="Close photo"
+          >
+            <X size={20} />
+          </button>
+          <img
+            src={lightboxUrl}
+            alt="Gallery preview"
+            className="max-w-full max-h-[85vh] rounded-2xl object-contain shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          />
+        </div>
+      )}
     </div>
   );
 }

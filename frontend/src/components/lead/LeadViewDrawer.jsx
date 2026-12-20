@@ -1,12 +1,14 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
+import { buildWhatsAppChatNav } from '../../utils/whatsappMessageFormatters';
 import Drawer from '../common/Drawer.jsx';
 import Textarea from '../ui/Textarea.jsx';
 import Input from '../ui/Input.jsx';
 import Button from '../ui/Button.jsx';
 import { LeadStageBadge } from '../common/StatusBadge.jsx';
 import * as leadService from '../../services/leadService';
-import { Phone, MessageSquare, Mail, Calendar, FileText, User, Info, MapPin, Tag, UserCheck } from 'lucide-react';
+import QuickFollowUpChips from '../common/QuickFollowUpChips.jsx';
+import { Phone, MessageSquare, Mail, Calendar, FileText, User, Info, MapPin, Tag, UserCheck, Edit2, UserX } from 'lucide-react';
 import { useToast } from '../../hooks/useToast.jsx';
 import { useAuth } from '../../hooks/useAuth.jsx';
 
@@ -38,11 +40,12 @@ function getActivityBg(type) {
   }
 }
 
-export default function LeadViewDrawer({ open, onClose, lead, onRefresh, onEdit }) {
+export default function LeadViewDrawer({ open, onClose, lead, onRefresh, onEdit, onNotALead }) {
   const { user } = useAuth();
   const isTeamMember = user?.role === 'TEAM_MEMBER';
   const toast = useToast();
   const navigate = useNavigate();
+  const location = useLocation();
   const [followUps, setFollowUps] = useState([]);
   const [note, setNote] = useState('');
   const [noteError, setNoteError] = useState('');
@@ -125,6 +128,17 @@ export default function LeadViewDrawer({ open, onClose, lead, onRefresh, onEdit 
     }
   };
 
+  const handleQuickLog = async (payload) => {
+    try {
+      await leadService.addLeadFollowUp(lead.leadId, payload);
+      toast.success(payload.nextFollowUpDate ? 'Follow-up scheduled.' : 'Call logged.');
+      loadLogs();
+      if (onRefresh) onRefresh();
+    } catch {
+      toast.error('Failed to save quick log.');
+    }
+  };
+
   return (
     <Drawer
       open={open}
@@ -149,10 +163,31 @@ export default function LeadViewDrawer({ open, onClose, lead, onRefresh, onEdit 
               {currentLead.phone && (
                 <button
                   type="button"
-                  onClick={() => navigate(`/whatsapp-chat?phone=${encodeURIComponent(currentLead.phone.replace(/[^\d]/g, ''))}`)}
+                  onClick={() => {
+                    const { to, state } = buildWhatsAppChatNav(currentLead.phone, location);
+                    navigate(to, { state });
+                  }}
                   className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-600 hover:underline cursor-pointer"
                 >
                   <MessageSquare size={13} /> Open Conversation
+                </button>
+              )}
+              {onEdit && (
+                <button
+                  type="button"
+                  onClick={() => onEdit(currentLead)}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 hover:text-brand-600 hover:underline cursor-pointer"
+                >
+                  <Edit2 size={12} /> Edit
+                </button>
+              )}
+              {onNotALead && !currentLead.convertedBookingId && (
+                <button
+                  type="button"
+                  onClick={() => onNotALead(currentLead)}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-amber-600 hover:text-amber-700 hover:underline cursor-pointer"
+                >
+                  <UserX size={12} /> Not a Lead
                 </button>
               )}
               {currentLead.customerId && (
@@ -178,16 +213,16 @@ export default function LeadViewDrawer({ open, onClose, lead, onRefresh, onEdit 
               </div>
               <div>
                 <span className="block text-[10px] text-slate-400 font-semibold mb-0.5">Phone</span>
-                {onEdit ? (
-                  <button
-                    type="button"
-                    onClick={() => onEdit(currentLead)}
-                    className="text-brand-600 hover:underline cursor-pointer text-left"
+                {currentLead.phone ? (
+                  <a
+                    href={`tel:${currentLead.phone}`}
+                    className="font-semibold text-brand-600 hover:underline"
+                    title={`Call ${currentLead.phone}`}
                   >
                     {currentLead.phone}
-                  </button>
+                  </a>
                 ) : (
-                  <span className="font-semibold text-slate-600">{currentLead.phone}</span>
+                  <span className="font-semibold text-slate-600">-</span>
                 )}
               </div>
             </div>
@@ -202,7 +237,7 @@ export default function LeadViewDrawer({ open, onClose, lead, onRefresh, onEdit 
                 <span className="block text-[10px] text-slate-400 font-semibold mb-0.5">Trip Interest</span>
                 <span className="font-semibold text-slate-700">{currentLead.interest || <span className="text-slate-400 italic">Not specified</span>}</span>
               </div>
-              {(currentLead.departureDate || currentLead.travelers) && (
+              {(currentLead.departureDate || currentLead.travelers || currentLead.budget) && (
                 <div className="grid grid-cols-2 gap-4">
                   {currentLead.departureDate && (
                     <div>
@@ -216,6 +251,22 @@ export default function LeadViewDrawer({ open, onClose, lead, onRefresh, onEdit 
                       <span className="font-semibold text-slate-700">{currentLead.travelers} Pax</span>
                     </div>
                   )}
+                  {currentLead.budget && (
+                    <div>
+                      <span className="block text-[10px] text-slate-400 font-semibold mb-0.5">Budget</span>
+                      <span className="font-semibold text-slate-700">{currentLead.budget}</span>
+                    </div>
+                  )}
+                </div>
+              )}
+              {currentLead.customFields && Object.keys(currentLead.customFields).length > 0 && (
+                <div className="grid grid-cols-2 gap-3 pt-1">
+                  {Object.entries(currentLead.customFields).map(([k, v]) => (
+                    <div key={k}>
+                      <span className="block text-[10px] text-slate-400 font-semibold mb-0.5">{k}</span>
+                      <span className="font-medium text-slate-700 break-words">{String(v)}</span>
+                    </div>
+                  ))}
                 </div>
               )}
               {currentLead.convertedBookingId && (
@@ -244,6 +295,8 @@ export default function LeadViewDrawer({ open, onClose, lead, onRefresh, onEdit 
             <h4 className="font-extrabold text-slate-800 text-sm">Timeline & Activity Logs</h4>
             <p className="text-[10px] text-slate-400 mt-0.5">{followUps.length} follow-up interactions recorded</p>
           </div>
+
+          <QuickFollowUpChips onQuickLog={handleQuickLog} />
 
           <form onSubmit={handleAddLog} noValidate className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-4">
             <div className="space-y-1">

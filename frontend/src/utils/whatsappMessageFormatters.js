@@ -1,5 +1,77 @@
 import { API_BASE_URL } from '../services/api';
 
+const IGNORED_CHAT_NAMES = new Set(['WhatsApp Contact', 'Guest', 'New Inquiry', 'EZZYSYNC']);
+
+/**
+ * Best display name for a conversation:
+ *  1. Saved phone contact name (`whatsapp_saved_contacts`), so saving a number on
+ *     the user's phone reflects immediately in the CRM.
+ *  2. Manually entered / AI-extracted CRM Lead, Booking, or Chat name (ignoring
+ *     generic placeholders and ignoring raw WhatsApp `push_name`).
+ *  Returns '' for unsaved numbers so the UI displays the raw phone number.
+ */
+export function resolveChatDisplayName(chat) {
+  if (!chat) return '';
+  const savedPhoneName = String(chat.saved_contact_name || '').trim();
+  if (savedPhoneName && !IGNORED_CHAT_NAMES.has(savedPhoneName)) {
+    return savedPhoneName;
+  }
+
+  const pushName = String(chat.push_name || '').trim();
+  const cleanIfReal = (raw) => {
+    const val = String(raw || '').trim();
+    if (!val || IGNORED_CHAT_NAMES.has(val)) return '';
+    if (pushName && val === pushName) return '';
+    if (/^\+?\d{7,15}$/.test(val.replace(/[\s\-()]/g, ''))) return '';
+    return val;
+  };
+
+  return (
+    cleanIfReal(chat.lead_name) ||
+    cleanIfReal(chat.booking_name) ||
+    cleanIfReal(chat.customer_name) ||
+    ''
+  );
+}
+
+const WHATSAPP_RETURN_LABELS = {
+  '/follow-ups': 'Follow-ups',
+  '/leads': 'Leads',
+  '/bookings': 'Bookings',
+  '/customers': 'Customers',
+  '/': 'Dashboard',
+};
+
+export function resolveWhatsAppReturnLabel(pathname = '') {
+  if (WHATSAPP_RETURN_LABELS[pathname]) return WHATSAPP_RETURN_LABELS[pathname];
+  const base = `/${String(pathname).split('/').filter(Boolean)[0] || ''}`;
+  return WHATSAPP_RETURN_LABELS[base] || 'Back';
+}
+
+/**
+ * Builds the `/whatsapp-chat?phone=...` destination along with React Router
+ * `state.returnTo` (including current query filters) so the chat header's Back
+ * button can return straight to the filtered CRM list.
+ */
+export function buildWhatsAppChatNav(phone, location, { openItinerary = false, returnLabel } = {}) {
+  const digits = String(phone || '').replace(/[^\d]/g, '');
+  const params = new URLSearchParams();
+  if (digits) params.set('phone', digits);
+  if (openItinerary) params.set('openItinerary', '1');
+
+  const pathname = location?.pathname || '';
+  const returnTo = pathname && !pathname.startsWith('/whatsapp-chat')
+    ? `${pathname}${location?.search || ''}`
+    : null;
+
+  return {
+    to: `/whatsapp-chat?${params.toString()}`,
+    state: returnTo
+      ? { returnTo, returnLabel: returnLabel || resolveWhatsAppReturnLabel(pathname) }
+      : undefined,
+  };
+}
+
 export function getItineraryImage(bannerUrl) {
   if (bannerUrl) {
     if (bannerUrl.includes('/uploads/')) {
@@ -87,8 +159,25 @@ export function mediaTypeOf(msg) {
 
 export function mediaNameOf(msg) {
   if (!msg) return 'Attachment';
-  const fromUrl = String(msg.media_url || '').split('?')[0].split('/').pop();
-  return fromUrl || (msg.message_type === 'image' ? 'Photo' : 'Attachment');
+  const storedName = String(msg.media_filename || '').trim();
+  if (storedName) return storedName;
+  const fromUrl = String(msg.media_url || '').split('?')[0].split('/').pop() || '';
+  // R2 private uploads store files under a random 32-char hex storage key;
+  // fall back to a friendly label for legacy rows without media_filename.
+  if (fromUrl && !/^[a-f0-9]{24,64}(\.[a-z0-9]+)?$/i.test(fromUrl)) {
+    try {
+      return decodeURIComponent(fromUrl);
+    } catch {
+      return fromUrl;
+    }
+  }
+  const extMatch = fromUrl.match(/\.([a-z0-9]+)$/i);
+  const ext = extMatch ? extMatch[1].toLowerCase() : '';
+  if (msg.message_type === 'image') return ext ? `Photo.${ext}` : 'Photo';
+  if (msg.message_type === 'video') return ext ? `Video.${ext}` : 'Video';
+  if (msg.message_type === 'audio') return 'Voice Note / Audio';
+  if (ext) return `Document.${ext}`;
+  return 'Attachment';
 }
 
 export function formatFileSize(bytes) {

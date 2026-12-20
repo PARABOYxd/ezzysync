@@ -1,4 +1,5 @@
 const { query } = require('../config/db');
+const { escapeLike, canonicalPhone } = require('../utils/sqlSearch');
 
 /**
  * Every database statement for the WhatsApp Web (Baileys) feature.
@@ -94,6 +95,16 @@ async function isSavedContact(tenantId, phone) {
   return rows.length > 0;
 }
 
+async function getSavedContactName(tenantId, phone) {
+  const key = phoneKeyOf(phone);
+  if (key.length < 7) return '';
+  const { rows } = await query(
+    `SELECT name FROM whatsapp_saved_contacts WHERE tenant_id = $1 AND phone_key = $2 LIMIT 1`,
+    [tenantId, key]
+  );
+  return String(rows[0]?.name || '').trim();
+}
+
 async function countSavedContacts(tenantId) {
   const { rows } = await query(`SELECT COUNT(*)::int AS n FROM whatsapp_saved_contacts WHERE tenant_id = $1`, [tenantId]);
   return rows[0].n;
@@ -159,23 +170,25 @@ async function listResumableTenantIds() {
  * Chats
  * ------------------------------------------------------------------ */
 
-async function findChatByPhone(tenantId, phone, jid = null) {
+async function findChatByPhone(tenantId, phone, jid = null, altJid = null) {
   const rawDigits = String(phone || '').replace(/[^\d]/g, '');
   const last10 = rawDigits.slice(-10);
   const cleanJid = String(jid || '').trim();
+  const cleanAltJid = String(altJid || '').trim();
 
   const { rows } = await query(
     `SELECT * FROM whatsapp_chats
      WHERE tenant_id = $1
        AND (
          ($2 <> '' AND jid = $2)
+         OR ($6 <> '' AND jid = $6)
          OR phone = $3
          OR ($4 <> '' AND regexp_replace(phone, '[^0-9]', '', 'g') = $4)
          OR ($5 <> '' AND RIGHT(regexp_replace(phone, '[^0-9]', '', 'g'), 10) = $5)
        )
      ORDER BY COALESCE(last_message_timestamp, updated_at) DESC
      LIMIT 1`,
-    [tenantId, cleanJid, phone, rawDigits, last10]
+    [tenantId, cleanJid, phone, rawDigits, last10, cleanAltJid]
   );
   return rows[0] || null;
 }
@@ -211,11 +224,11 @@ async function findChatById(tenantId, chatId) {
  * Stamping last_inbound_at here told the window check a closed conversation
  * was open, and Meta then refused the send.
  */
-async function createChat(tenantId, { phone, jid, customerName, leadId, lastMessage, aiEnabled, transport = 'web', openedByUs = false }) {
+async function createChat(tenantId, { phone, jid, customerName = '', pushName = '', leadId, lastMessage, aiEnabled, transport = 'web', openedByUs = false }) {
   const { rows } = await query(
     `INSERT INTO whatsapp_chats
-       (tenant_id, phone, jid, customer_name, lead_id, last_message, last_message_timestamp, last_inbound_at, unread_count, ai_enabled, transport, created_at, updated_at)
-     VALUES ($1, $2, $3, $4, $5, $6, now(),
+       (tenant_id, phone, jid, customer_name, push_name, lead_id, last_message, last_message_timestamp, last_inbound_at, unread_count, ai_enabled, transport, created_at, updated_at)
+     VALUES ($1, $2, $3, $4, $10, $5, $6, now(),
              CASE WHEN $9::boolean THEN NULL ELSE now() END,
              CASE WHEN $9::boolean THEN 0 ELSE 1 END,
              $7, $8, now(), now())
@@ -225,10 +238,11 @@ async function createChat(tenantId, { phone, jid, customerName, leadId, lastMess
        last_inbound_at = CASE WHEN $9::boolean THEN whatsapp_chats.last_inbound_at ELSE now() END,
        updated_at = now(),
        customer_name = COALESCE(NULLIF(whatsapp_chats.customer_name, ''), EXCLUDED.customer_name),
+       push_name = COALESCE(NULLIF(EXCLUDED.push_name, ''), whatsapp_chats.push_name),
        lead_id = COALESCE(whatsapp_chats.lead_id, EXCLUDED.lead_id),
        jid = COALESCE(NULLIF(whatsapp_chats.jid, ''), EXCLUDED.jid)
      RETURNING *`,
-    [tenantId, phone, jid, customerName, leadId, lastMessage, aiEnabled, transport, openedByUs]
+    [tenantId, phone, jid, customerName || '', leadId, lastMessage, aiEnabled, transport, openedByUs, pushName || '']
   );
   return rows[0];
 }
@@ -244,7 +258,7 @@ async function recordInboundOnChat(chatId, { lastMessage, pushName, jid }) {
          -- customer message restarts it, including a quick-reply button tap.
          last_inbound_at = now(),
          unread_count = unread_count + 1,
-         customer_name = COALESCE(NULLIF(customer_name, ''), $2),
+         push_name = COALESCE(NULLIF($2, ''), push_name),
          jid = $4,
          -- The message physically arrived on the QR socket, so that is the
          -- connection replies must go back out on. Without this a chat first
@@ -255,8 +269,36 @@ async function recordInboundOnChat(chatId, { lastMessage, pushName, jid }) {
          transport = 'web',
          updated_at = now()
      WHERE id = $3`,
-    [lastMessage, pushName, chatId, jid]
+    [lastMessage, pushName || '', chatId, jid]
   );
+}
+
+/**
+ * Chats that currently have AI enabled, have not opted out or escalated, and
+ * whose latest message is an inbound message from the customer within `hours`.
+ */
+async function listWaitingAiChatIds(tenantId, { limit = 10, hours = 12 } = {}) {
+  const { rows } = await query(
+    `SELECT c.id
+       FROM whatsapp_chats c
+      CROSS JOIN LATERAL (
+        SELECT m.direction, m.message_timestamp
+          FROM whatsapp_messages m
+         WHERE m.tenant_id = c.tenant_id AND m.chat_id = c.id
+         ORDER BY m.message_timestamp DESC, m.seq DESC
+         LIMIT 1
+      ) last_msg
+      WHERE c.tenant_id = $1
+        AND c.ai_enabled = TRUE
+        AND COALESCE(c.opted_out, FALSE) = FALSE
+        AND COALESCE(c.needs_human, FALSE) = FALSE
+        AND last_msg.direction = 'inbound'
+        AND last_msg.message_timestamp >= now() - ($2::int * interval '1 hour')
+      ORDER BY last_msg.message_timestamp DESC
+      LIMIT $3`,
+    [tenantId, hours, limit]
+  );
+  return rows.map((r) => r.id);
 }
 
 /** Applies one AI decision to every existing conversation at once.
@@ -341,6 +383,29 @@ async function clearUnread(tenantId, chatId) {
   );
 }
 
+async function setChatUnread(tenantId, chatId, unreadCount = 1) {
+  const safeCount = Math.max(0, Math.min(Number.parseInt(unreadCount, 10) || 0, 99));
+  const { rows } = await query(
+    `UPDATE whatsapp_chats SET unread_count = $3, updated_at = now() WHERE id = $1 AND tenant_id = $2 RETURNING *`,
+    [chatId, tenantId, safeCount]
+  );
+  return rows[0] || null;
+}
+
+async function setChatPinned(tenantId, chatId, pinned = true) {
+  const flag = Boolean(pinned);
+  const { rows } = await query(
+    `UPDATE whatsapp_chats
+     SET is_pinned = $3,
+         pinned_at = CASE WHEN $3 THEN now() ELSE NULL END,
+         updated_at = now()
+     WHERE id = $1 AND tenant_id = $2
+     RETURNING *`,
+    [chatId, tenantId, flag]
+  );
+  return rows[0] || null;
+}
+
 /**
  * Chat list for the inbox, enriched with the linked lead and booking.
  *
@@ -362,52 +427,112 @@ async function clearUnread(tenantId, chatId) {
  */
 const { shouldScopeToSelf } = require('../config/permissions');
 
-async function listChats(tenantId, search, user = null) {
+async function listChats(tenantId, search, user = null, { limit = 100, offset = 0 } = {}) {
   let sql = `
     SELECT c.*,
-           l.lead_id AS formatted_lead_id, l.stage AS lead_stage, l.interest AS lead_interest,
+           sc.name AS saved_contact_name,
+           (nl.phone_key IS NOT NULL) AS is_non_lead,
+           l.lead_id AS formatted_lead_id, l.customer_name AS lead_name,
+           l.stage AS lead_stage, l.interest AS lead_interest,
+           l.departure_date AS lead_departure_date, l.travelers AS lead_travelers,
+           l.converted_booking_id AS lead_converted_booking_id,
            COALESCE(l.assigned_to, c.assigned_to) AS lead_assigned_to, l.priority AS lead_priority,
+           nf.id AS next_follow_up_id,
            nf.next_follow_up_date AS lead_next_follow_up_date,
-           b.id AS booking_uuid, b.booking_id AS formatted_booking_id,
-           b.trip AS booking_trip, b.travel_status AS booking_travel_status, b.payment_status AS booking_payment_status,
-           b.pickup AS booking_pickup
+           nf.note AS next_follow_up_note, nf.activity_type AS next_follow_up_type,
+           nf.source_type AS next_follow_up_source_type,
+           b.id AS booking_uuid, b.booking_id AS formatted_booking_id, b.customer_name AS booking_name,
+           b.trip AS booking_trip, b.departure AS booking_departure, b.members AS booking_members,
+           b.travel_status AS booking_travel_status, b.payment_status AS booking_payment_status,
+           b.pickup AS booking_pickup,
+           lm.last_message_direction
     FROM whatsapp_chats c
+    LEFT JOIN whatsapp_saved_contacts sc ON sc.tenant_id = c.tenant_id AND sc.phone_key = c.phone_key
+    LEFT JOIN whatsapp_non_leads nl ON nl.tenant_id = c.tenant_id AND nl.phone_key = c.phone_key
     LEFT JOIN leads l ON l.id = c.lead_id AND l.deleted = FALSE
-    LEFT JOIN bookings b ON b.id = c.booking_id AND b.deleted = FALSE
+    LEFT JOIN LATERAL (
+      SELECT m.direction AS last_message_direction
+        FROM whatsapp_messages m
+       WHERE m.tenant_id = c.tenant_id AND m.chat_id = c.id AND m.deleted_at IS NULL
+       ORDER BY m.message_timestamp DESC, m.seq DESC
+       LIMIT 1
+    ) lm ON TRUE
+    LEFT JOIN LATERAL (
+      SELECT b1.*
+        FROM bookings b1
+       WHERE b1.tenant_id = c.tenant_id
+         AND b1.deleted = FALSE
+         AND (
+           b1.id = c.booking_id
+           OR (l.converted_booking_id IS NOT NULL AND l.converted_booking_id <> '' AND b1.booking_id = l.converted_booking_id)
+           OR (c.phone_key IS NOT NULL AND length(c.phone_key) >= 7 AND RIGHT(regexp_replace(b1.phone, '[^0-9]', '', 'g'), 10) = c.phone_key)
+         )
+       ORDER BY
+         (b1.id = c.booking_id) DESC NULLS LAST,
+         (l.converted_booking_id IS NOT NULL AND b1.booking_id = l.converted_booking_id) DESC,
+         b1.booking_timestamp DESC
+       LIMIT 1
+    ) b ON TRUE
     -- The next *open* follow-up for this person. leads.next_follow_up_date is
     -- not cleared when a task is marked done, so it would keep saying
     -- "overdue" after the agent had already called.
     LEFT JOIN LATERAL (
-      SELECT f.next_follow_up_date, f.note, f.activity_type
+      SELECT f.id, f.next_follow_up_date, f.note, f.activity_type,
+             CASE
+               WHEN f.booking_id IS NOT NULL THEN 'booking'
+               WHEN f.lead_id IS NOT NULL THEN 'lead'
+               ELSE 'chat'
+             END AS source_type
         FROM follow_up_logs f
        WHERE f.tenant_id = c.tenant_id AND f.status = 'pending' AND f.next_follow_up_date IS NOT NULL
-         AND (f.lead_id = c.lead_id OR f.booking_id = c.booking_id OR f.chat_id = c.id)
-       ORDER BY f.next_follow_up_date ASC
+         AND (f.lead_id = c.lead_id OR f.booking_id = COALESCE(c.booking_id, b.id) OR f.chat_id = c.id)
+       ORDER BY f.next_follow_up_date ASC, f.created_at DESC
        LIMIT 1
     ) nf ON TRUE
     WHERE c.tenant_id = $1
+      AND (
+        COALESCE(c.last_message, '') <> ''
+        OR EXISTS (
+          SELECT 1 FROM whatsapp_messages m
+          WHERE m.chat_id = c.id AND m.tenant_id = c.tenant_id
+          LIMIT 1
+        )
+      )
   `;
   const params = [tenantId];
 
   // If user is a TEAM_MEMBER and lacks whatsapp.viewAll permission,
   // scope chats to those where lead, booking, or chat is assigned to them
   if (user && shouldScopeToSelf(user, 'whatsapp')) {
-    params.push(`%${user.name || user.email}%`);
+    params.push(`%${escapeLike(user.name || user.email)}%`);
     const pIdx = params.length;
     sql += ` AND (
-      l.assigned_to ILIKE $${pIdx}
-      OR b.team_member ILIKE $${pIdx}
-      OR c.assigned_to ILIKE $${pIdx}
+      l.assigned_to ILIKE $${pIdx} ESCAPE '\\'
+      OR b.team_member ILIKE $${pIdx} ESCAPE '\\'
+      OR c.assigned_to ILIKE $${pIdx} ESCAPE '\\'
     )`;
   }
 
   if (search && search.trim()) {
-    params.push(`%${search.trim()}%`);
+    const rawSearch = search.trim();
+    params.push(`%${escapeLike(rawSearch)}%`);
     const sIdx = params.length;
-    sql += ` AND (c.customer_name ILIKE $${sIdx} OR c.phone ILIKE $${sIdx} OR c.last_message ILIKE $${sIdx})`;
+    const digits = rawSearch.replace(/\D/g, '');
+    let phoneClause = '';
+    if (digits.length >= 4) {
+      params.push(`%${digits}%`);
+      const pdIdx = params.length;
+      phoneClause = ` OR regexp_replace(COALESCE(c.phone, ''), '[^0-9]', '', 'g') LIKE $${pdIdx}`;
+    }
+    sql += ` AND (c.customer_name ILIKE $${sIdx} ESCAPE '\\' OR c.push_name ILIKE $${sIdx} ESCAPE '\\' OR sc.name ILIKE $${sIdx} ESCAPE '\\' OR l.customer_name ILIKE $${sIdx} ESCAPE '\\' OR b.customer_name ILIKE $${sIdx} ESCAPE '\\' OR c.phone ILIKE $${sIdx} ESCAPE '\\' OR c.last_message ILIKE $${sIdx} ESCAPE '\\'${phoneClause})`;
   }
 
-  sql += ` ORDER BY c.last_message_timestamp DESC LIMIT 100`;
+  const safeLimit = Math.min(Math.max(Number.parseInt(limit, 10) || 100, 1), 250);
+  const safeOffset = Math.max(Number.parseInt(offset, 10) || 0, 0);
+  params.push(safeLimit, safeOffset);
+  const limitIdx = params.length - 1;
+  const offsetIdx = params.length;
+  sql += ` ORDER BY COALESCE(c.is_pinned, FALSE) DESC, c.pinned_at DESC NULLS LAST, c.last_message_timestamp DESC LIMIT $${limitIdx} OFFSET $${offsetIdx}`;
 
   const { rows } = await query(sql, params);
   return rows;
@@ -444,7 +569,22 @@ async function assignChat(tenantId, chatId, assignedTo) {
   return rows[0];
 }
 
+/** Deletes a chat and its cascaded messages while keeping linked leads/bookings intact. */
+async function deleteChat(tenantId, chatId) {
+  const followUpRepository = require('./followUpRepository');
+  await followUpRepository.cancelPendingFollowUpsForEntity(tenantId, { chatId }).catch(() => {});
+  const { rows } = await query(
+    `DELETE FROM whatsapp_chats WHERE tenant_id = $1 AND id = $2 RETURNING id`,
+    [tenantId, chatId]
+  );
+  return rows[0] || null;
+}
+
 async function insertChatFollowUp(tenantId, chatId, { note, activityType = 'call', nextFollowUpDate = null, createdBy = '' }) {
+  if (nextFollowUpDate) {
+    const followUpRepository = require('./followUpRepository');
+    await followUpRepository.supersedePendingScheduledFollowUps(tenantId, { chatId });
+  }
   const { rows } = await query(
     `INSERT INTO follow_up_logs (tenant_id, chat_id, note, activity_type, next_follow_up_date, created_by)
      VALUES ($1, $2, $3, $4, $5, $6)
@@ -468,18 +608,25 @@ async function listChatFollowUps(tenantId, chatId) {
 async function getChatWithContext(tenantId, chatId) {
   const { rows } = await query(
     `SELECT c.*,
+            sc.name AS saved_contact_name,
+            (nl.phone_key IS NOT NULL) AS is_non_lead,
             l.id AS lead_uuid, l.lead_id AS formatted_lead_id, l.customer_name AS lead_name,
             l.stage AS lead_stage, l.interest AS lead_interest, l.notes AS lead_notes,
+            l.converted_booking_id AS lead_converted_booking_id,
             l.assigned_to AS lead_assigned_to, l.priority AS lead_priority,
             l.source AS lead_source, l.created_at AS lead_created_at,
+            l.travelers AS lead_travelers, l.departure_date AS lead_departure_date,
             -- The phone as the lead stores it. Customers are keyed on the exact
             -- string, and a chat's number is normalised to 91XXXXXXXXXX, so
             -- anything created from the chat must use this to land on the same
             -- customer as the lead and its bookings.
             l.phone AS lead_phone,
+            nf.id AS next_follow_up_id,
             nf.next_follow_up_date AS lead_next_follow_up_date,
             nf.note AS next_follow_up_note, nf.activity_type AS next_follow_up_type,
-            b.id AS booking_uuid, b.booking_id AS formatted_booking_id, b.trip AS booking_trip,
+            nf.source_type AS next_follow_up_source_type,
+            b.id AS booking_uuid, b.booking_id AS formatted_booking_id, b.customer_name AS booking_name,
+            b.trip AS booking_trip,
             b.total_amount, b.paid, b.remaining, b.travel_status, b.payment_status,
             b.departure AS booking_departure, b.members AS booking_members,
             b.hotel_id AS booking_hotel_id, b.hotel_confirmation_no AS booking_hotel_confirmation_no,
@@ -488,17 +635,39 @@ async function getChatWithContext(tenantId, chatId) {
             b.transports AS booking_transports, b.hotels_stay AS booking_hotels_stay,
             b.pickup AS booking_pickup
      FROM whatsapp_chats c
+     LEFT JOIN whatsapp_saved_contacts sc ON sc.tenant_id = c.tenant_id AND sc.phone_key = c.phone_key
+     LEFT JOIN whatsapp_non_leads nl ON nl.tenant_id = c.tenant_id AND nl.phone_key = c.phone_key
      LEFT JOIN leads l ON l.id = c.lead_id
-     LEFT JOIN bookings b ON b.id = c.booking_id
+     LEFT JOIN LATERAL (
+       SELECT b1.*
+         FROM bookings b1
+        WHERE b1.tenant_id = c.tenant_id
+          AND b1.deleted = FALSE
+          AND (
+            b1.id = c.booking_id
+            OR (l.converted_booking_id IS NOT NULL AND l.converted_booking_id <> '' AND b1.booking_id = l.converted_booking_id)
+            OR (c.phone_key IS NOT NULL AND length(c.phone_key) >= 7 AND RIGHT(regexp_replace(b1.phone, '[^0-9]', '', 'g'), 10) = c.phone_key)
+          )
+        ORDER BY
+          (b1.id = c.booking_id) DESC NULLS LAST,
+          (l.converted_booking_id IS NOT NULL AND b1.booking_id = l.converted_booking_id) DESC,
+          b1.booking_timestamp DESC
+        LIMIT 1
+     ) b ON TRUE
      -- The next *open* follow-up for this person. leads.next_follow_up_date is
      -- not cleared when a task is marked done, so it would keep saying
      -- "overdue" after the agent had already called.
      LEFT JOIN LATERAL (
-       SELECT f.next_follow_up_date, f.note, f.activity_type
+       SELECT f.id, f.next_follow_up_date, f.note, f.activity_type,
+              CASE
+                WHEN f.booking_id IS NOT NULL THEN 'booking'
+                WHEN f.lead_id IS NOT NULL THEN 'lead'
+                ELSE 'chat'
+              END AS source_type
          FROM follow_up_logs f
         WHERE f.tenant_id = c.tenant_id AND f.status = 'pending' AND f.next_follow_up_date IS NOT NULL
-          AND (f.lead_id = c.lead_id OR f.booking_id = c.booking_id)
-        ORDER BY f.next_follow_up_date ASC
+          AND (f.lead_id = c.lead_id OR f.booking_id = COALESCE(c.booking_id, b.id) OR f.chat_id = c.id)
+        ORDER BY f.next_follow_up_date ASC, f.created_at DESC
         LIMIT 1
      ) nf ON TRUE
      WHERE c.id = $1 AND c.tenant_id = $2`,
@@ -513,11 +682,28 @@ async function getChatWithContext(tenantId, chatId) {
 
 async function insertMessage(
   tenantId,
-  { chatId, messageId, direction, sender, messageText, status, messageType = 'text', mediaUrl = null, sentAt = null, userId = null }
+  {
+    chatId,
+    messageId,
+    direction,
+    sender,
+    messageText,
+    status,
+    messageType = 'text',
+    mediaUrl = null,
+    mediaFilename = null,
+    sentAt = null,
+    userId = null,
+    replyToMessageId = null,
+    quotedSender = null,
+    quotedText = null,
+    isForwarded = false,
+  }
 ) {
   const safeMessageId = (messageId && String(messageId).trim())
     ? String(messageId).trim()
     : `${direction || 'msg'}_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+  const cleanMediaFilename = mediaFilename ? String(mediaFilename).trim().slice(0, 255) : null;
 
   // When WhatsApp sent it, not when we read it. This was hardcoded to now(),
   // which is wrong for the case offline sync exists to handle: messages that
@@ -528,15 +714,80 @@ async function insertMessage(
 
   const { rows, rowCount } = await query(
     `INSERT INTO whatsapp_messages
-       (tenant_id, chat_id, message_id, direction, sender, message_text, status, message_type, media_url, message_timestamp, user_id)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, COALESCE($10::timestamptz, now()), $11)
+       (tenant_id, chat_id, message_id, direction, sender, message_text, status, message_type, media_url, media_filename, message_timestamp, user_id,
+        reply_to_message_id, quoted_sender, quoted_text, is_forwarded)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, COALESCE($11::timestamptz, now()), $12, $13, $14, $15, $16)
      ON CONFLICT (message_id) DO NOTHING
-     RETURNING id`,
-    [tenantId, chatId, safeMessageId, direction, sender, messageText, status, messageType, mediaUrl, timestamp, userId]
+     RETURNING *`,
+    [
+      tenantId,
+      chatId,
+      safeMessageId,
+      direction,
+      sender,
+      messageText,
+      status,
+      messageType,
+      mediaUrl,
+      cleanMediaFilename,
+      timestamp,
+      userId,
+      replyToMessageId || null,
+      quotedSender || null,
+      quotedText || null,
+      Boolean(isForwarded),
+    ]
   );
   // rowCount 0 means this id is already stored - the echo of a message this
   // server sent, which WhatsApp also delivers back over the socket.
-  return { inserted: rowCount > 0, id: rows[0]?.id || null };
+  return { inserted: rowCount > 0, id: rows[0]?.id || null, message: rows[0] || null };
+}
+
+async function findMessageByRef(tenantId, chatId, refId) {
+  if (!refId) return null;
+  const { rows } = await query(
+    `SELECT * FROM whatsapp_messages
+     WHERE tenant_id = $1 AND chat_id = $2 AND (id::text = $3 OR message_id = $3)
+     LIMIT 1`,
+    [tenantId, chatId, String(refId)]
+  );
+  return rows[0] || null;
+}
+
+async function findMessagesByIds(tenantId, messageIds = []) {
+  const clean = (Array.isArray(messageIds) ? messageIds : []).map(String).filter(Boolean);
+  if (clean.length === 0) return [];
+  const { rows } = await query(
+    `SELECT * FROM whatsapp_messages
+     WHERE tenant_id = $1 AND id::text = ANY($2::text[]) AND deleted_at IS NULL
+     ORDER BY message_timestamp ASC, seq ASC`,
+    [tenantId, clean]
+  );
+  return rows;
+}
+
+async function findChatMessagesByIds(tenantId, chatId, messageIds = []) {
+  const clean = (Array.isArray(messageIds) ? messageIds : []).map(String).filter(Boolean);
+  if (clean.length === 0) return [];
+  const { rows } = await query(
+    `SELECT * FROM whatsapp_messages
+     WHERE tenant_id = $1 AND chat_id = $2 AND id::text = ANY($3::text[]) AND deleted_at IS NULL
+     ORDER BY message_timestamp ASC, seq ASC`,
+    [tenantId, chatId, clean]
+  );
+  return rows;
+}
+
+async function softDeleteMessages(tenantId, chatId, messageIds = []) {
+  const clean = (Array.isArray(messageIds) ? messageIds : []).map(String).filter(Boolean);
+  if (clean.length === 0) return 0;
+  const { rowCount } = await query(
+    `UPDATE whatsapp_messages
+     SET deleted_at = now(), message_text = '', media_url = NULL, media_filename = NULL
+     WHERE tenant_id = $1 AND chat_id = $2 AND id::text = ANY($3::text[]) AND deleted_at IS NULL`,
+    [tenantId, chatId, clean]
+  );
+  return rowCount;
 }
 
 /**
@@ -582,6 +833,36 @@ async function listMessages(tenantId, chatId, { limit = 50, beforeId = null } = 
  * single signal behind a WhatsApp ban. Switching the AI off at the same time
  * means nothing automated can answer them again by accident.
  */
+async function clearWelcomeMessageClaim(tenantId, chatId) {
+  await query(
+    `UPDATE whatsapp_chats SET welcome_sent_at = NULL WHERE tenant_id = $1 AND id = $2`,
+    [tenantId, chatId]
+  );
+}
+
+/**
+ * Atomically claims the one-time default greeting slot for a brand-new inbound
+ * conversation that has never received an outbound reply yet.
+ */
+async function claimWelcomeMessageSlot(tenantId, chatId) {
+  const { rows } = await query(
+    `UPDATE whatsapp_chats
+        SET welcome_sent_at = now(), updated_at = now()
+      WHERE tenant_id = $1
+        AND id = $2
+        AND welcome_sent_at IS NULL
+        AND NOT EXISTS (
+          SELECT 1 FROM whatsapp_messages m
+           WHERE m.chat_id = whatsapp_chats.id
+             AND m.tenant_id = $1
+             AND m.direction = 'outbound'
+        )
+      RETURNING id`,
+    [tenantId, chatId]
+  );
+  return rows.length > 0;
+}
+
 async function setChatOptedOut(tenantId, chatId, optedOut) {
   await query(
     `UPDATE whatsapp_chats
@@ -597,7 +878,7 @@ async function setChatOptedOut(tenantId, chatId, optedOut) {
 async function getLastMessage(tenantId, chatId) {
   const { rows } = await query(
     `SELECT direction, sender, message_text FROM whatsapp_messages
-     WHERE tenant_id = $1 AND chat_id = $2
+     WHERE tenant_id = $1 AND chat_id = $2 AND direction <> 'internal' AND deleted_at IS NULL
      ORDER BY message_timestamp DESC LIMIT 1`,
     [tenantId, chatId]
   );
@@ -607,11 +888,20 @@ async function getLastMessage(tenantId, chatId) {
 async function getLastInboundMessage(tenantId, chatId) {
   const { rows } = await query(
     `SELECT message_text FROM whatsapp_messages
-     WHERE tenant_id = $1 AND chat_id = $2 AND direction = 'inbound'
+     WHERE tenant_id = $1 AND chat_id = $2 AND direction = 'inbound' AND deleted_at IS NULL
      ORDER BY message_timestamp DESC LIMIT 1`,
     [tenantId, chatId]
   );
   return rows[0]?.message_text || '';
+}
+
+async function getMessageTextByMessageId(tenantId, messageId) {
+  if (!messageId) return null;
+  const { rows } = await query(
+    `SELECT message_text FROM whatsapp_messages WHERE tenant_id = $1 AND message_id = $2 LIMIT 1`,
+    [tenantId, String(messageId)]
+  );
+  return rows[0]?.message_text || null;
 }
 
 /** Recent turns for AI context, oldest first. */
@@ -619,9 +909,12 @@ async function getRecentHistory(tenantId, phone, limit = 10) {
   const { rows } = await query(
     `SELECT direction, sender, message_text, message_timestamp
      FROM whatsapp_messages
-     WHERE tenant_id = $1 AND chat_id = (
-       SELECT id FROM whatsapp_chats WHERE tenant_id = $1 AND phone = $2 LIMIT 1
-     )
+     WHERE tenant_id = $1
+       AND direction <> 'internal'
+       AND deleted_at IS NULL
+       AND chat_id = (
+         SELECT id FROM whatsapp_chats WHERE tenant_id = $1 AND phone = $2 LIMIT 1
+       )
      ORDER BY message_timestamp DESC
      LIMIT $3`,
     [tenantId, phone, limit]
@@ -682,6 +975,170 @@ async function findLeadIdByPhone(tenantId, phone) {
   return rows[0]?.id || null;
 }
 
+/**
+ * Resolves the latest non-deleted Lead & Booking profile for a phone number so
+ * outbound/draft chats carry the real CRM customer name and context immediately.
+ */
+async function findCustomerProfileByPhone(tenantId, phone) {
+  const rawDigits = String(phone || '').replace(/\D+/g, '');
+  const last10 = rawDigits.slice(-10);
+
+  const { rows: leadRows } = await query(
+    `SELECT id, lead_id, customer_name, stage, interest, notes, converted_booking_id,
+            assigned_to, priority, source, created_at, phone, travelers, departure_date
+     FROM leads
+     WHERE tenant_id = $1
+       AND deleted = FALSE
+       AND (
+         phone = $2
+         OR phone LIKE '%' || $2
+         OR $2 LIKE '%' || phone
+         OR ($3 <> '' AND length($3) >= 7 AND RIGHT(regexp_replace(phone, '[^0-9]', '', 'g'), 10) = $3)
+       )
+     ORDER BY created_at DESC
+     LIMIT 1`,
+    [tenantId, phone, last10]
+  );
+  const lead = leadRows[0] || null;
+
+  const { rows: bookingRows } = await query(
+    `SELECT id, booking_id, customer_name, trip, total_amount, paid, remaining,
+            travel_status, payment_status, departure, members,
+            hotel_id, hotel_confirmation_no, vehicle_type, driver_name,
+            driver_phone, vehicle_number, transports, hotels_stay, pickup
+     FROM bookings
+     WHERE tenant_id = $1
+       AND deleted = FALSE
+       AND (
+         ($3::text IS NOT NULL AND $3::text <> '' AND booking_id = $3)
+         OR ($2 <> '' AND length($2) >= 7 AND RIGHT(regexp_replace(phone, '[^0-9]', '', 'g'), 10) = $2)
+       )
+     ORDER BY ($3::text IS NOT NULL AND booking_id = $3) DESC, booking_timestamp DESC
+     LIMIT 1`,
+    [tenantId, last10, lead?.converted_booking_id || null]
+  );
+  const booking = bookingRows[0] || null;
+
+  const customerName = String(lead?.customer_name || booking?.customer_name || '').trim();
+  return {
+    lead,
+    booking,
+    leadId: lead?.id || null,
+    customerName,
+  };
+}
+
+/** Fills missing customer_name / lead_id on an existing chat from CRM without overwriting known values. */
+async function fillMissingChatProfile(tenantId, chatId, { customerName, leadId }) {
+  if (!chatId || (!customerName && !leadId)) return null;
+  const { rows } = await query(
+    `UPDATE whatsapp_chats
+     SET customer_name = COALESCE(NULLIF(NULLIF(customer_name, ''), 'WhatsApp Contact'), NULLIF($3, ''), customer_name),
+         lead_id = COALESCE(lead_id, $4),
+         updated_at = now()
+     WHERE id = $1 AND tenant_id = $2
+     RETURNING *`,
+    [chatId, tenantId, customerName || '', leadId || null]
+  );
+  return rows[0] || null;
+}
+
+/**
+ * Resolves either an active conversation (`existingChatId`) or a transient
+ * in-memory `draftChat` carrying full Lead/Booking CRM context so opening a
+ * first-time WhatsApp chat never creates an empty ghost row before a message is sent.
+ */
+async function getDraftChatContext(tenantId, phone, { transport = 'web', aiEnabled = false } = {}) {
+  const existing = await findChatByPhone(tenantId, phone);
+  if (existing) {
+    const hasLastMessage = Boolean(existing.last_message && String(existing.last_message).trim());
+    let hasMessages = hasLastMessage;
+    if (!hasMessages) {
+      const { rows } = await query(
+        `SELECT 1 FROM whatsapp_messages WHERE chat_id = $1 AND tenant_id = $2 LIMIT 1`,
+        [existing.id, tenantId]
+      );
+      hasMessages = rows.length > 0;
+    }
+    if (hasMessages) {
+      return { existingChatId: existing.id, draftChat: null };
+    }
+  }
+
+  const profile = await findCustomerProfileByPhone(tenantId, phone);
+  let nextFollowUp = null;
+  if (profile.lead?.id || profile.booking?.id) {
+    const { rows: fuRows } = await query(
+      `SELECT id, next_follow_up_date, note, activity_type,
+              CASE WHEN booking_id IS NOT NULL THEN 'booking' WHEN lead_id IS NOT NULL THEN 'lead' ELSE 'chat' END AS source_type
+       FROM follow_up_logs
+       WHERE tenant_id = $1 AND status = 'pending' AND next_follow_up_date IS NOT NULL
+         AND (lead_id = $2 OR booking_id = $3)
+       ORDER BY next_follow_up_date ASC, created_at DESC
+       LIMIT 1`,
+      [tenantId, profile.lead?.id || null, profile.booking?.id || null]
+    );
+    nextFollowUp = fuRows[0] || null;
+  }
+
+  const draftChat = {
+    id: null,
+    isDraft: true,
+    tenant_id: tenantId,
+    phone,
+    jid: `${phone}@s.whatsapp.net`,
+    customer_name: profile.customerName || '',
+    lead_name: profile.lead?.customer_name || null,
+    booking_name: profile.booking?.customer_name || null,
+    lead_id: profile.lead?.id || null,
+    lead_uuid: profile.lead?.id || null,
+    formatted_lead_id: profile.lead?.lead_id || null,
+    lead_stage: profile.lead?.stage || null,
+    lead_interest: profile.lead?.interest || null,
+    lead_notes: profile.lead?.notes || null,
+    lead_converted_booking_id: profile.lead?.converted_booking_id || null,
+    lead_assigned_to: profile.lead?.assigned_to || null,
+    assigned_to: profile.lead?.assigned_to || null,
+    lead_priority: profile.lead?.priority || null,
+    lead_source: profile.lead?.source || null,
+    lead_created_at: profile.lead?.created_at || null,
+    lead_travelers: profile.lead?.travelers || null,
+    lead_departure_date: profile.lead?.departure_date || null,
+    lead_phone: profile.lead?.phone || null,
+    next_follow_up_id: nextFollowUp?.id || null,
+    lead_next_follow_up_date: nextFollowUp?.next_follow_up_date || null,
+    next_follow_up_note: nextFollowUp?.note || null,
+    next_follow_up_type: nextFollowUp?.activity_type || null,
+    next_follow_up_source_type: nextFollowUp?.source_type || null,
+    booking_id: profile.booking?.id || null,
+    booking_uuid: profile.booking?.id || null,
+    formatted_booking_id: profile.booking?.booking_id || null,
+    booking_trip: profile.booking?.trip || null,
+    total_amount: profile.booking?.total_amount ?? null,
+    paid: profile.booking?.paid ?? null,
+    remaining: profile.booking?.remaining ?? null,
+    travel_status: profile.booking?.travel_status || null,
+    payment_status: profile.booking?.payment_status || null,
+    booking_departure: profile.booking?.departure || null,
+    booking_members: profile.booking?.members || null,
+    booking_hotel_id: profile.booking?.hotel_id || null,
+    booking_hotel_confirmation_no: profile.booking?.hotel_confirmation_no || null,
+    booking_vehicle_type: profile.booking?.vehicle_type || null,
+    booking_driver_name: profile.booking?.driver_name || null,
+    booking_driver_phone: profile.booking?.driver_phone || null,
+    booking_vehicle_number: profile.booking?.vehicle_number || null,
+    booking_transports: profile.booking?.transports || null,
+    booking_hotels_stay: profile.booking?.hotels_stay || null,
+    booking_pickup: profile.booking?.pickup || null,
+    ai_enabled: aiEnabled,
+    needs_human: false,
+    transport,
+    last_inbound_at: null,
+  };
+
+  return { existingChatId: null, draftChat };
+}
+
 async function setChatLeadId(tenantId, chatId, leadUuid) {
   const { rows } = await query(
     `UPDATE whatsapp_chats SET lead_id = $1, updated_at = now() WHERE tenant_id = $2 AND id = $3 RETURNING *`,
@@ -694,6 +1151,7 @@ async function createLeadFromWhatsapp(tenantId, {
   customerName, phone, assignedTo = null,
   source = 'WhatsApp Inbound', interest = '', notes = 'Auto-created from WhatsApp chat',
 }) {
+  const formattedPhone = canonicalPhone(phone);
   for (let attempt = 0; attempt < 5; attempt++) {
     const seq = await query(`SELECT nextval('leads_seq') AS num`);
     const leadCode = `LEAD-${seq.rows[0].num}`;
@@ -703,7 +1161,7 @@ async function createLeadFromWhatsapp(tenantId, {
         `INSERT INTO leads (tenant_id, lead_id, customer_name, phone, assigned_to, source, interest, stage, notes, created_at, updated_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7, 'New', $8, now(), now())
          RETURNING id`,
-        [tenantId, leadCode, customerName, phone, assignedTo || null, source, interest, notes]
+        [tenantId, leadCode, customerName, formattedPhone, assignedTo || null, source, interest, notes]
       );
       return { id: rows[0]?.id || null, leadCode };
     } catch (err) {
@@ -754,6 +1212,8 @@ async function listQuickReplies(tenantId) {
 }
 
 module.exports = {
+  claimWelcomeMessageSlot,
+  clearWelcomeMessageClaim,
   setChatOptedOut,
   getSession,
   getAutopilotDefault,
@@ -763,6 +1223,7 @@ module.exports = {
   removeSavedContact,
   isSavedContact,
   countSavedContacts,
+  getSavedContactName,
   saveQrCode,
   markConnected,
   markLoggedOut,
@@ -774,25 +1235,37 @@ module.exports = {
   createChat,
   recordInboundOnChat,
   countChatsByAiState,
+  listWaitingAiChatIds,
   setAiEnabledForAllChats,
   recordAiReplyOnChat,
   recordHumanReplyOnChat,
   flagChatForHuman,
   setChatAiEnabled,
   clearUnread,
+  setChatUnread,
+  setChatPinned,
   listChats,
   getChatWithContext,
   insertMessage,
+  findMessageByRef,
+  findMessagesByIds,
+  findChatMessagesByIds,
+  softDeleteMessages,
   listMessages,
   getLastMessage,
   getLastInboundMessage,
+  getMessageTextByMessageId,
   getRecentHistory,
   updateMessageStatus,
   findLeadIdByPhone,
+  findCustomerProfileByPhone,
+  fillMissingChatProfile,
+  getDraftChatContext,
   setChatLeadId,
   createLeadFromWhatsapp,
   listQuickReplies,
   assignChat,
+  deleteChat,
   insertChatFollowUp,
   listChatFollowUps,
 };

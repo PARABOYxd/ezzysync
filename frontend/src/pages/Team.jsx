@@ -4,10 +4,10 @@ import { useAuth } from '../hooks/useAuth.jsx';
 import { useToast } from '../hooks/useToast.jsx';
 import { useConfirm } from '../hooks/useConfirm.jsx';
 import * as userService from '../services/userService';
-import { getMyPlanStatus } from '../services/planService';
+import { getMyPlanStatus, invalidatePlanStatusCache } from '../services/planService';
 import Input from '../components/ui/Input.jsx';
 import Drawer from '../components/common/Drawer.jsx';
-import { User, Shield, Key, FileText, CheckCircle2, ShieldAlert, Edit2, Trash2, Plus, Users, Search, Lock, Sparkles } from 'lucide-react';
+import { User, Shield, Key, FileText, CheckCircle2, ShieldAlert, Edit2, Trash2, Plus, Users, Search, Lock, Sparkles, Ban, Unlock } from 'lucide-react';
 import { Table, Thead, Tbody, Tr, Th, Td } from '../components/common/Table.jsx';
 import { PERMISSION_MODULES, ACTION_LABELS, DEFAULT_TEAM_MEMBER_PERMISSIONS } from '../constants/permissions.js';
 
@@ -199,6 +199,7 @@ export default function Team() {
         permissions: cloneDefaultPermissions()
       });
       setFormErrors({});
+      invalidatePlanStatusCache();
       fetchMembers();
     } catch (err) {
       toast.error(err.response?.data?.message || 'Failed to create team member.');
@@ -222,6 +223,7 @@ export default function Team() {
       toast.success('Team member updated successfully.');
       setShowEditModal(false);
       setFormErrors({});
+      invalidatePlanStatusCache();
       fetchMembers();
     } catch (err) {
       toast.error(err.response?.data?.message || 'Failed to update team member.');
@@ -238,6 +240,7 @@ export default function Team() {
     try {
       await userService.deleteUser(id);
       toast.success('Team member deleted.');
+      invalidatePlanStatusCache();
       fetchMembers();
     } catch (err) {
       const details = err.response?.data?.details;
@@ -261,11 +264,31 @@ export default function Team() {
       await userService.deleteUser(reassignPrompt.id, reassignTarget);
       toast.success('Records reassigned and team member deleted.');
       setReassignPrompt(null);
+      invalidatePlanStatusCache();
       fetchMembers();
     } catch (err) {
       toast.error(err.response?.data?.message || 'Failed to reassign and delete.');
     } finally {
       setReassigning(false);
+    }
+  };
+
+  const handleToggleRestriction = async (member) => {
+    const nextRestricted = !member.isRestricted;
+    if (nextRestricted) {
+      const confirmed = await confirm({
+        title: `Restrict ${member.name}'s access?`,
+        message: `${member.name} will be logged out immediately and won't be able to sign in until you restore access. Their assigned leads and bookings will remain intact.`,
+        confirmText: 'Restrict Access',
+      });
+      if (!confirmed) return;
+    }
+    try {
+      await userService.updateUser(member.userId, { isRestricted: nextRestricted });
+      toast.success(nextRestricted ? `${member.name}'s access has been restricted.` : `${member.name}'s access has been restored.`);
+      fetchMembers();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to update access status.');
     }
   };
 
@@ -425,9 +448,14 @@ export default function Team() {
                                   ? 'bg-amber-50 dark:bg-amber-950/30 text-amber-700 dark:text-amber-400 border border-amber-100 dark:border-amber-900/50'
                                   : 'bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-400'
                               }`}>
-                                {member.role === 'ADMIN' ? <Shield size={12} /> : <User size={12} />}
+                                  {member.role === 'ADMIN' ? <Shield size={12} /> : <User size={12} />}
                                 {member.role === 'ADMIN' ? 'Admin' : 'Team member'}
                               </span>
+                              {member.isRestricted && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-900/60">
+                                  <Ban size={10} /> Restricted
+                                </span>
+                              )}
                               {isSoloPlan && member.role !== 'ADMIN' && (
                                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100/90 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border border-amber-200/80 dark:border-amber-900/60">
                                   <Lock size={10} /> Locked
@@ -460,6 +488,17 @@ export default function Team() {
                           <Td className="text-right">
                             {!isSelf && (
                               <div className="flex justify-end gap-2">
+                                <button
+                                  onClick={() => handleToggleRestriction(member)}
+                                  className={`p-1.5 rounded-lg transition cursor-pointer ${
+                                    member.isRestricted
+                                      ? 'text-emerald-600 hover:text-emerald-700 bg-emerald-50 dark:bg-emerald-950/30 hover:bg-emerald-100'
+                                      : 'text-amber-600 hover:text-amber-700 hover:bg-amber-50 dark:hover:bg-amber-950/30'
+                                  }`}
+                                  title={member.isRestricted ? 'Restore Login Access' : 'Restrict Login Access'}
+                                >
+                                  {member.isRestricted ? <Unlock size={16} /> : <Ban size={16} />}
+                                </button>
                                 <button
                                   onClick={() => openEditModal(member)}
                                   className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-50 transition"
@@ -519,6 +558,11 @@ export default function Team() {
                           {member.role === 'ADMIN' ? <Shield size={11} /> : <User size={11} />}
                           {member.role === 'ADMIN' ? 'Admin' : 'Team member'}
                         </span>
+                        {member.isRestricted && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-900/60">
+                            <Ban size={10} /> Restricted
+                          </span>
+                        )}
                         {isSoloPlan && member.role !== 'ADMIN' && (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100/90 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border border-amber-200/80 dark:border-amber-900/60">
                             <Lock size={10} /> Locked
@@ -552,7 +596,18 @@ export default function Team() {
 
                     {/* Action buttons */}
                     {!isSelf && (
-                      <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100/80 dark:border-zinc-800/80">
+                      <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100/80 dark:border-zinc-800/80">
+                        <button
+                          onClick={() => handleToggleRestriction(member)}
+                          className={`flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold transition min-h-[36px] ${
+                            member.isRestricted
+                              ? 'bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100'
+                              : 'bg-amber-50 dark:bg-amber-950/30 text-amber-700 dark:text-amber-300 hover:bg-amber-100'
+                          }`}
+                        >
+                          {member.isRestricted ? <Unlock size={13} /> : <Ban size={13} />}
+                          {member.isRestricted ? 'Restore' : 'Restrict'}
+                        </button>
                         <button
                           onClick={() => openEditModal(member)}
                           className="flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-zinc-700 text-slate-700 dark:text-zinc-300 text-xs font-semibold hover:bg-slate-50 transition min-h-[36px]"

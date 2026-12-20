@@ -10,7 +10,7 @@ const { shouldScopeToSelf } = require('../config/permissions');
 async function list(req, res, next) {
   try {
     const { page, limit } = pageParams(req.query);
-    const { status, trip, departureFrom, departureTo, createdFrom, createdTo, search, sort } = req.query;
+    const { status, trip, departureDate, departureFrom, departureTo, createdFrom, createdTo, search, sort } = req.query;
     const teamMember = shouldScopeToSelf(req.user, 'bookings') ? req.user.name : req.query.teamMember;
 
     const result = await bookingService.listBookingsPaged(req.user.tenantId, {
@@ -19,6 +19,7 @@ async function list(req, res, next) {
       status,
       trip,
       teamMember,
+      departureDate,
       departureFrom,
       departureTo,
       createdFrom,

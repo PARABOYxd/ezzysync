@@ -1,28 +1,24 @@
 import api from './api';
+import { fetchWithTenantCache, invalidateTenantCache } from '../utils/tenantCache';
 
 /**
  * Fetch all users (team members) for the current tenant.
- * Used by booking form to populate the team member dropdown.
+ * Tenant-scoped cache prevents cross-tenant leaks and redundant calls across drawers.
  */
-let usersCache = null;
-let usersFetchTime = 0;
+const USERS_CACHE_NS = 'users';
 const USERS_CACHE_TTL = 120000; // 2 minutes
 
-export async function getUsers(forceRefresh = false) {
-  const now = Date.now();
-  if (!forceRefresh && usersCache && (now - usersFetchTime < USERS_CACHE_TTL)) {
-    return usersCache;
-  }
-  const { data } = await api.get('/users');
-  const result = data.users || data || [];
-  usersCache = result;
-  usersFetchTime = now;
-  return result;
+export function getUsers(forceRefresh = false) {
+  return fetchWithTenantCache(
+    USERS_CACHE_NS,
+    USERS_CACHE_TTL,
+    () => api.get('/users').then((r) => r.data.users || r.data || []),
+    { forceRefresh: Boolean(forceRefresh) }
+  );
 }
 
 export const clearUsersCache = () => {
-  usersCache = null;
-  usersFetchTime = 0;
+  invalidateTenantCache(USERS_CACHE_NS);
 };
 
 export const createUser = (payload) => api.post('/users', payload).then((r) => { clearUsersCache(); return r.data; });

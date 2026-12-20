@@ -1,5 +1,5 @@
-const LEAD_STAGES = ['New', 'Contacted', 'Negotiating', 'Won', 'Lost'];
-const LEAD_SOURCES = ['Manual', 'Landing Page', 'Referral', 'Website', 'WhatsApp', 'Excel Import', 'Google Sheet', 'Meta Ads'];
+const LEAD_STAGES = ['New', 'Contacted', 'Qualified', 'Negotiating', 'Future Plan', 'Won', 'Lost'];
+const LEAD_SOURCES = ['Manual', 'Landing Page', 'Referral', 'Website', 'WhatsApp', 'Excel Import', 'Google Sheet', 'Google Sheets', 'Meta Ads'];
 
 /**
  * Postgres TIMESTAMPTZ accepts 'infinity', which pg hands back as the number
@@ -18,6 +18,7 @@ function toIsoOrNull(value) {
 function rowToLead(row) {
   if (!row) return null;
   return {
+    id: row.id ?? null,
     leadId: row.lead_id,
     customerId: row.customer_id || null,
     customerName: row.customer_name,
@@ -38,6 +39,10 @@ function rowToLead(row) {
     batchId: row.batch_id || null,
     departureDate: row.departure_date || '',
     travelers: row.travelers !== null && row.travelers !== undefined ? Number(row.travelers) : '',
+    budget: row.budget || '',
+    customFields: row.custom_fields && typeof row.custom_fields === 'object' ? row.custom_fields : {},
+    leadSheetId: row.lead_sheet_id || null,
+    sourceRecordId: row.source_record_id || '',
     priority: row.priority || 'Cold',
   };
 }

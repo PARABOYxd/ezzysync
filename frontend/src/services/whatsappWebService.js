@@ -12,8 +12,8 @@ export const whatsappWebService = {
     return res.data;
   },
 
-  connect: async () => {
-    const res = await api.post('/whatsapp-web/connect');
+  connect: async ({ fresh = false } = {}) => {
+    const res = await api.post('/whatsapp-web/connect', { fresh });
     return res.data;
   },
 
@@ -39,8 +39,18 @@ export const whatsappWebService = {
     return res.data;
   },
 
-  listChats: async (search = '') => {
-    const res = await api.get(`/whatsapp-web/chats${search ? `?search=${encodeURIComponent(search)}` : ''}`);
+  listChats: async (searchOrOpts = '', opts = {}) => {
+    const isObj = typeof searchOrOpts === 'object' && searchOrOpts !== null;
+    const search = isObj ? (searchOrOpts.search || '') : (searchOrOpts || '');
+    const limit = isObj ? searchOrOpts.limit : opts.limit;
+    const offset = isObj ? searchOrOpts.offset : opts.offset;
+
+    const params = {};
+    if (search) params.search = search;
+    if (limit) params.limit = limit;
+    if (offset) params.offset = offset;
+
+    const res = await api.get('/whatsapp-web/chats', { params });
     return res.data;
   },
 
@@ -59,20 +69,50 @@ export const whatsappWebService = {
   },
 
   // `files` accepts a single File or an array - the backend takes up to 8.
-  sendMessage: async (chatId, messageText, files = null) => {
+  sendMessage: async (chatId, messageText, files = null, { isVoiceNote = false, replyToMessageId = null } = {}) => {
     const list = files ? (Array.isArray(files) ? files : [files]) : [];
 
     if (list.length) {
       const formData = new FormData();
       list.forEach((f) => formData.append('files', f));
       if (messageText) formData.append('messageText', messageText);
+      if (isVoiceNote) formData.append('isVoiceNote', 'true');
+      if (replyToMessageId) formData.append('replyToMessageId', replyToMessageId);
       const res = await api.post(`/whatsapp-web/chats/${chatId}/send`, formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
       });
       return res.data;
     }
 
-    const res = await api.post(`/whatsapp-web/chats/${chatId}/send`, { messageText });
+    const res = await api.post(`/whatsapp-web/chats/${chatId}/send`, {
+      messageText,
+      ...(replyToMessageId ? { replyToMessageId } : {}),
+    });
+    return res.data;
+  },
+
+  forwardMessages: async (messageIds, targetChatIds) => {
+    const res = await api.post('/whatsapp-web/messages/forward', { messageIds, targetChatIds });
+    return res.data;
+  },
+
+  deleteMessages: async (chatId, messageIds, { forEveryone = true } = {}) => {
+    const res = await api.post(`/whatsapp-web/chats/${chatId}/messages/delete`, { messageIds, forEveryone });
+    return res.data;
+  },
+
+  pinChat: async (chatId, pinned = true) => {
+    const res = await api.patch(`/whatsapp-web/chats/${chatId}/pin`, { pinned });
+    return res.data;
+  },
+
+  markChatUnread: async (chatId, unreadCount = 1) => {
+    const res = await api.patch(`/whatsapp-web/chats/${chatId}/unread`, { unreadCount });
+    return res.data;
+  },
+
+  addInternalNote: async (chatId, noteText) => {
+    const res = await api.post(`/whatsapp-web/chats/${chatId}/internal-note`, { noteText });
     return res.data;
   },
 
@@ -91,13 +131,18 @@ export const whatsappWebService = {
     return res.data;
   },
 
-  sendItineraryPdf: async (chatId, tripName, itineraryText) => {
-    const res = await api.post('/whatsapp-web/send-itinerary-pdf', { chatId, tripName, itineraryText });
+  sendItineraryPdf: async (chatId, tripName, itineraryText = '', quotationId = null) => {
+    const res = await api.post('/whatsapp-web/send-itinerary-pdf', { chatId, tripName, itineraryText, quotationId });
     return res.data;
   },
 
-  startChat: async (phone, message = '') => {
-    const res = await api.post('/whatsapp-web/start-chat', { phone, message });
+  startChat: async (phone, message = '', { createIfMissing = false } = {}) => {
+    const res = await api.post('/whatsapp-web/start-chat', { phone, message, createIfMissing });
+    return res.data;
+  },
+
+  deleteChat: async (chatId) => {
+    const res = await api.delete(`/whatsapp-web/chats/${chatId}`);
     return res.data;
   },
 

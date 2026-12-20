@@ -1,4 +1,6 @@
 const { query } = require('../config/db');
+const { appendDepartureDateFilter } = require('../utils/departureFilterSql');
+const { escapeLike, buildTokenPredicate, canonicalPhone, phoneLast10 } = require('../utils/sqlSearch');
 
 async function getBookingById(tenantId, bookingId) {
   const { rows } = await query(
@@ -109,9 +111,18 @@ async function listUpcomingBookingCandidates(tenantId, { teamMember = null, toda
 /** Whether any booking already exists for this phone - used to guard
  * auto-creating a duplicate lead from an inbound WhatsApp message. */
 async function existsByPhone(tenantId, phone) {
+  const canonical = canonicalPhone(phone);
+  const last10 = phoneLast10(phone);
+  if (!canonical) return false;
   const { rows } = await query(
-    `SELECT id FROM bookings WHERE tenant_id = $1 AND (phone = $2 OR phone LIKE $3) LIMIT 1`,
-    [tenantId, phone, `%${phone}`]
+    `SELECT id FROM bookings
+     WHERE tenant_id = $1 AND deleted = FALSE
+       AND (
+         phone = $2
+         OR ($3 <> '' AND length($3) >= 7 AND RIGHT(regexp_replace(COALESCE(phone, ''), '[^0-9]', '', 'g'), 10) = $3)
+       )
+     LIMIT 1`,
+    [tenantId, canonical, last10]
   );
   return rows.length > 0;
 }
@@ -180,20 +191,26 @@ function normalizeHotelsStay(data) {
     list = [{
       hotelId: data.hotelId,
       roomCategory: data.roomCategory || '',
+      roomUnit: data.roomUnit || '',
+      roomsCount: Math.max(1, Number.parseInt(data.roomsCount || 1, 10) || 1),
       mealPlan: data.mealPlan || 'CP',
       hotelCheckIn: data.hotelCheckIn || null,
       hotelCheckOut: data.hotelCheckOut || null,
       hotelBookingStatus: data.hotelBookingStatus || 'Pending',
       hotelConfirmationNo: data.hotelConfirmationNo || '',
+      customRoomRate: data.customRoomRate ?? null,
     }];
   } else if (list.length > 0) {
     if (data.hotelId !== undefined) list[0].hotelId = data.hotelId;
     if (data.roomCategory !== undefined) list[0].roomCategory = data.roomCategory;
+    if (data.roomUnit !== undefined) list[0].roomUnit = data.roomUnit;
+    if (data.roomsCount !== undefined) list[0].roomsCount = Math.max(1, Number.parseInt(data.roomsCount || 1, 10) || 1);
     if (data.mealPlan !== undefined) list[0].mealPlan = data.mealPlan;
     if (data.hotelCheckIn !== undefined) list[0].hotelCheckIn = data.hotelCheckIn;
     if (data.hotelCheckOut !== undefined) list[0].hotelCheckOut = data.hotelCheckOut;
     if (data.hotelBookingStatus !== undefined) list[0].hotelBookingStatus = data.hotelBookingStatus;
     if (data.hotelConfirmationNo !== undefined) list[0].hotelConfirmationNo = data.hotelConfirmationNo;
+    if (data.customRoomRate !== undefined) list[0].customRoomRate = data.customRoomRate;
   }
   return list;
 }
@@ -342,6 +359,7 @@ async function listBookingsPaged(params) {
     status = '',
     trip = '',
     teamMember = '',
+    departureDate = '',
     departureFrom = '',
     departureTo = '',
     createdFrom = '',
@@ -374,24 +392,25 @@ async function listBookingsPaged(params) {
   }
 
   if (trip) {
-    whereClauses.push(`b.trip ILIKE $${paramIndex++}`);
-    values.push(`%${trip}%`);
+    whereClauses.push(`b.trip ILIKE $${paramIndex++} ESCAPE '\\'`);
+    values.push(`%${escapeLike(trip)}%`);
   }
 
   if (teamMember) {
-    whereClauses.push(`b.team_member ILIKE $${paramIndex++}`);
-    values.push(`%${teamMember}%`);
+    whereClauses.push(`b.team_member ILIKE $${paramIndex++} ESCAPE '\\'`);
+    values.push(`%${escapeLike(teamMember)}%`);
   }
 
-  if (departureFrom) {
-    whereClauses.push(`b.departure >= $${paramIndex++}`);
-    values.push(departureFrom);
-  }
-
-  if (departureTo) {
-    whereClauses.push(`b.departure <= $${paramIndex++}`);
-    values.push(departureTo);
-  }
+  const prevDepLen = values.length;
+  appendDepartureDateFilter({
+    columnExpr: 'b.departure',
+    whereClauses,
+    values,
+    departureDate,
+    departureFrom,
+    departureTo,
+  });
+  paramIndex += values.length - prevDepLen;
 
   if (createdFrom) {
     whereClauses.push(`b.booking_timestamp::date >= $${paramIndex++}::date`);
@@ -406,10 +425,15 @@ async function listBookingsPaged(params) {
   if (search && search.trim()) {
     const tokens = search.trim().split(/\s+/).filter(Boolean);
     const searchTarget = "CONCAT_WS(' ', b.customer_name, b.booking_id, b.email, b.phone, b.trip, b.team_member, b.travel_status, b.notes)";
-    const searchConditions = tokens.map((token) => {
-      values.push(`%${token}%`);
-      return `${searchTarget} ILIKE $${paramIndex++}`;
-    });
+    const searchConditions = tokens.map((token) =>
+      buildTokenPredicate({
+        token,
+        searchTarget,
+        phoneExpr: 'b.phone',
+        values,
+        nextParamIndex: () => paramIndex++,
+      })
+    );
     whereClauses.push(`(${searchConditions.join(' AND ')})`);
   }
 
@@ -476,6 +500,11 @@ async function insertFollowUp(tenantId, bookingIdText, note, activityType, nextF
     throw err;
   }
   const bookingUuid = bRows[0].id;
+
+  if (nextFollowUpDate) {
+    const followUpRepository = require('./followUpRepository');
+    await followUpRepository.supersedePendingScheduledFollowUps(tenantId, { bookingUuid });
+  }
 
   const { rows: fRows } = await query(
     `INSERT INTO follow_up_logs (tenant_id, booking_id, note, activity_type, next_follow_up_date, created_by)
@@ -554,7 +583,19 @@ async function insertPayment(tenantId, bookingIdText, { amount, method, referenc
       return null;
     }
     const booking = bRows[0];
-    const newPaid = Number(booking.paid || 0) + Number(amount);
+    const totalAmt = Number(booking.total_amount || 0);
+    const currentPaid = Number(booking.paid || 0);
+    const newPaid = currentPaid + Number(amount);
+    if (newPaid > totalAmt) {
+      const remainingAllowed = Math.max(totalAmt - currentPaid, 0);
+      const err = new Error(
+        remainingAllowed > 0
+          ? `Payment of ₹${Number(amount).toLocaleString('en-IN')} exceeds remaining balance of ₹${remainingAllowed.toLocaleString('en-IN')}.`
+          : 'This booking is already fully paid.'
+      );
+      err.status = 400;
+      throw err;
+    }
     const { remaining: newRemaining, paymentStatus } = totalsAfter(booking.total_amount, newPaid);
 
     const { rows: pRows } = await client.query(
@@ -692,6 +733,35 @@ async function finishReminder(tenantId, bookingId, claimId, record) {
   );
 }
 
+/**
+ * Transitions confirmed ('Booked') bookings whose departure date has passed
+ * (< today YYYY-MM-DD in IST) to 'Completed'. Never alters Confirming,
+ * Cancelled, or Refunded bookings.
+ */
+async function autoCompletePastBookings({ tenantId = null, today = null } = {}) {
+  const todayStr = today || new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  const nowIso = new Date().toISOString();
+  const params = [todayStr, nowIso];
+  let tenantClause = '';
+  if (tenantId) {
+    params.push(tenantId);
+    tenantClause = `AND tenant_id = $3`;
+  }
+  const { rows } = await query(
+    `UPDATE bookings
+     SET travel_status = 'Completed',
+         updated_at = $2
+     WHERE deleted = FALSE
+       AND travel_status = 'Booked'
+       AND departure ~ '^\\d{4}-\\d{2}-\\d{2}'
+       AND LEFT(departure, 10) < $1
+       ${tenantClause}
+     RETURNING id, tenant_id, booking_id`,
+    params
+  );
+  return rows;
+}
+
 module.exports = {
   getBookingById,
   listBookings,
@@ -714,4 +784,5 @@ module.exports = {
   getPendingPaymentBookings,
   claimReminder,
   finishReminder,
+  autoCompletePastBookings,
 };

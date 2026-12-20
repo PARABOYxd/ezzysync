@@ -10,7 +10,7 @@ import { waLink, WA_QUESTION_TEXT } from "@/lib/contact";
  * answer stays in the HTML, so the FAQPage JSON-LD matches what is on the
  * page; closed answers are `inert`, so keyboard and screen readers skip them.
  */
-export default function FAQ({ items, heading = "Frequently asked questions", bgClass = "", index = "09" }) {
+export default function FAQ({ items, heading = "Frequently asked questions", bgClass = "", index = "08" }) {
   const [openIndex, setOpenIndex] = useState(0);
   const uid = useId();
   const faqData = items || defaultFaqData;
@@ -19,11 +19,11 @@ export default function FAQ({ items, heading = "Frequently asked questions", bgC
     <section id="faq" className={`section-y scroll-mt-20 ${bgClass}`}>
       <div className="wrap grid-12 gap-y-12">
         <div className="col-span-12 lg:col-span-4 lg:sticky lg:top-28 lg:self-start">
-          <p className="t-label text-ink-600">({index}) FAQ</p>
-          <h2 data-split className="t-h2 mt-6 text-ink-900 text-balance !text-[clamp(40px,4.6vw,80px)]">{heading}</h2>
+          <p className="t-label text-ink-600">{index && <span className="tabular-nums mr-3">({index})</span>}FAQ</p>
+          <h2 data-split className="t-h2 mt-6 text-ink-900 text-balance">{heading}</h2>
           <p className="mt-8 text-[16px] text-ink-600">
             Question not listed?{" "}
-            <a href={waLink(WA_QUESTION_TEXT)} target="_blank" rel="noopener noreferrer" className="text-ink-900 link-line">
+            <a href={waLink(WA_QUESTION_TEXT)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center min-h-11 text-ink-900 link-line">
               Ask us on WhatsApp
             </a>
           </p>
@@ -48,11 +48,11 @@ export default function FAQ({ items, heading = "Frequently asked questions", bgC
                     </span>
                     <span
                       aria-hidden="true"
-                      className={`w-11 h-11 shrink-0 rounded-full border flex items-center justify-center transition-[transform,background-color,border-color,color] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                        isOpen ? "rotate-45 bg-ink-900 border-ink-900 text-paper" : "border-line text-ink-900 group-hover:border-ink-900"
+                      className={`w-11 h-11 shrink-0 rounded-full border flex items-center justify-center transition-[background-color,border-color,color] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                        isOpen ? "bg-ink-900 border-ink-900 text-paper" : "border-line text-ink-900 group-hover:border-ink-900"
                       }`}
                     >
-                      <Plus className="w-4 h-4" strokeWidth={1.75} />
+                      <Plus className={`w-4 h-4 transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${isOpen ? "rotate-45" : ""}`} strokeWidth={1.75} />
                     </span>
                   </button>
                 </h3>
@@ -67,7 +67,7 @@ export default function FAQ({ items, heading = "Frequently asked questions", bgC
                 >
                   <div className="overflow-hidden">
                     <p
-                      className={`pb-8 pr-16 text-[17px] leading-relaxed text-ink-600 max-w-2xl transition-opacity duration-500 ${
+                      className={`pb-8 sm:pr-16 text-[17px] leading-relaxed text-ink-600 transition-opacity duration-500 ${
                         isOpen ? "opacity-100" : "opacity-0"
                       }`}
                     >

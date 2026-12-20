@@ -7,8 +7,11 @@ const { rowToSettings, COLUMN_MAP, SECRET_KEYS, SECRET_PLACEHOLDER } = require('
  * Use this for anything that reaches a browser.
  */
 async function getSettings(tenantId) {
-  await settingsRepository.ensureRow(tenantId);
-  const row = await settingsRepository.getSettings(tenantId);
+  let row = await settingsRepository.getSettings(tenantId);
+  if (!row) {
+    await settingsRepository.ensureRow(tenantId);
+    row = await settingsRepository.getSettings(tenantId);
+  }
   return rowToSettings(row);
 }
 
@@ -18,10 +21,16 @@ async function getSettings(tenantId) {
  * from an HTTP handler.
  */
 async function getSettingsWithSecrets(tenantId) {
-  await settingsRepository.ensureRow(tenantId);
-  const row = await settingsRepository.getSettings(tenantId);
+  let row = await settingsRepository.getSettings(tenantId);
+  if (!row) {
+    await settingsRepository.ensureRow(tenantId);
+    row = await settingsRepository.getSettings(tenantId);
+  }
   return rowToSettings(row, { includeSecrets: true });
 }
+
+const JSONB_KEYS = new Set(['defaultItineraryPolicies']);
+const PDF_BRANDING_KEYS = new Set(['companyName', 'companyLogoUrl', 'invoiceAccentColor', 'invoiceFooter', 'address', 'whatsappNumber', 'emailSenderName']);
 
 async function updateSettings(tenantId, updates) {
   await settingsRepository.ensureRow(tenantId);
@@ -29,10 +38,12 @@ async function updateSettings(tenantId, updates) {
   const fields = [];
   const values = [];
   let i = 1;
+  let brandingChanged = false;
 
   for (const [key, value] of Object.entries(updates)) {
     const column = COLUMN_MAP[key];
     if (!column) continue;
+    if (PDF_BRANDING_KEYS.has(key)) brandingChanged = true;
 
     // The form posts back everything it was given, including the masked
     // placeholder standing in for a stored credential. Writing that through
@@ -41,11 +52,18 @@ async function updateSettings(tenantId, updates) {
     if (SECRET_KEYS.includes(key) && value === SECRET_PLACEHOLDER) continue;
 
     fields.push(`${column} = $${i++}`);
-    values.push(value ?? '');
+    if (JSONB_KEYS.has(key)) {
+      values.push(JSON.stringify(Array.isArray(value) ? value : []));
+    } else {
+      values.push(value ?? '');
+    }
   }
 
   if (fields.length > 0) {
     await settingsRepository.updateSettings(tenantId, fields.join(', '), values, i);
+    if (brandingChanged) {
+      require('../repositories/quotationRepository').invalidateGeneratedPdfsForTenant(tenantId).catch(() => {});
+    }
   }
 
   return getSettings(tenantId);

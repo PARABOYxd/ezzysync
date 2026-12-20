@@ -82,23 +82,6 @@ async function deleteQuote(req, res, next) {
   }
 }
 
-async function accept(req, res, next) {
-  try {
-    // If authenticated user calls it:
-    const tenantId = req.user ? req.user.tenantId : req.body.tenantId;
-    const acceptedBy = req.user ? req.user.email : 'Client Portal';
-
-    if (!tenantId) {
-      return res.status(400).json({ message: 'Tenant identifier is required to confirm booking.' });
-    }
-
-    const { booking, quotation, possibleDuplicates } = await quotationService.acceptQuotation(tenantId, req.params.id, acceptedBy);
-    res.json({ message: 'Booking confirmed successfully!', booking, quotation, possibleDuplicates });
-  } catch (err) {
-    next(err);
-  }
-}
-
 async function getDashboardStats(req, res, next) {
   try {
     const stats = await quotationService.getDashboardStats(req.user.tenantId);
@@ -118,6 +101,58 @@ async function duplicate(req, res, next) {
   }
 }
 
+async function syncPdfToAi(req, res, next) {
+  try {
+    const quotationPlan = await quotationService.syncPdfToAi(req.user.tenantId, req.params.id);
+    await auditService.logAction(req, 'SYNC_QUOTATION_PDF_AI', { quotationId: req.params.id });
+    res.json({ quotationPlan });
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function downloadPdf(req, res, next) {
+  try {
+    const { buffer, fileName } = await quotationService.downloadQuotationPdf(req.user.tenantId, req.params.id);
+    await auditService.logAction(req, 'DOWNLOAD_QUOTATION_PDF', { quotationId: req.params.id });
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.send(buffer);
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function createDownloadLink(req, res, next) {
+  try {
+    const data = await quotationService.issuePdfDownloadLink(req.user.tenantId, req.params.id);
+    res.json(data);
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function downloadSignedPdf(req, res, next) {
+  try {
+    const { t: tenantId, exp, sig } = req.query;
+    const { buffer, fileName } = await quotationService.consumeSignedPdfDownload({
+      tenantId,
+      quotationId: req.params.id,
+      exp,
+      sig,
+    });
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.send(buffer);
+  } catch (err) {
+    next(err);
+  }
+}
+
 module.exports = {
   list,
   getOne,
@@ -125,7 +160,10 @@ module.exports = {
   create,
   update,
   deleteQuote,
-  accept,
   getDashboardStats,
   duplicate,
+  syncPdfToAi,
+  downloadPdf,
+  createDownloadLink,
+  downloadSignedPdf,
 };

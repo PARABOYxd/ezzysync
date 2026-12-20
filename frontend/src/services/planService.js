@@ -1,21 +1,36 @@
 import api from './api';
+import {
+  fetchWithTenantCache,
+  getTenantCache,
+  invalidateTenantCache,
+  setTenantCache,
+} from '../utils/tenantCache';
 
 /**
  * The tenant's live plan status - seats, limits, usage, expiry. Deliberately
  * reachable while locked out, so a paywalled tenant can still be told why.
  */
-let planStatusCache = null;
-let planStatusFetchTime = 0;
+const PLAN_STATUS_NS = 'plan_status';
 const CACHE_TTL_MS = 30000; // 30 seconds cache
 
+export function getCachedPlanStatus() {
+  return getTenantCache(PLAN_STATUS_NS, CACHE_TTL_MS);
+}
+
+export function invalidatePlanStatusCache() {
+  invalidateTenantCache(PLAN_STATUS_NS);
+}
+
 export async function getMyPlanStatus(forceRefresh = false) {
-  const now = Date.now();
-  if (!forceRefresh && planStatusCache && (now - planStatusFetchTime < CACHE_TTL_MS)) {
-    return planStatusCache;
+  const data = await fetchWithTenantCache(
+    PLAN_STATUS_NS,
+    CACHE_TTL_MS,
+    () => api.get('/plans/me').then((r) => r.data),
+    { forceRefresh: Boolean(forceRefresh) }
+  );
+  if (forceRefresh) {
+    setTenantCache(PLAN_STATUS_NS, data);
   }
-  const { data } = await api.get('/plans/me');
-  planStatusCache = data;
-  planStatusFetchTime = now;
   return data;
 }
 

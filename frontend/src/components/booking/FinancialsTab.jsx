@@ -14,7 +14,7 @@ const PAYMENT_METHODS = ['Cash', 'UPI', 'Bank Transfer', 'Card', 'Cheque', 'Othe
 /** Installment log for an existing booking - replaces hand-recomputing a new
  * "Amount Paid" total on every partial payment with logging just the one
  * new installment; the server rolls it into paid/remaining/status. */
-function PaymentLedger({ bookingId, paid, onTotalsChange }) {
+function PaymentLedger({ bookingId, paid, totalAmount, onTotalsChange }) {
   const toast = useToast();
   const confirm = useConfirm();
   const [payments, setPayments] = useState([]);
@@ -34,8 +34,18 @@ function PaymentLedger({ bookingId, paid, onTotalsChange }) {
   useEffect(load, [bookingId]);
 
   const handleAdd = async () => {
-    if (!(Number(entry.amount) > 0)) {
+    const amt = Number(entry.amount);
+    if (!(amt > 0)) {
       toast.error('Enter an amount greater than zero.');
+      return;
+    }
+    const maxRemaining = Math.max(Number(totalAmount || 0) - Number(paid || 0), 0);
+    if (amt > maxRemaining) {
+      toast.error(
+        maxRemaining > 0
+          ? `Payment cannot exceed remaining balance of ₹${maxRemaining.toLocaleString('en-IN')}.`
+          : 'This booking is already fully paid.'
+      );
       return;
     }
     setAdding(true);
@@ -101,7 +111,21 @@ function PaymentLedger({ bookingId, paid, onTotalsChange }) {
       )}
 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 items-end pt-2 border-t border-slate-200/60 dark:border-zinc-800">
-        <Input label="Amount (₹)" type="number" min={0} placeholder="e.g. 5000" value={entry.amount} onChange={(e) => setEntry({ ...entry, amount: e.target.value })} />
+        <Input
+          label="Amount (₹)"
+          type="number"
+          min={0}
+          placeholder="e.g. 5000"
+          value={entry.amount}
+          onKeyDown={(e) => {
+            if (e.key === '-' || e.key === 'e' || e.key === 'E') e.preventDefault();
+          }}
+          onChange={(e) => {
+            const raw = String(e.target.value || '').trim();
+            const v = raw.startsWith('-') || (raw !== '' && Number(raw) < 0) ? '0' : raw.replace(/-/g, '');
+            setEntry({ ...entry, amount: v });
+          }}
+        />
         <Select label="Method" value={entry.method} onChange={(e) => setEntry({ ...entry, method: e.target.value })} options={PAYMENT_METHODS} />
         <Input label="Reference" placeholder="Txn ID (optional)" value={entry.reference} onChange={(e) => setEntry({ ...entry, reference: e.target.value })} />
         <Input label="Date" type="date" value={entry.paidOn} onChange={(e) => setEntry({ ...entry, paidOn: e.target.value })} />
@@ -134,6 +158,7 @@ export default function FinancialsTab({
   remaining,
   bookingId,
   isEdit,
+  showConfirmationCheckbox,
 }) {
   const toast = useToast();
 
@@ -177,6 +202,9 @@ export default function FinancialsTab({
           hint="Cost per single traveler"
           placeholder="e.g. 15000"
           value={form.pricePerPerson}
+          onKeyDown={(e) => {
+            if (e.key === '-' || e.key === 'e' || e.key === 'E') e.preventDefault();
+          }}
           onChange={set('pricePerPerson')}
         />
         <Input
@@ -184,10 +212,15 @@ export default function FinancialsTab({
           icon={CreditCard}
           type="number"
           min={0}
+          max={!isEdit && totalAmount > 0 ? totalAmount : undefined}
+          error={errors.paid}
           disabled={isEdit}
-          hint={isEdit ? 'Log payments below to change this' : 'Advance payment received'}
+          hint={isEdit ? 'Log payments below to change this' : 'Advance payment received (up to total)'}
           placeholder="e.g. 5000"
           value={form.paid}
+          onKeyDown={(e) => {
+            if (e.key === '-' || e.key === 'e' || e.key === 'E') e.preventDefault();
+          }}
           onChange={set('paid')}
         />
         <Select
@@ -200,10 +233,30 @@ export default function FinancialsTab({
         />
       </FormRow>
 
+      {showConfirmationCheckbox && (
+        <label className="flex items-start gap-2.5 p-3 rounded-xl bg-slate-50 dark:bg-zinc-900/60 border border-slate-200 dark:border-zinc-800 cursor-pointer text-xs">
+          <input
+            type="checkbox"
+            checked={!!form.sendConfirmation}
+            onChange={(e) => setForm((prev) => ({ ...prev, sendConfirmation: e.target.checked }))}
+            className="mt-0.5 rounded text-brand-600 focus:ring-brand-500/20 border-slate-300"
+          />
+          <div>
+            <span className="font-semibold text-slate-700 dark:text-zinc-200">
+              Send booking confirmation (WhatsApp / Email)
+            </span>
+            <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
+              Confirmation message is only sent to the customer if you check this box.
+            </p>
+          </div>
+        </label>
+      )}
+
       {isEdit && bookingId && (
         <PaymentLedger
           bookingId={bookingId}
           paid={Number(form.paid || 0)}
+          totalAmount={totalAmount}
           onTotalsChange={(paid, paymentStatus) => setForm((prev) => ({ ...prev, paid, paymentStatus }))}
         />
       )}
@@ -257,10 +310,10 @@ export default function FinancialsTab({
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-2">
-            <Input label="Hotel Cost (₹)" icon={Home} type="number" min={0} hint="Supplier accommodation" placeholder="e.g. 12000" inputClassName="bg-white dark:bg-zinc-950 border-slate-200 dark:border-zinc-800" value={form.vendorHotelCost || ''} onChange={set('vendorHotelCost')} />
-            <Input label="Flight Cost (₹)" icon={Plane} type="number" min={0} hint="Supplier airfare charges" placeholder="e.g. 15000" inputClassName="bg-white dark:bg-zinc-950 border-slate-200 dark:border-zinc-800" value={form.vendorFlightCost || ''} onChange={set('vendorFlightCost')} />
-            <Input label="Transport Cost (₹)" icon={Car} type="number" min={0} hint="Supplier taxi/bus fees" placeholder="e.g. 5000" inputClassName="bg-white dark:bg-zinc-950 border-slate-200 dark:border-zinc-800" value={form.vendorTransportCost || ''} onChange={set('vendorTransportCost')} />
-            <Input label="Other Cost (₹)" icon={Tag} type="number" min={0} hint="Visa/misc supplier fees" placeholder="e.g. 2000" inputClassName="bg-white dark:bg-zinc-950 border-slate-200 dark:border-zinc-800" value={form.vendorOtherCost || ''} onChange={set('vendorOtherCost')} />
+            <Input label="Hotel Cost (₹)" icon={Home} type="number" min={0} hint="Supplier accommodation" placeholder="e.g. 12000" inputClassName="bg-white dark:bg-zinc-950 border-slate-200 dark:border-zinc-800" value={form.vendorHotelCost || ''} onKeyDown={(e) => { if (e.key === '-' || e.key === 'e' || e.key === 'E') e.preventDefault(); }} onChange={set('vendorHotelCost')} />
+            <Input label="Flight Cost (₹)" icon={Plane} type="number" min={0} hint="Supplier airfare charges" placeholder="e.g. 15000" inputClassName="bg-white dark:bg-zinc-950 border-slate-200 dark:border-zinc-800" value={form.vendorFlightCost || ''} onKeyDown={(e) => { if (e.key === '-' || e.key === 'e' || e.key === 'E') e.preventDefault(); }} onChange={set('vendorFlightCost')} />
+            <Input label="Transport Cost (₹)" icon={Car} type="number" min={0} hint="Supplier taxi/bus fees" placeholder="e.g. 5000" inputClassName="bg-white dark:bg-zinc-950 border-slate-200 dark:border-zinc-800" value={form.vendorTransportCost || ''} onKeyDown={(e) => { if (e.key === '-' || e.key === 'e' || e.key === 'E') e.preventDefault(); }} onChange={set('vendorTransportCost')} />
+            <Input label="Other Cost (₹)" icon={Tag} type="number" min={0} hint="Visa/misc supplier fees" placeholder="e.g. 2000" inputClassName="bg-white dark:bg-zinc-950 border-slate-200 dark:border-zinc-800" value={form.vendorOtherCost || ''} onKeyDown={(e) => { if (e.key === '-' || e.key === 'e' || e.key === 'E') e.preventDefault(); }} onChange={set('vendorOtherCost')} />
           </div>
         </div>
       )}

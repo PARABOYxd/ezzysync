@@ -38,4 +38,42 @@ describe('booking hotel dates', () => {
       expect([stored.hotelCheckIn, stored.hotelCheckOut]).toEqual([checkIn, checkOut]);
     }
   });
+
+  it('automatically marks past Booked trips as Completed while leaving Confirming untouched', async () => {
+    const { tenantId } = await createTenant();
+    const pastBooked = await bookingService.createBooking(tenantId, {
+      customerName: 'Past Booked', phone: '9876500061', trip: 'Manali', departure: '2026-12-08',
+      members: 2, pricePerPerson: 5000, travelStatus: 'Booked',
+    }, 'test');
+    const pastConfirming = await bookingService.createBooking(tenantId, {
+      customerName: 'Past Confirming', phone: '9876500062', trip: 'Goa', departure: '2026-12-08',
+      members: 2, pricePerPerson: 5000, travelStatus: 'Confirming',
+    }, 'test');
+
+    await bookingService.autoCompletePastBookings({ tenantId, today: '2026-12-17' });
+
+    expect((await bookingService.getBookingById(tenantId, pastBooked.bookingId)).travelStatus).toBe('Completed');
+    expect((await bookingService.getBookingById(tenantId, pastConfirming.bookingId)).travelStatus).toBe('Confirming');
+  });
+
+  it('keeps Lead and Booking travelers in sync when edited from either side', async () => {
+    const leadService = appRequire('../services/leadService');
+    const { tenantId } = await createTenant();
+    const lead = await leadService.createLead(tenantId, {
+      customerName: 'Sync Guest', phone: '9876500071', interest: 'Kashmir', travelers: 999,
+    }, 'test');
+
+    const { booking } = await leadService.convertToBooking(tenantId, lead.leadId, {
+      departure: '2027-01-15', members: 2, pricePerPerson: 10000,
+    }, 'test');
+    expect((await leadService.getLeadById(tenantId, lead.leadId)).travelers).toBe(2);
+
+    await bookingService.updateBooking(tenantId, booking.bookingId, { members: 4 }, 'test');
+    expect((await leadService.getLeadById(tenantId, lead.leadId)).travelers).toBe(4);
+
+    await leadService.updateLead(tenantId, lead.leadId, { travelers: 3 }, 'test');
+    const syncedBooking = await bookingService.getBookingById(tenantId, booking.bookingId);
+    expect(syncedBooking.members).toBe(3);
+    expect(syncedBooking.totalAmount).toBe(30000);
+  });
 });

@@ -18,7 +18,36 @@ const r2Service = require('./r2Service');
 // "findOrStartChat is not a function" - logged as a warning, never sent.
 const whatsappSendService = () => require('./whatsappSendService');
 const emailService = require('./emailService');
+const { cleanPhoneValue } = require('../utils/sqlSearch');
 const logger = require('../utils/logger').child({ module: 'bookingService' });
+
+const lastAutoCompletedIstDateByTenant = new Map();
+
+function istTodayStr() {
+  return new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+}
+
+async function ensurePastBookingsCompleted(tenantId) {
+  if (!tenantId) return 0;
+  const todayIst = istTodayStr();
+  if (lastAutoCompletedIstDateByTenant.get(tenantId) === todayIst) return 0;
+  lastAutoCompletedIstDateByTenant.set(tenantId, todayIst);
+  try {
+    const completed = await bookingRepository.autoCompletePastBookings({ tenantId, today: todayIst });
+    return completed.length;
+  } catch (err) {
+    lastAutoCompletedIstDateByTenant.delete(tenantId);
+    logger.warn({ err, tenantId }, 'Failed to auto-complete past bookings');
+    return 0;
+  }
+}
+
+async function autoCompletePastBookings({ tenantId = null, today = null } = {}) {
+  const todayStr = today || istTodayStr();
+  const completed = await bookingRepository.autoCompletePastBookings({ tenantId, today: todayStr });
+  if (tenantId) lastAutoCompletedIstDateByTenant.set(tenantId, todayStr);
+  return completed;
+}
 
 function computeAmounts({ members, pricePerPerson, paid }) {
   const totalAmount = Number(members || 0) * Number(pricePerPerson || 0);
@@ -27,6 +56,7 @@ function computeAmounts({ members, pricePerPerson, paid }) {
 }
 
 async function listBookings(tenantId, { includeDeleted = false } = {}) {
+  await ensurePastBookingsCompleted(tenantId);
   const rows = await bookingRepository.listBookings(tenantId, includeDeleted);
   return rows.map(rowToBooking);
 }
@@ -37,6 +67,9 @@ async function getBookingById(tenantId, bookingId) {
 }
 
 async function createBooking(tenantId, data, createdBy) {
+  if (data.phone !== undefined) {
+    data = { ...data, phone: cleanPhoneValue(data.phone) };
+  }
   const { totalAmount, remaining } = computeAmounts(data);
   const bookingId = `BK-${Date.now()}-${uuidv4().slice(0, 4).toUpperCase()}`;
   const now = new Date().toISOString();
@@ -47,8 +80,16 @@ async function createBooking(tenantId, data, createdBy) {
     err.status = 400;
     throw err;
   }
+  if (paid > totalAmount) {
+    const err = new Error(`Amount paid (₹${paid.toLocaleString('en-IN')}) cannot exceed total booking amount (₹${totalAmount.toLocaleString('en-IN')}).`);
+    err.status = 400;
+    throw err;
+  }
   const travelStatus = data.travelStatus || 'Confirming';
   const paymentStatus = data.paymentStatus || (remaining <= 0 ? 'Paid' : paid > 0 ? 'Partial' : 'Pending');
+
+  const hotelService = require('./hotelService');
+  await hotelService.validateBookingHotels(tenantId, { ...data, travelStatus });
 
   const customerId = await customerService.upsertFromContact(tenantId, {
     name: data.customerName, email: data.email, phone: data.phone,
@@ -64,6 +105,11 @@ async function createBooking(tenantId, data, createdBy) {
   if (data.phone) {
     try {
       await whatsappRepository.linkBookingToChatByPhone(tenantId, data.phone, row.id);
+      const websocketService = require('./websocketService');
+      websocketService.broadcastToTenant(tenantId, {
+        type: 'WHATSAPP_CHATS_UPDATED',
+        bookingId: row.id,
+      });
     } catch (err) {
       logger.warn({ err, tenantId, bookingId }, 'Failed to link booking to a WhatsApp chat');
     }
@@ -80,12 +126,23 @@ async function createBooking(tenantId, data, createdBy) {
   );
 
   const bookingObj = rowToBooking(row);
+  try {
+    const hotelService = require('./hotelService');
+    await hotelService.syncAllocationsFromBooking(tenantId, bookingObj, createdBy);
+  } catch (allocErr) {
+    logger.warn({ err: allocErr, bookingId: bookingObj.bookingId }, 'Failed to sync hotel room allocations on booking create');
+  }
   if (bookingObj.travelStatus === 'Booked') {
+    if (bookingObj.departure && bookingObj.departure.slice(0, 10) < istTodayStr()) {
+      lastAutoCompletedIstDateByTenant.delete(tenantId);
+    }
     await autoGenerateExpensesFromTemplate(tenantId, bookingObj, createdBy);
-    try {
-      await sendBookingConfirmation(tenantId, bookingObj);
-    } catch (err) {
-      logger.error({ err, bookingId: bookingObj.bookingId }, '[Booking Confirmation] Unexpected failure on create');
+    if (data.sendConfirmation === true) {
+      try {
+        await sendBookingConfirmation(tenantId, bookingObj);
+      } catch (err) {
+        logger.error({ err, bookingId: bookingObj.bookingId }, '[Booking Confirmation] Unexpected failure on create');
+      }
     }
   }
   return bookingObj;
@@ -119,8 +176,33 @@ async function updateBooking(tenantId, bookingId, updates, updatedByUser) {
     }
   }
 
+  if (updates.phone !== undefined) {
+    updates = { ...updates, phone: cleanPhoneValue(updates.phone) };
+  }
   const merged = { ...existing, ...updates };
   const { totalAmount, remaining } = computeAmounts(merged);
+  if ((updates.members !== undefined || updates.pricePerPerson !== undefined) && Number(merged.paid || 0) > totalAmount) {
+    const err = new Error(`Total booking amount (₹${totalAmount.toLocaleString('en-IN')}) cannot be less than already collected ₹${Number(merged.paid || 0).toLocaleString('en-IN')}.`);
+    err.status = 400;
+    throw err;
+  }
+
+  const hotelFieldsChanged = (
+    updates.hotelsStay !== undefined ||
+    updates.hotelId !== undefined ||
+    updates.roomCategory !== undefined ||
+    updates.roomUnit !== undefined ||
+    updates.roomsCount !== undefined ||
+    updates.hotelCheckIn !== undefined ||
+    updates.hotelCheckOut !== undefined ||
+    updates.hotelBookingStatus !== undefined ||
+    (updates.travelStatus !== undefined && ['Cancelled', 'Refunded'].includes(existing.travelStatus))
+  );
+  if (hotelFieldsChanged) {
+    const hotelService = require('./hotelService');
+    await hotelService.validateBookingHotels(tenantId, merged, { excludeBookingId: existing.id });
+  }
+
   const updatedAt = new Date().toISOString();
 
   const contactChanged = updates.phone !== undefined || updates.email !== undefined || updates.customerName !== undefined;
@@ -147,8 +229,8 @@ async function updateBooking(tenantId, bookingId, updates, updatedByUser) {
       try {
         const { query } = require('../config/db');
         await query(
-          `UPDATE whatsapp_chats SET booking_id = NULL, updated_at = now() WHERE tenant_id = $1 AND (booking_id = $2 OR booking_id = $3)`,
-          [tenantId, existing.id, existing.bookingId]
+          `UPDATE whatsapp_chats SET booking_id = NULL, updated_at = now() WHERE tenant_id = $1 AND booking_id = $2`,
+          [tenantId, existing.id]
         );
         const websocketService = require('./websocketService');
         websocketService.broadcastToTenant(tenantId, {
@@ -182,13 +264,77 @@ async function updateBooking(tenantId, bookingId, updates, updatedByUser) {
   }
 
   const updatedBooking = rowToBooking(row);
+  try {
+    const hotelService = require('./hotelService');
+    await hotelService.syncAllocationsFromBooking(tenantId, updatedBooking, updatedByUser);
+  } catch (allocErr) {
+    logger.warn({ err: allocErr, bookingId: updatedBooking.bookingId }, 'Failed to sync hotel room allocations on booking update');
+  }
   if (updatedBooking.travelStatus === 'Booked') {
+    if (updatedBooking.departure && updatedBooking.departure.slice(0, 10) < istTodayStr()) {
+      lastAutoCompletedIstDateByTenant.delete(tenantId);
+    }
     await autoGenerateExpensesFromTemplate(tenantId, updatedBooking, updatedByUser);
   }
-  // Only on the transition into Booked - not on every subsequent edit to an
-  // already-confirmed trip, which would otherwise re-send a confirmation
-  // every time an agent tweaks an unrelated field like notes.
-  if (statusChanged && updatedBooking.travelStatus === 'Booked') {
+  // Keep linked leads and WhatsApp chat context in sync when booking details change
+  if (
+    updates.members !== undefined ||
+    updates.departure !== undefined ||
+    updates.trip !== undefined ||
+    updates.customerName !== undefined ||
+    updates.email !== undefined ||
+    updates.phone !== undefined
+  ) {
+    try {
+      const syncedLeads = await query(
+        `UPDATE leads
+         SET customer_name = $3,
+             email = $4,
+             phone = $5,
+             interest = $6,
+             departure_date = $7,
+             travelers = $8,
+             updated_at = $9
+         WHERE tenant_id = $1 AND deleted IS NOT TRUE AND (converted_booking_id = $2 OR id = $10)
+         RETURNING id, lead_id`,
+        [
+          tenantId,
+          updatedBooking.bookingId,
+          updatedBooking.customerName,
+          updatedBooking.email,
+          updatedBooking.phone,
+          updatedBooking.trip,
+          updatedBooking.departure,
+          Number(updatedBooking.members || 1),
+          updatedAt,
+          row.lead_id || null,
+        ]
+      );
+      if (updatedBooking.customerName && updatedBooking.customerName.trim()) {
+        await query(
+          `UPDATE whatsapp_chats SET customer_name = $1, updated_at = now() WHERE tenant_id = $2 AND booking_id = $3`,
+          [updatedBooking.customerName.trim(), tenantId, updatedBooking.id]
+        );
+      }
+      const websocketService = require('./websocketService');
+      websocketService.broadcastToTenant(tenantId, {
+        type: 'WHATSAPP_CHATS_UPDATED',
+        bookingId: updatedBooking.id,
+      });
+      for (const l of syncedLeads.rows || []) {
+        websocketService.broadcastToTenant(tenantId, {
+          type: 'LEAD_UPDATED',
+          leadId: l.id,
+          leadCode: l.lead_id,
+        });
+      }
+    } catch (syncErr) {
+      logger.warn({ err: syncErr, bookingId: updatedBooking.bookingId }, 'Failed to sync linked lead/chat on booking update');
+    }
+  }
+  // Only on the transition into Booked when the agent explicitly opted in -
+  // prevents accidental WhatsApp/email dispatches when saving manual deals.
+  if (statusChanged && updatedBooking.travelStatus === 'Booked' && updates.sendConfirmation === true) {
     try {
       await sendBookingConfirmation(tenantId, updatedBooking);
     } catch (err) {
@@ -199,10 +345,19 @@ async function updateBooking(tenantId, bookingId, updates, updatedByUser) {
 }
 
 async function softDeleteBooking(tenantId, bookingId, updatedByUser) {
-  return updateBooking(tenantId, bookingId, { deleted: true }, updatedByUser);
+  const existing = await getBookingById(tenantId, bookingId);
+  const result = await updateBooking(tenantId, bookingId, { deleted: true }, updatedByUser);
+  try {
+    if (existing?.id) {
+      const followUpRepository = require('../repositories/followUpRepository');
+      await followUpRepository.cancelPendingFollowUpsForEntity(tenantId, { bookingUuid: existing.id });
+    }
+  } catch (e) {}
+  return result;
 }
 
 async function dashboardStats(tenantId, teamMemberName = null) {
+  await ensurePastBookingsCompleted(tenantId);
   const thirtyDaysAgo = new Date();
   thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
   const thirtyDaysAgoStr = thirtyDaysAgo.toISOString().slice(0, 10);
@@ -300,6 +455,7 @@ async function dashboardStats(tenantId, teamMemberName = null) {
 }
 
 async function listBookingsPaged(tenantId, params) {
+  await ensurePastBookingsCompleted(tenantId);
   const result = await bookingRepository.listBookingsPaged({ ...params, tenantId });
   return {
     bookings: result.bookings.map(rowToBooking),
@@ -411,11 +567,26 @@ async function billingAnalytics(tenantId, teamMemberName = null, startDate = nul
     }
   });
 
-  // Group booking expenses
+  // Group booking expenses (total + category breakdown for cost-source analytics)
   const directBookingExpenses = {};
+  const directBookingBreakdown = {};
   expenses.forEach(e => {
     if (e.link_type === 'booking' && e.booking_id) {
-      directBookingExpenses[e.booking_id] = (directBookingExpenses[e.booking_id] || 0) + Number(e.amount);
+      const amt = Number(e.amount || 0);
+      directBookingExpenses[e.booking_id] = (directBookingExpenses[e.booking_id] || 0) + amt;
+      if (!directBookingBreakdown[e.booking_id]) {
+        directBookingBreakdown[e.booking_id] = { hotel: 0, flight: 0, transport: 0, other: 0 };
+      }
+      const cat = String(e.category || '').toLowerCase();
+      if (cat.includes('hotel') || cat.includes('stay') || cat.includes('resort')) {
+        directBookingBreakdown[e.booking_id].hotel += amt;
+      } else if (cat.includes('flight') || cat.includes('air')) {
+        directBookingBreakdown[e.booking_id].flight += amt;
+      } else if (cat.includes('transport') || cat.includes('cab') || cat.includes('bus') || cat.includes('taxi')) {
+        directBookingBreakdown[e.booking_id].transport += amt;
+      } else {
+        directBookingBreakdown[e.booking_id].other += amt;
+      }
     }
   });
 
@@ -494,17 +665,20 @@ async function billingAnalytics(tenantId, teamMemberName = null, startDate = nul
   const rawBookings = allBookings
     .filter(b => b.travelStatus !== 'Cancelled')
     .map(b => {
-      let vendorCost = directBookingExpenses[b.id] || 0;
-      if (vendorCost === 0) {
-        vendorCost = Number(b.vendorHotelCost || 0) + Number(b.vendorFlightCost || 0) + Number(b.vendorTransportCost || 0) + Number(b.vendorOtherCost || 0);
-      }
+      const hasDirect = (directBookingExpenses[b.id] || 0) > 0;
+      const bd = directBookingBreakdown[b.id];
+      let vendorHotelCost = hasDirect ? Number(bd?.hotel || 0) : Number(b.vendorHotelCost || 0);
+      let vendorFlightCost = hasDirect ? Number(bd?.flight || 0) : Number(b.vendorFlightCost || 0);
+      let vendorTransportCost = hasDirect ? Number(bd?.transport || 0) : Number(b.vendorTransportCost || 0);
+      let vendorOtherCost = hasDirect ? Number(bd?.other || 0) : Number(b.vendorOtherCost || 0);
       if (b.batchId && batchExpensesTotal[b.batchId]) {
         const totalTravelers = batchTravelersCount[b.batchId] || 0;
         if (totalTravelers > 0) {
           const costPerTraveler = batchExpensesTotal[b.batchId] / totalTravelers;
-          vendorCost += costPerTraveler * (b.members || 0);
+          vendorOtherCost += costPerTraveler * (b.members || 0);
         }
       }
+      const vendorCost = vendorHotelCost + vendorFlightCost + vendorTransportCost + vendorOtherCost;
       return {
         bookingId: b.bookingId,
         // The page's Team Member filter matches on this - it was missing, so
@@ -517,6 +691,10 @@ async function billingAnalytics(tenantId, teamMemberName = null, startDate = nul
         totalAmount: Number(b.totalAmount || 0),
         paid: Number(b.paid || 0),
         remaining: Number(b.remaining || 0),
+        vendorHotelCost,
+        vendorFlightCost,
+        vendorTransportCost,
+        vendorOtherCost,
         vendorCost: Number(vendorCost),
         netProfit: Number(b.totalAmount || 0) - vendorCost,
         travelStatus: b.travelStatus
@@ -811,4 +989,5 @@ module.exports = {
   billingAnalytics,
   generateVoucherPdf,
   sendVoucherToWhatsApp,
+  autoCompletePastBookings,
 };

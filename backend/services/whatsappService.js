@@ -61,7 +61,7 @@ function resolveCloudCredentials(settings) {
   return { phoneNumberId, accessToken };
 }
 
-async function sendWhatsAppMessage(booking, settings, mediaLink, customText, mediaType = 'document', filename = null, templateName = null, languageCode = 'en', templateComponents = null) {
+async function sendWhatsAppMessage(booking, settings, mediaLink, customText, mediaType = 'document', filename = null, templateName = null, languageCode = 'en', templateComponents = null, replyToMessageId = null) {
   const { phoneNumberId, accessToken } = resolveCloudCredentials(settings);
 
   if (!phoneNumberId || !accessToken) {
@@ -127,6 +127,23 @@ async function sendWhatsAppMessage(booking, settings, mediaLink, customText, med
       if (text) {
         payload.image.caption = text;
       }
+    } else if (mediaType === 'audio') {
+      payload = {
+        messaging_product: 'whatsapp',
+        to: normalizedTo,
+        type: 'audio',
+        audio: { link: mediaLink },
+      };
+    } else if (mediaType === 'video') {
+      payload = {
+        messaging_product: 'whatsapp',
+        to: normalizedTo,
+        type: 'video',
+        video: { link: mediaLink },
+      };
+      if (text) {
+        payload.video.caption = text;
+      }
     } else {
       const nameOfFile = filename || `Document-${Date.now()}.pdf`;
       payload = {
@@ -146,6 +163,10 @@ async function sendWhatsAppMessage(booking, settings, mediaLink, customText, med
       type: 'text',
       text: { body: text },
     };
+  }
+
+  if (replyToMessageId && !templateName) {
+    payload.context = { message_id: replyToMessageId };
   }
 
   const executePost = async (reqPayload) => {
@@ -250,8 +271,34 @@ async function downloadMetaMedia(mediaId, settings) {
 
     // 3. Save file using r2Service
     const r2Service = require('./r2Service');
-    const isImage = mimeType.startsWith('image/');
-    const ext = isImage ? '.webp' : '.pdf'; // Default to webp for images (due to optimization) and pdf for docs
+    const cleanMime = String(mimeType || '').split(';')[0].trim().toLowerCase();
+    const mimeToExt = {
+      'image/jpeg': '.jpg',
+      'image/jpg': '.jpg',
+      'image/png': '.png',
+      'image/webp': '.webp',
+      'image/gif': '.gif',
+      'audio/ogg': '.ogg',
+      'audio/opus': '.ogg',
+      'audio/mpeg': '.mp3',
+      'audio/mp3': '.mp3',
+      'audio/mp4': '.m4a',
+      'audio/m4a': '.m4a',
+      'audio/aac': '.aac',
+      'audio/amr': '.amr',
+      'video/mp4': '.mp4',
+      'video/webm': '.webm',
+      'video/3gpp': '.3gp',
+      'application/pdf': '.pdf',
+    };
+    const fallbackExt = cleanMime.startsWith('image/')
+      ? '.webp'
+      : cleanMime.startsWith('audio/')
+        ? '.ogg'
+        : cleanMime.startsWith('video/')
+          ? '.mp4'
+          : '.pdf';
+    const ext = mimeToExt[cleanMime] || fallbackExt;
     const filename = `inbound-${mediaId}${ext}`;
 
     // Stored privately: this is whatever the customer sent, passports included.
@@ -305,4 +352,4 @@ async function checkCloudApiHealth(settings) {
   }
 }
 
-module.exports = { sendWhatsAppMessage, buildMessageText, downloadMetaMedia, checkCloudApiHealth };
+module.exports = { sendWhatsAppMessage, buildMessageText, downloadMetaMedia, checkCloudApiHealth, resolveCloudCredentials };

@@ -100,7 +100,7 @@ Don't compete with the screenshot. Improve it. A reply that works:
 
 In three sentences you've respected their effort, shown expertise the tool doesn't have, and moved the conversation from "is this possible?" to "which option do we book?"
 
-That is the job AI can't take: judgement, accountability and follow-through. For how AI fits into your own quoting, see [how to build day-wise itineraries with AI](/blog/ai-itinerary-builder-efficiency).
+That is the job AI can't take: judgement, accountability and follow-through. For how AI drafts fit into your own quoting, see the [itinerary builder](/features/itinerary-builder).
 
 ## A quick checklist to save
 

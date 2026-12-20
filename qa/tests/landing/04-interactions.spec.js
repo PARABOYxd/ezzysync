@@ -26,7 +26,8 @@ test.describe('FAQ accordion', () => {
       await buttons.nth(i).scrollIntoViewIfNeeded();
       if ((await buttons.nth(i).getAttribute('aria-expanded')) !== 'true') await buttons.nth(i).click();
       await expect(page.locator('#faq button[aria-expanded="true"]')).toHaveCount(1);
-      const panel = buttons.nth(i).locator('xpath=following-sibling::div[1]');
+      // The answer panel is the region the button controls (the button sits inside an h3).
+      const panel = page.locator(`[id="${await buttons.nth(i).getAttribute('aria-controls')}"]`);
       await expect(panel).toBeVisible();
       const clipped = await panel.evaluate((e) => e.scrollWidth > e.clientWidth + 1);
       expect(clipped, `FAQ #${i + 1} answer is cut off sideways`).toBe(false);
@@ -68,13 +69,33 @@ test.describe('floating call-to-action', () => {
     await page.goto('/');
     const phone = isPhone(page);
     const widget = phone
-      ? page.locator('div.fixed.bottom-0').filter({ hasText: 'Start Free Trial' })
-      : page.getByRole('link', { name: /chat with ezzysync on whatsapp/i });
-    await expect(widget).toHaveCSS('opacity', '0');
-    await page.evaluate(() => window.scrollTo(0, 1200));
-    await expect(widget).toHaveCSS('opacity', '1');
-    await page.evaluate(() => window.scrollTo(0, 0));
-    await expect(widget).toHaveCSS('opacity', '0');
+      ? page.locator('[data-sticky-cta]')
+      : page.locator('a.fixed[aria-label="Book a WhatsApp demo"]');
+    // "On screen" = its top edge is above the bottom of the viewport (it slides out with translateY).
+    const onScreen = () => widget.evaluate((e) => e.getBoundingClientRect().top < window.innerHeight - 1);
+    const scrollTo = async (y) => {
+      const y0 = await page.evaluate(() => window.scrollY);
+      for (let i = 1; i <= 5; i++) await page.evaluate((v) => window.scrollTo(0, v), y0 + ((y - y0) * i) / 5);
+    };
+    await expect.poll(onScreen).toBe(false);
+    await scrollTo(1800);
+    if (phone) {
+      // Phone bar hides while scrolling down and comes back on scroll up.
+      await expect.poll(onScreen).toBe(false);
+      await scrollTo(1500);
+    }
+    await expect.poll(onScreen).toBe(true);
+    await scrollTo(0);
+    await expect.poll(onScreen).toBe(false);
+  });
+
+  test('phone: bar is a slim trial button plus a WhatsApp icon button', async ({ page }) => {
+    test.skip(!isPhone(page), 'bottom bar is phone-only');
+    await page.goto('/');
+    const bar = page.locator('[data-sticky-cta]');
+    expect((await bar.boundingBox()).height).toBeLessThanOrEqual(60);
+    await expect(bar.locator('a', { hasText: 'Start free trial' })).toHaveCount(1);
+    await expect(bar.locator('a[aria-label="Book a WhatsApp demo"]')).toHaveCount(1);
   });
 
   test('phone: bar never covers the last line of the footer', async ({ page }) => {
@@ -84,7 +105,7 @@ test.describe('floating call-to-action', () => {
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
     await page.waitForTimeout(500);
     const r = await page.evaluate(() => {
-      const bar = [...document.querySelectorAll('div.fixed')].find((d) => d.textContent.includes('Start Free Trial'));
+      const bar = [...document.querySelectorAll('div.fixed.bottom-0')].find((d) => /start free trial/i.test(d.textContent));
       const footer = document.querySelector('footer');
       const last = [...footer.querySelectorAll('p, a, span')].filter((e) => e.textContent.trim()).pop();
       return { barTop: bar.getBoundingClientRect().top, lastBottom: last.getBoundingClientRect().bottom, text: last.textContent.trim().slice(0, 40) };
@@ -96,7 +117,7 @@ test.describe('floating call-to-action', () => {
     test.skip(!isPhone(page), 'phone-only');
     await page.goto('/free-itinerary-builder');
     await page.evaluate(() => window.scrollTo(0, 1500));
-    const bar = page.locator('div.fixed.bottom-0').filter({ hasText: 'Start Free Trial' });
+    const bar = page.locator('div.fixed.bottom-0').filter({ hasText: /start free trial/i });
     // either not rendered on this page, or it must not sit on top of the Generate button
     if (await bar.count()) {
       const gen = page.getByRole('button', { name: /generate \/ update with ai/i });

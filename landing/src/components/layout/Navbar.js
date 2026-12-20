@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { ArrowUpRight } from "lucide-react";
 import Pill from "../ui/Pill";
@@ -16,7 +17,7 @@ const NAV_LINKS = [
   { href: "/pricing", label: "Pricing" },
   { href: "/about", label: "About" },
   { href: "/blog", label: "Blog" },
-  { href: "/contact", label: "Contact sales" },
+  { href: "/contact", label: "Talk to sales" },
 ];
 
 const SOCIALS = [
@@ -31,6 +32,7 @@ export default function Navbar({ crmUrl }) {
   const pathname = usePathname();
   const menuButton = useRef(null);
   const firstLink = useRef(null);
+  const menuRef = useRef(null);
 
   // Close the menu whenever the route changes.
   const [lastPath, setLastPath] = useState(pathname);
@@ -59,7 +61,22 @@ export default function Navbar({ crmUrl }) {
     window.__lenis?.stop();
     document.body.style.overflow = "hidden";
     const t = setTimeout(() => firstLink.current?.focus(), 350);
-    const onKey = (e) => e.key === "Escape" && setOpen(false);
+    // Esc closes; Tab and Shift+Tab stay inside the dialog.
+    const onKey = (e) => {
+      if (e.key === "Escape") return setOpen(false);
+      if (e.key !== "Tab" || !menuRef.current) return;
+      const items = [...menuRef.current.querySelectorAll("a[href], button:not([disabled])")];
+      if (items.length === 0) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (e.shiftKey && (document.activeElement === first || !menuRef.current.contains(document.activeElement))) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
     window.addEventListener("keydown", onKey);
     const button = menuButton.current;
     return () => {
@@ -84,9 +101,9 @@ export default function Navbar({ crmUrl }) {
         } ${scrolled && !open ? "bg-paper/85 backdrop-blur-md border-b border-line" : "border-b border-transparent"}`}
       >
         <div className="wrap h-[76px] flex items-center justify-between gap-6">
-          <Link href="/" aria-label="EzzySync home" className="flex items-center gap-2.5">
-            <img src="/logo-icon.png" alt="" width={386} height={177} className="h-8 w-auto object-contain" />
-            <span className="font-display text-[22px] tracking-[-0.04em] text-ink-900">EzzySync</span>
+          <Link href="/" aria-label="EzzySync home" className="flex items-center gap-2.5 min-h-11">
+            <Image src="/logo-icon.png" alt="EzzySync" width={70} height={32} priority className="h-8 w-auto object-contain" />
+            <span aria-hidden="true" className="font-display text-[22px] tracking-[-0.04em] text-ink-900">EzzySync</span>
           </Link>
 
           <div className="flex items-center gap-2 sm:gap-3">
@@ -102,6 +119,7 @@ export default function Navbar({ crmUrl }) {
               onClick={() => setOpen(true)}
               aria-expanded={open}
               aria-controls="site-menu"
+              aria-haspopup="dialog"
               className="group inline-flex items-center gap-3 h-11 pl-4 pr-3 rounded-full text-[15px] text-ink-900 hover:bg-ink-900/5 transition-colors"
             >
               Menu
@@ -116,6 +134,7 @@ export default function Navbar({ crmUrl }) {
 
       {/* Full-screen menu */}
       <div
+        ref={menuRef}
         id="site-menu"
         role="dialog"
         aria-modal="true"
@@ -132,6 +151,7 @@ export default function Navbar({ crmUrl }) {
             <button
               type="button"
               onClick={() => setOpen(false)}
+              aria-label="Close menu"
               className="inline-flex items-center gap-3 h-11 px-4 rounded-full text-[15px] hover:bg-white/10 transition-colors"
             >
               Close
@@ -157,7 +177,7 @@ export default function Navbar({ crmUrl }) {
                         open ? "translate-y-0" : "translate-y-full"
                       } ${isCurrent(href) ? "text-accent" : "text-paper hover:text-accent"}`}
                     >
-                      <span className="t-label text-white/40 tabular-nums w-8 shrink-0">0{i + 1}</span>
+                      <span className="t-label text-white/60 tabular-nums w-10 shrink-0">0{i + 1}</span>
                       {label}
                     </Link>
                   </li>
@@ -172,13 +192,13 @@ export default function Navbar({ crmUrl }) {
             >
               <div className="flex flex-col items-start gap-3">
                 <Pill href={trialUrl} variant="light">Start free trial</Pill>
-                <Pill href={waLink(WA_BOOK_DEMO_TEXT)} variant="ghost-light">Book a demo on WhatsApp</Pill>
+                <Pill href={waLink(WA_BOOK_DEMO_TEXT)} variant="ghost-light">Book a WhatsApp demo</Pill>
               </div>
               <div className="space-y-2 text-[17px]">
-                <p className="t-label text-white/50 mb-3">Get in touch</p>
-                <a href={`mailto:${SUPPORT_EMAIL}`} className="block w-fit link-line">{SUPPORT_EMAIL}</a>
-                <a href={`tel:${TEL_PHONE}`} className="block w-fit link-line">{DISPLAY_PHONE}</a>
-                <a href={loginUrl} className="inline-flex items-center gap-1.5 w-fit text-white/75 hover:text-paper">
+                <p className="t-label text-white/60 mb-3">Get in touch</p>
+                <a href={`mailto:${SUPPORT_EMAIL}`} className="flex items-center min-h-11 w-fit"><span className="link-line">{SUPPORT_EMAIL}</span></a>
+                <a href={`tel:${TEL_PHONE}`} className="flex items-center min-h-11 w-fit"><span className="link-line">{DISPLAY_PHONE}</span></a>
+                <a href={loginUrl} className="inline-flex items-center min-h-11 gap-1.5 w-fit text-white/75 hover:text-paper">
                   <span className="link-line">Agency sign in</span>
                   <ArrowUpRight className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
                 </a>
@@ -186,8 +206,8 @@ export default function Navbar({ crmUrl }) {
               <ul className="flex gap-6 text-[15px] text-white/75">
                 {SOCIALS.map((s) => (
                   <li key={s.href}>
-                    <a href={s.href} target="_blank" rel="noopener noreferrer" className="link-line hover:text-paper">
-                      {s.label}
+                    <a href={s.href} target="_blank" rel="noopener noreferrer" className="inline-flex items-center min-h-11 hover:text-paper">
+                      <span className="link-line">{s.label}</span>
                     </a>
                   </li>
                 ))}

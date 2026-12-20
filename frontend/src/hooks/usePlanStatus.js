@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { getMyPlanStatus } from '../services/planService';
+import { getCachedPlanStatus, getMyPlanStatus } from '../services/planService';
 
 /**
  * The tenant's live plan state, from the server.
@@ -16,11 +16,11 @@ import { getMyPlanStatus } from '../services/planService';
  * exactly when access is gone.
  */
 export function usePlanStatus() {
-  const [status, setStatus] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [status, setStatus] = useState(() => getCachedPlanStatus());
+  const [loading, setLoading] = useState(() => !getCachedPlanStatus());
 
   // Re-reads the plan, e.g. after an AI action so the "left" count is current.
-  const refresh = useCallback(() => getMyPlanStatus().then(setStatus).catch(() => {}), []);
+  const refresh = useCallback(() => getMyPlanStatus(true).then(setStatus).catch(() => {}), []);
 
   useEffect(() => {
     let active = true;
@@ -31,7 +31,7 @@ export function usePlanStatus() {
       .catch(() => {
         // A network failure must not throw up the paywall over a working
         // account - leaving status null means "not known to be expired".
-        if (active) setStatus(null);
+        if (active && !getCachedPlanStatus()) setStatus(null);
       })
       .finally(() => {
         if (active) setLoading(false);

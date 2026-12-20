@@ -23,6 +23,9 @@ function rowToUser(row) {
     resetOTPExpiry: row.reset_otp_expiry ? new Date(row.reset_otp_expiry).toISOString() : '',
     createdAt: row.created_at,
     isSuperAdmin: Boolean(isSuperAdmin),
+    isRestricted: Boolean(row.is_restricted),
+    restrictedAt: row.restricted_at ? new Date(row.restricted_at).toISOString() : null,
+    restrictedReason: row.restricted_reason || null,
   };
 }
 

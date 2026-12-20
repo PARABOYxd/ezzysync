@@ -25,7 +25,7 @@ export default function InstagramTab({ settings, setSettings }) {
     const onMessage = (e) => {
       if (e.data?.instagramOAuth === 'success') {
         toast.success('Instagram connected successfully via Meta!');
-        settingsService.getSettings().then(setSettings).catch(() => {});
+        settingsService.getSettings({ forceRefresh: true }).then(setSettings).catch(() => {});
       } else if (e.data?.instagramOAuth === 'denied') {
         toast.error('Instagram connection was cancelled.');
       } else if (e.data?.instagramOAuth === 'error') {

@@ -7,7 +7,7 @@ const DESKTOP_LINKS = [
   ['Pricing', '/pricing'],
   ['About', '/about'],
   ['Blog', '/blog'],
-  ['Contact Sales', '/contact'],
+  ['Talk to sales', '/contact'],
 ];
 
 const isDesktopNav = (page) => (page.viewportSize()?.width ?? 0) >= 1024;

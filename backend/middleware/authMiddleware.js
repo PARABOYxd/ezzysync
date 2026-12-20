@@ -49,6 +49,14 @@ async function requireAuth(req, res, next) {
       });
     }
 
+    // If an individual team member has been restricted by their agency admin, block immediately
+    if (dbUser.is_restricted && !isSuperAdmin) {
+      return res.status(403).json({
+        message: 'Your CRM access has been restricted by your agency administrator. Please contact your admin.',
+        code: 'USER_RESTRICTED',
+      });
+    }
+
     // Lock out team members if the agency is on Solo Agent Plan (1 login only) or plan has expired
     if (role !== 'ADMIN' && !isSuperAdmin) {
       const planService = require('../services/planService');

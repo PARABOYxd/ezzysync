@@ -96,12 +96,12 @@ const PUBLIC_LEAD_CAPTURE_PATH = '/api/public/leads';
 app.use(
   cors((req, callback) => {
     if (req.path.startsWith(PUBLIC_LEAD_CAPTURE_PATH)) {
-      return callback(null, { origin: '*', credentials: false });
+      return callback(null, { origin: '*', credentials: false, maxAge: 86400 });
     }
 
     const origin = req.headers.origin;
     // Same-origin requests, curl and server-to-server calls send no Origin.
-    if (!origin) return callback(null, { origin: true, credentials: true });
+    if (!origin) return callback(null, { origin: true, credentials: true, maxAge: 86400 });
 
     const isAllowed = allowedOrigins.some((o) => {
       if (!o) return false;
@@ -113,7 +113,7 @@ app.use(
       return callback(new Error(`CORS policy does not allow access from origin ${origin}`));
     }
 
-    callback(null, { origin: true, credentials: true });
+    callback(null, { origin: true, credentials: true, maxAge: 86400 });
   })
 );
 app.use(
@@ -139,11 +139,32 @@ const { requireActiveSubscription } = require('./middleware/planMiddleware');
 
 app.get('/api/health', (req, res) => res.json({ status: 'ok', time: new Date().toISOString() }));
 
+const mediaFrameAncestors = Array.from(
+  new Set(
+    ["'self'", env.frontendUrl, 'https://app.ezzysync.com', 'https://ezzysync.com', 'https://www.ezzysync.com', 'http://localhost:5173', 'http://localhost:3000']
+      .map((u) => {
+        if (u === "'self'") return u;
+        try { return new URL(u).origin; } catch { return null; }
+      })
+      .filter(Boolean)
+  )
+).join(' ');
+
+function allowMediaFraming(req, res, next) {
+  // helmet defaults X-Frame-Options: SAMEORIGIN globally, which blocks
+  // AttachmentPreviewModal <iframe src="https://api.../media/..."> from
+  // rendering inside app.ezzysync.com. Allow our trusted frontends explicitly.
+  res.removeHeader('X-Frame-Options');
+  res.setHeader('Content-Security-Policy', `frame-ancestors ${mediaFrameAncestors}`);
+  next();
+}
+
 // Public assets (logos, itinerary images) stored on disk when R2 is not set up.
 // File names are random, so they never change and can be cached for good.
 app.use(
   '/uploads',
   cors(),
+  allowMediaFraming,
   express.static(path.join(__dirname, 'uploads'), {
     maxAge: '7d',
     immutable: true,
@@ -152,7 +173,7 @@ app.use(
 
 // Customer documents. No login check - an <img> tag cannot send one - so the
 // signed, expiring link is the permission. See r2Service.resolveMediaUrl.
-app.use('/media', cors(), async (req, res, next) => {
+app.use('/media', cors(), allowMediaFraming, async (req, res, next) => {
   try {
     const key = decodeURIComponent(req.path.replace(/^\/+/, ''));
     if (!r2Service.verifyMediaLink(key, req.query.exp, req.query.sig)) {
@@ -161,8 +182,16 @@ app.use('/media', cors(), async (req, res, next) => {
     const file = await r2Service.openPrivateFile(key);
     if (!file) return res.status(404).json({ message: 'File not found.' });
 
+    const safeFileName = path.basename(key).replace(/["\r\n]/g, '');
     res.setHeader('Content-Type', file.contentType);
-    res.setHeader('Cache-Control', 'private, max-age=3600');
+    if (safeFileName) {
+      const disposition = req.query.download === '1' ? 'attachment' : 'inline';
+      res.setHeader('Content-Disposition', `${disposition}; filename="${safeFileName}"`);
+    }
+    res.setHeader(
+      'Cache-Control',
+      key.startsWith('whatsapp/catalog-pdfs/') ? 'private, no-cache, must-revalidate' : 'private, max-age=3600'
+    );
     res.setHeader('X-Content-Type-Options', 'nosniff');
     file.stream.on('error', next);
     file.stream.pipe(res);

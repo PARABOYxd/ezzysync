@@ -71,10 +71,21 @@ async function countTeamMembers(tenantId) {
   return rows[0].count;
 }
 
+async function countBrochurePdfs(tenantId) {
+  const { rows } = await query(
+    `SELECT COUNT(*)::int as count
+     FROM quotations
+     WHERE tenant_id = $1 AND COALESCE(brochure_pdf_url, '') <> ''`,
+    [tenantId]
+  );
+  return rows[0].count;
+}
+
 module.exports = {
   getPlanById,
   getTenantPlan,
   setTenantPlan,
   countActiveBookings,
   countTeamMembers,
+  countBrochurePdfs,
 };

@@ -1,6 +1,7 @@
 const oauth2Client = require("../config/googleOAuth");
 const gmailApiService = require("../services/gmailApiService");
 const gmailConnectionService = require("../services/gmailConnectionService");
+const googleSheetsAuthService = require("../services/googleSheetsAuthService");
 const jwt = require("jsonwebtoken");
 const env = require("../config/env");
 const { encrypt } = require("../utils/encryption");
@@ -51,11 +52,32 @@ exports.googleAuth = (req, res) => {
 };
 
 exports.googleCallback = async (req, res) => {
-    try {
+    const frontendUrl = env.frontendUrl || 'http://localhost:5173';
+    const { code, state, error: oauthError } = req.query;
 
-        const { code, state } = req.query;
-        const payload = jwt.verify(state, env.jwtSecret);
-        const tenantId = payload.tenantId;
+    let decodedState = null;
+    try {
+        decodedState = state ? jwt.verify(state, env.jwtSecret) : null;
+    } catch {
+        decodedState = null;
+    }
+
+    if (decodedState?.purpose === 'google_sheets') {
+        if (oauthError) {
+            return res.redirect(`${frontendUrl}/settings?tab=sheets&googleSheets=error&reason=${encodeURIComponent(oauthError === 'access_denied' ? 'Access was cancelled.' : oauthError)}`);
+        }
+        try {
+            await googleSheetsAuthService.handleSheetsCallback({ code, state });
+            return res.redirect(`${frontendUrl}/settings?tab=sheets&googleSheets=connected`);
+        } catch (err) {
+            req.log.error({ err }, 'Google Sheets OAuth callback failed');
+            return res.redirect(`${frontendUrl}/settings?tab=sheets&googleSheets=error&reason=${encodeURIComponent(err.message || 'Could not connect Google Sheets.')}`);
+        }
+    }
+
+    try {
+        const tenantId = decodedState?.tenantId;
+        if (!tenantId) throw new Error('Invalid state');
 
         const { googleEmail, refreshToken } = await gmailApiService.exchangeGmailConnectionCode(code);
         const encryptedRefreshToken = encrypt(refreshToken);
@@ -67,12 +89,10 @@ exports.googleCallback = async (req, res) => {
             refreshTokenEncrypted: encryptedRefreshToken,
         });
 
-        const frontendUrl = env.frontendUrl || 'http://localhost:5173';
         return res.redirect(`${frontendUrl}/settings?gmail=connected`);
     } catch (err) {
         req.log.error({ err }, 'Google Gmail connection callback failed');
 
-        const frontendUrl = env.frontendUrl || 'http://localhost:5173';
         return res.redirect(`${frontendUrl}/settings?gmail=error`);
     }
 };
@@ -104,6 +124,40 @@ exports.disconnectGmail = async (req, res, next) => {
             message: result.googleEmail
                 ? `Disconnected ${result.googleEmail}. Invoices will now be sent from EzzySync instead.`
                 : 'Gmail was not connected.',
+            connected: false,
+        });
+    } catch (err) {
+        next(err);
+    }
+};
+
+exports.sheetsAuthUrl = (req, res, next) => {
+    try {
+        const url = googleSheetsAuthService.buildSheetsAuthUrl({
+            tenantId: req.user.tenantId,
+            userId: req.user.userId,
+        });
+        res.json({ url });
+    } catch (err) {
+        next(err);
+    }
+};
+
+exports.sheetsStatus = async (req, res, next) => {
+    try {
+        res.json(await googleSheetsAuthService.getStatus(req.user.tenantId));
+    } catch (err) {
+        next(err);
+    }
+};
+
+exports.disconnectSheets = async (req, res, next) => {
+    try {
+        const result = await googleSheetsAuthService.disconnect(req.user.tenantId);
+        res.json({
+            message: result.googleEmail
+                ? `Disconnected ${result.googleEmail}.`
+                : 'Google Sheets account was not connected.',
             connected: false,
         });
     } catch (err) {

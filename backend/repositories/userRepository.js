@@ -94,6 +94,9 @@ async function updateTenantCompany(tenantId, companyName) {
 async function listUsersByTenant(tenantId) {
   const { rows } = await query(
     `SELECT u.id, u.tenant_id, u.email, u.name, u.role, u.permissions, u.created_at,
+       COALESCE(u.is_restricted, FALSE) AS is_restricted,
+       u.restricted_at,
+       u.restricted_reason,
        (SELECT COUNT(*) FROM leads WHERE assigned_to = u.name AND tenant_id = u.tenant_id AND deleted = FALSE) AS total_leads,
        (SELECT COUNT(*) FROM leads WHERE assigned_to = u.name AND tenant_id = u.tenant_id AND stage = 'Won' AND deleted = FALSE) AS won_leads
      FROM users u

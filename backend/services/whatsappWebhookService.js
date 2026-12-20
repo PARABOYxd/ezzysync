@@ -8,6 +8,7 @@ const bookingRepository = require('../repositories/bookingRepository');
 const aiPolicy = require('./whatsappAiPolicy');
 const adReferral = require('./whatsappAdReferral');
 const whatsappWindow = require('./whatsappWindowService');
+const whatsappWelcomeService = require('./whatsappWelcomeService');
 const aiService = require('./aiService');
 const { broadcastToTenant } = require('./websocketService');
 const logger = require('../utils/logger');
@@ -90,6 +91,14 @@ async function processIncomingWebhook(body) {
         messageType = 'document';
         text = message.document?.caption || message.document?.filename || '[Document]';
         mediaUrl = await whatsappService.downloadMetaMedia(message.document.id, settings);
+      } else if (message.type === 'audio' && message.audio?.id) {
+        messageType = 'audio';
+        text = '[Voice Note]';
+        mediaUrl = await whatsappService.downloadMetaMedia(message.audio.id, settings);
+      } else if (message.type === 'video' && message.video?.id) {
+        messageType = 'video';
+        text = message.video?.caption || '[Video]';
+        mediaUrl = await whatsappService.downloadMetaMedia(message.video.id, settings);
       } else {
         text = `[Unsupported Media: ${message.type}]`;
       }
@@ -126,26 +135,36 @@ async function processIncomingWebhook(body) {
         continue;
       }
 
+      let isNonLead = false;
       // Auto-capture Lead if it doesn't exist in CRM leads or bookings
       try {
         const cleanPhone = normalizePhone(from);
 
-        const [leadExists, bookingExists] = await Promise.all([
+        const [leadExists, bookingExists, nonLeadFlag] = await Promise.all([
           leadRepository.existsByPhone(tenantId, cleanPhone),
           bookingRepository.existsByPhone(tenantId, cleanPhone),
+          leadRepository.isNonLeadPhone(tenantId, cleanPhone).catch(() => false),
         ]);
+        isNonLead = nonLeadFlag;
 
         // A message from a Meta "Click to WhatsApp" ad names the ad it came from.
         const ad = adReferral.fromCloud(message.referral);
+        let adTripInterest = '';
+        if (ad) {
+          const aiContextRepository = require('../repositories/aiContextRepository');
+          const knownTitles = await aiContextRepository.listKnownTripTitles(tenantId).catch(() => []);
+          adTripInterest = adReferral.resolveAdTripInterest(ad, text, knownTitles);
+        }
 
-        if (!leadExists && !bookingExists) {
+        if (!isNonLead && !leadExists && !bookingExists) {
           const leadService = require('./leadService');
+          const savedContactName = await whatsappWebRepository.getSavedContactName(tenantId, cleanPhone).catch(() => '');
           await leadService.createLead(
             tenantId,
             {
-              customerName: contactName || 'WhatsApp Contact',
+              customerName: savedContactName || '',
               phone: cleanPhone,
-              interest: ad?.headline || 'Inquiry via WhatsApp',
+              interest: adTripInterest || 'Inquiry via WhatsApp',
               source: ad ? adReferral.AD_SOURCE : 'WhatsApp',
               stage: 'New',
               notes: ad ? adReferral.notesFor(ad, text) : `Auto-captured from first WhatsApp message: "${text}"`,
@@ -189,18 +208,38 @@ async function processIncomingWebhook(body) {
         message: saved.message
       });
 
+      if (isNonLead) {
+        logger.debug({ tenantId, phone: from }, '[WhatsApp Webhook] Contact is marked Not a Lead; skipping automated reply');
+        continue;
+      }
+
+      // Send tenant's configured Default Welcome Message once on a brand-new
+      // Cloud API conversation before AI auto-reply (no double-reply on msg 1).
+      const chatForWelcome = await whatsappWebRepository.findChatById(tenantId, saved.chat.id);
+      const welcomeResult = saved.duplicate
+        ? { sent: false }
+        : await whatsappWelcomeService.trySendWelcomeMessage({
+            tenantId,
+            chat: chatForWelcome || saved.chat,
+            senderPhone: from,
+            customerName: contactName,
+            allowAutoReply: true,
+          });
+
       // Trigger Automated AI Reply if enabled
       try {
         // The same gates the QR path applies. This used to check only
         // ai_enabled and needs_human, so on Cloud API a customer's "STOP"
         // was ignored, a tenant whose plan no longer includes AI still got
         // automated replies, and a redelivered webhook could answer twice.
-        const verdict = await aiPolicy.canAiReply(tenantId, saved.chat, {
-          messageAgeSeconds: msgTimestamp
-            ? Math.max(0, Math.floor(Date.now() / 1000) - Number(msgTimestamp))
-            : 0,
-          isBacklog: false,
-        });
+        const verdict = welcomeResult.sent
+          ? { allowed: false, reason: 'default welcome message sent' }
+          : await aiPolicy.canAiReply(tenantId, saved.chat, {
+              messageAgeSeconds: msgTimestamp
+                ? Math.max(0, Math.floor(Date.now() / 1000) - Number(msgTimestamp))
+                : 0,
+              isBacklog: false,
+            });
 
         // An automated reply is free-form, so Meta will only deliver it
         // inside the 24-hour window. In practice the window is always
@@ -212,15 +251,15 @@ async function processIncomingWebhook(body) {
         // it, so the customer gets nothing and the log says nothing.
         const chatRow = await whatsappWebRepository.findChatById(tenantId, saved.chat.id);
         const windowState = whatsappWindow.getWindowState(chatRow || saved.chat);
-        if (windowState.applies && !windowState.isOpen) {
+        const windowClosed = windowState.applies && !windowState.isOpen;
+        if (windowClosed) {
           logger.warn(
             { tenantId, chatId: saved.chat.id },
             '[WhatsApp Webhook] Window closed - not sending an automated reply'
           );
-          continue;
         }
 
-        if (settings.whatsappAiAutoReply !== false && verdict.allowed && aiPolicy.claim(saved.chat.id)) {
+        if (!windowClosed && settings.whatsappAiAutoReply !== false && verdict.allowed && aiPolicy.claim(saved.chat.id)) {
           // Human-like delay, and time for the rest of a burst to arrive.
           await new Promise((resolve) => setTimeout(resolve, 5000));
 
@@ -240,13 +279,19 @@ async function processIncomingWebhook(body) {
           const recentInbound = await whatsappRepo.listRecentInboundMessages(tenantId, saved.chat.id, 3);
           const latestText = recentInbound.length > 0 ? recentInbound.join(' ') : text;
 
-          // Spent here, after the burst has been waited out, so a customer
-          // sending three quick messages costs one action, not three.
-          const allowance = await require('./aiUsageService').tryConsume(tenantId, 'autopilot_reply');
-          if (!allowance.ok) {
-            logger.info({ tenantId, from }, '[WhatsApp Webhook] Monthly AI allowance used up - leaving the chat for a person');
-            aiPolicy.release(saved.chat.id);
-            continue;
+          // Zero-token fast-path for a customer's very first plain greeting ("Hi", "Hello").
+          const fastGreeting = await aiService.tryFastGreetingReply(tenantId, { phone: from, message: latestText });
+          let aiReplyResult = fastGreeting ? { reply: fastGreeting } : null;
+
+          if (!aiReplyResult) {
+            // Spent here, after the burst has been waited out, so a customer
+            // sending three quick messages costs one action, not three.
+            const allowance = await require('./aiUsageService').tryConsume(tenantId, 'autopilot_reply');
+            if (!allowance.ok) {
+              logger.info({ tenantId, from }, '[WhatsApp Webhook] Monthly AI allowance used up - leaving the chat for a person');
+              aiPolicy.release(saved.chat.id);
+              continue;
+            }
           }
 
           logger.info({ tenantId, from }, '[WhatsApp Webhook] Initiating AI auto-reply generation');
@@ -259,34 +304,36 @@ async function processIncomingWebhook(body) {
           });
 
           try {
-            const aiReplyResult = await aiService.generateWhatsappReply(
-              tenantId,
-              { phone: from, message: latestText },
-              { onHistoryError: (err) => logger.warn({ err }, 'Error fetching follow-up history for live webhook context') }
-            );
+            if (!aiReplyResult) {
+              aiReplyResult = await aiService.generateWhatsappReply(
+                tenantId,
+                { phone: from, message: latestText },
+                { onHistoryError: (err) => logger.warn({ err }, 'Error fetching follow-up history for live webhook context') }
+              );
+            }
 
             if (aiReplyResult && aiReplyResult.reply) {
-              const replyText = aiReplyResult.reply.trim();
+              const parsed = aiPolicy.parseAiDirectives(aiReplyResult.reply);
 
-              if (replyText === '[FALLBACK_HUMAN_NEEDED]') {
+              if (parsed.needsHuman) {
                 logger.info({ tenantId, from }, '[WhatsApp Webhook] AI fallback triggered. Sending handoff message then switching to human.');
 
                 // Send a polite handoff message to the customer before switching
                 try {
-                  const handoffMsg = `🙏 Thank you for reaching out! Our travel expert will connect with you shortly to assist you better. Please hold on!`;
+                  const handoffMsg = parsed.reply;
                   const mockBooking = { phone: from, bookingId: 'CHAT' };
-                  await whatsappService.sendWhatsAppMessage(mockBooking, settings, null, handoffMsg);
-                  // Save handoff message to DB
+                  const handoffRes = await whatsappService.sendWhatsAppMessage(mockBooking, settings, null, handoffMsg);
+                  const handoffMsgId = handoffRes?.messages?.[0]?.id || null;
                   await whatsappRepo.saveMessage(
                     tenantId, from, 'outbound', handoffMsg,
-                    saved.chat.customer_name || from, 0, null
+                    saved.chat.customer_name || from, 0, handoffMsgId
                   );
                 } catch (handoffErr) {
                   logger.warn({ err: handoffErr }, '[WhatsApp Webhook] Failed to send handoff message');
                 }
 
-                // Hand this chat to a human
-                await whatsappRepo.setChatAiEnabled(tenantId, saved.chat.id, false);
+                // Hand this chat to a human with needs_human = TRUE (matching Web/QR path)
+                await whatsappWebRepository.flagChatForHuman(saved.chat.id, 'AI escalated: needs a human');
 
                 // Broadcast handoff notification to websocket clients
                 broadcastToTenant(tenantId, {
@@ -303,7 +350,8 @@ async function processIncomingWebhook(body) {
                   message: null
                 });
 
-              } else {
+              } else if (parsed.reply) {
+                const replyText = parsed.reply;
                 logger.info({ tenantId, from, replyText }, '[WhatsApp Webhook] Sending automated AI response');
 
                 // Send response via WhatsApp Service
@@ -336,23 +384,25 @@ async function processIncomingWebhook(body) {
                   message: outboundSaved.message
                 });
 
-                // Best-effort: fill in whichever of the lead's own missing
-                // fields (trip/travelers/departure) the conversation now
-                // confidently contains. Reads its own fresh copy of the
-                // history rather than reusing the AI reply's context, and
-                // never overwrites a field the lead already has - see
-                // leadService.autoFillFromConversation for the safety rules.
-                // Never allowed to affect the reply that was already sent.
-                try {
-                  const aiContextRepository = require('../repositories/aiContextRepository');
-                  const leadService = require('./leadService');
-                  const historyRows = await aiContextRepository.getChatHistoryByPhone(tenantId, from, 20);
-                  const conversationText = historyRows
-                    .map((r) => `${r.direction === 'inbound' ? 'Customer' : 'Agent'}: ${r.message_text || ''}`)
-                    .join('\n');
-                  await leadService.autoFillFromConversation(tenantId, from, conversationText);
-                } catch (fillErr) {
-                  logger.warn({ err: fillErr }, '[WhatsApp Webhook] Lead auto-fill from conversation failed');
+                if (parsed.sendPdfQuotationId) {
+                  try {
+                    const pdfRes = await require('./whatsappSendService').sendQuotationPdf(tenantId, {
+                      chat: saved.chat,
+                      quotationId: parsed.sendPdfQuotationId,
+                      sender: 'ai_bot',
+                      caption: '',
+                    });
+                    if (pdfRes?.message) {
+                      broadcastToTenant(tenantId, {
+                        type: 'WHATSAPP_MESSAGE_RECEIVED',
+                        chatId: saved.chat.id,
+                        chat: saved.chat,
+                        message: pdfRes.message,
+                      });
+                    }
+                  } catch (pdfErr) {
+                    logger.warn({ err: pdfErr.message, tenantId, from, quotationId: parsed.sendPdfQuotationId }, '[WhatsApp Webhook] AI itinerary PDF auto-send failed');
+                  }
                 }
               }
             } else {
@@ -394,6 +444,18 @@ async function processIncomingWebhook(body) {
         }
       } catch (aiErr) {
         logger.error({ err: aiErr }, '[WhatsApp Webhook] Error during AI auto-reply processing');
+      }
+
+      // Best-effort lead auto-fill (trip, travellers, date, name, pickup) in
+      // BOTH AI Mode and Human Mode. Non-informative messages ("hi", "ok") are
+      // filtered out before spending AI quota.
+      if (text && text.trim().length > 1) {
+        try {
+          const leadService = require('./leadService');
+          await leadService.autoFillFromChatHistory(tenantId, from, { latestMessage: text });
+        } catch (fillErr) {
+          logger.warn({ err: fillErr }, '[WhatsApp Webhook] Lead auto-fill from conversation failed');
+        }
       }
     }
 

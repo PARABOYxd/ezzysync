@@ -113,18 +113,19 @@ export default function Problem() {
           intro="It works for 10 inquiries a month. At 100, things start falling through the cracks."
         />
 
-        <ol className="mt-[clamp(64px,8vw,128px)]">
+        <p className="mt-6 text-[12px] uppercase tracking-wider text-ink-600 md:hidden">Swipe cards →</p>
+        <ol className="mt-3 md:mt-[clamp(32px,4vw,56px)] flex overflow-x-auto snap-x snap-mandatory gap-4 -mx-5 px-5 pb-2 no-scrollbar md:grid md:grid-cols-3 md:gap-5 lg:gap-6 md:overflow-visible md:mx-0 md:px-0 md:pb-0">
           {pains.map(({ Scene, title, body }, i) => (
-            <li key={title} className="grid-12 gap-y-8 py-10 sm:py-14 border-t border-line last:border-b items-start">
-              <span className="col-span-12 lg:col-span-1 t-label text-ink-600 tabular-nums pt-2">0{i + 1}</span>
-              <div className="col-span-12 md:col-span-6 lg:col-span-5">
-                <h3 data-split className="t-h3 text-ink-900">{title}</h3>
-                <p data-reveal="fade" className="mt-5 text-[17px] leading-relaxed text-ink-600 max-w-md">{body}</p>
+            <li key={title} className="min-w-[84vw] sm:min-w-[60vw] md:min-w-0 snap-center shrink-0 rounded-2xl border border-line bg-paper-100/70 p-5 lg:p-6 flex flex-col justify-between gap-5">
+              <div>
+                <span className="t-label text-ink-600 tabular-nums">0{i + 1}</span>
+                <h3 data-split className="mt-3 font-display text-[clamp(22px,1.8vw,28px)] leading-[1.15] tracking-[-0.03em] text-ink-900">{title}</h3>
+                <p data-reveal="fade" className="mt-3 text-[15px] leading-relaxed text-ink-600">{body}</p>
               </div>
               <div
                 data-reveal="fade"
                 aria-hidden="true"
-                className="col-span-12 md:col-span-6 lg:col-start-8 lg:col-span-5 rounded-2xl bg-white border border-line px-5 py-3"
+                className="w-full rounded-xl bg-white border border-line px-4 py-2.5"
               >
                 <Scene />
               </div>

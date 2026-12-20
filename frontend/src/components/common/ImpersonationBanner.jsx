@@ -2,6 +2,7 @@ import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Eye, LogOut } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth.jsx';
+import { clearAllTenantCaches } from '../../utils/tenantCache';
 
 export default function ImpersonationBanner() {
   const navigate = useNavigate();
@@ -19,6 +20,7 @@ export default function ImpersonationBanner() {
 
   const handleExit = () => {
     if (!parsed) return;
+    clearAllTenantCaches();
     // Opened from the separate admin panel: put back whatever session was here, if any.
     if (parsed.external) {
       const saved = {

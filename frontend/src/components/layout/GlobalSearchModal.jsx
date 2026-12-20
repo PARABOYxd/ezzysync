@@ -4,8 +4,10 @@ import { Search, User, Calendar, MapPin, Settings, Command, BookUser } from 'luc
 import * as leadService from '../../services/leadService';
 import * as bookingService from '../../services/bookingService';
 import * as customerService from '../../services/customerService';
+import { useMobileViewport } from '../../hooks/useMobileViewport.js';
 
 export default function GlobalSearchModal({ open, onClose }) {
+  const viewportBox = useMobileViewport();
   const [query, setQuery] = useState('');
   const [results, setResults] = useState([]);
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -142,10 +144,13 @@ export default function GlobalSearchModal({ open, onClose }) {
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center pt-[10vh] p-4 bg-black/40 backdrop-blur-xs select-none">
+    <div
+      style={viewportBox ? { height: `${viewportBox.height}px`, top: `${viewportBox.top}px`, bottom: 'auto' } : undefined}
+      className={`fixed ${viewportBox ? 'inset-x-0' : 'inset-0'} z-50 flex items-start justify-center pt-3 sm:pt-[10vh] p-3 sm:p-4 bg-black/40 backdrop-blur-xs select-none overflow-hidden`}
+    >
       <div 
         ref={modalRef} 
-        className="w-full max-w-lg bg-white dark:bg-zinc-900 rounded-2xl border border-slate-200 dark:border-zinc-800 shadow-2xl overflow-hidden flex flex-col animate-[scaleIn_0.15s_ease-out]"
+        className={`w-full max-w-lg ${viewportBox ? 'max-h-[96%]' : 'max-h-[85dvh]'} bg-white dark:bg-zinc-900 rounded-2xl border border-slate-200 dark:border-zinc-800 shadow-2xl overflow-hidden flex flex-col animate-[scaleIn_0.15s_ease-out]`}
       >
         {/* Search header input */}
         <div className="flex items-center gap-3 px-4 py-3.5 border-b border-slate-100 dark:border-zinc-800/80 bg-slate-50/50 dark:bg-zinc-900/50">

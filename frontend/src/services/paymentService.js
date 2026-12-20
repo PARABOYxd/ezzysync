@@ -1,4 +1,5 @@
 import api from './api';
+import { invalidatePlanStatusCache } from './planService';
 
 // No default plan and no amount. A caller that forgets the plan now gets a
 // clear 400 back instead of silently opening a checkout for the priciest one,
@@ -7,7 +8,10 @@ export const createSubscriptionOrder = (planId) =>
   api.post('/payments/create-subscription-order', { planId }).then((r) => r.data);
 
 export const verifySubscription = (payload) =>
-  api.post('/payments/verify-subscription', payload).then((r) => r.data);
+  api.post('/payments/verify-subscription', payload).then((r) => {
+    invalidatePlanStatusCache();
+    return r.data;
+  });
 
 /**
  * Dynamically loads Razorpay checkout.js script if not already loaded.

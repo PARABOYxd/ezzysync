@@ -4,10 +4,12 @@ const logRepository = require('../repositories/logRepository');
 const followUpRepository = require('../repositories/followUpRepository');
 const userRepository = require('../repositories/userRepository');
 const leadRepository = require('../repositories/leadRepository');
+const bookingRepository = require('../repositories/bookingRepository');
 const emailService = require('../services/emailService');
 const reminderService = require('../services/reminderService');
 const leadSheetService = require('../services/leadSheetService');
 const metaLeadService = require('../services/metaLeadService');
+const broadcastService = require('../services/broadcastService');
 const logger = require('../utils/logger').child({ module: 'cron' });
 
 /**
@@ -94,12 +96,12 @@ function initScheduler() {
     }
   });
 
-  // Job 5: Connected Google Sheets (every 10 minutes). Reads the rows added
-  // since the last pass and turns them into leads. A sheet is skipped while
-  // another sync holds it, so a slow run never overlaps itself.
-  cron.schedule('*/10 * * * *', async () => {
+  // Job 5: Connected Google Sheets (checks every 2 minutes for sheets whose
+  // configured sync interval has elapsed). A sheet is skipped while another
+  // sync holds it, so a slow run never overlaps itself.
+  cron.schedule('*/2 * * * *', async () => {
     try {
-      const totals = await leadSheetService.syncDueSheets(9);
+      const totals = await leadSheetService.syncDueSheets(10);
       if (totals.sheets > 0) logger.info(totals, 'Lead sheet sync complete');
     } catch (err) {
       logger.error({ err }, 'Error running lead sheet sync job');
@@ -118,11 +120,47 @@ function initScheduler() {
     }
   });
 
+  // Job 4b: Mark past 'Booked' trips as 'Completed' right after midnight IST.
+  cron.schedule('5 0 * * *', async () => {
+    try {
+      const completed = await bookingRepository.autoCompletePastBookings();
+      if (completed.length > 0) {
+        logger.info({ completed: completed.length }, 'Auto-completed past bookings');
+      }
+    } catch (err) {
+      logger.error({ err }, 'Error running past bookings auto-complete job');
+    }
+  }, { timezone: 'Asia/Kolkata' });
+
   // Also run once at boot, so a freshly restarted server doesn't leave every
-  // lead showing yesterday's priority for up to an hour.
+  // lead showing yesterday's priority or past departures still marked Booked.
   leadRepository.recomputeAllPriorities()
     .then((updated) => logger.info({ updated }, 'Initial lead priority recompute complete'))
     .catch((err) => logger.error({ err }, 'Error running initial lead priority recompute'));
+
+  bookingRepository.autoCompletePastBookings()
+    .then((completed) => {
+      if (completed.length > 0) logger.info({ completed: completed.length }, 'Initial past bookings auto-complete complete');
+    })
+    .catch((err) => logger.error({ err }, 'Error running initial past bookings auto-complete'));
+
+  // Job 7: Resume any interrupted queued/running broadcasts after boot or crash.
+  const bootBroadcastTimer = setTimeout(() => {
+    broadcastService.resumePendingBroadcasts()
+      .then((tenants) => {
+        if (tenants > 0) logger.info({ tenants }, 'Resumed pending broadcasts');
+      })
+      .catch((err) => logger.error({ err }, 'Error resuming pending broadcasts'));
+  }, 5000);
+  bootBroadcastTimer.unref?.();
+
+  cron.schedule('*/5 * * * *', async () => {
+    try {
+      await broadcastService.resumePendingBroadcasts();
+    } catch (err) {
+      logger.error({ err }, 'Error checking pending broadcasts');
+    }
+  });
 }
 
 /**

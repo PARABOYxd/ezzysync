@@ -4,6 +4,7 @@ const {
   default: makeWASocket,
   DisconnectReason,
   fetchLatestBaileysVersion,
+  fetchLatestWaWebVersion,
   Browsers,
   makeCacheableSignalKeyStore,
   isJidGroup,
@@ -24,11 +25,8 @@ const whatsappAuthState = require('./whatsappAuthState');
 const whatsappRateLimiter = require('./whatsappRateLimiter');
 const aiPolicy = require('./whatsappAiPolicy');
 const adReferral = require('./whatsappAdReferral');
+const whatsappWelcomeService = require('./whatsappWelcomeService');
 const leadRepository = require('../repositories/leadRepository');
-
-// aiService emits this exact token instead of a reply when the model decides a
-// human should take over. It must never reach the customer.
-const HUMAN_HANDOFF_MARKER = '[FALLBACK_HUMAN_NEEDED]';
 
 // How stale a queued message may be and still get an automatic reply. Older
 // than this and it is left for a person: answering a two-hour-old question as
@@ -42,9 +40,15 @@ const RESUME_STAGGER_MS = env.whatsapp.resumeStaggerMs;
 // Map to hold active Baileys socket connections per tenantId
 const activeSockets = new Map();
 
+// Single-flight lock so concurrent callers never dial duplicate sockets for one tenant.
+const connectingSessions = new Map();
+const reconnectTimers = new Map();
+const sessionErrors = new Map();
+
 // Each live session's "write any queued keys now" function, kept so shutdown
 // can persist them instead of losing the last 200ms of key updates.
 const authFlushers = new Map();
+const authDisposers = new Map();
 const sessionDirBase = path.join(__dirname, '..', 'sessions');
 
 if (!fs.existsSync(sessionDirBase)) {
@@ -78,23 +82,56 @@ function getJidFromPhone(phone) {
  * a LID -> phone number mapping we can ask instead; if it has not learned the
  * pair yet we fall back to the raw digits so the chat is still recorded.
  */
-async function resolvePhoneFromJid(sock, jid) {
-  // jidNormalizedUser strips the device suffix. Without it a mapped number
-  // comes back as "918928252400:0@s.whatsapp.net" and cleanPhone silently
-  // folds that ":0" into the digits, yielding a 13-digit number that matches
-  // no lead and cannot be dialled.
-  const rawDigits = cleanPhone(jidNormalizedUser(jid).split('@')[0]);
+async function resolvePhoneFromJid(sock, jid, altJid = '') {
+  if (!jid) return '';
+  const normalized = jidNormalizedUser(jid);
+  const rawDigits = cleanPhone(normalized.split('@')[0]);
 
-  if (!isLidUser(jid)) return rawDigits;
+  if (!isLidUser(normalized)) return rawDigits;
+
+  if (altJid) {
+    const normalizedAlt = jidNormalizedUser(altJid);
+    if (!isLidUser(normalizedAlt)) {
+      const altDigits = cleanPhone(normalizedAlt.split('@')[0]);
+      if (altDigits) return altDigits;
+    }
+  }
 
   try {
-    const pn = await sock.signalRepository?.lidMapping?.getPNForLID(jid);
+    const pn = await sock?.signalRepository?.lidMapping?.getPNForLID(normalized);
     if (pn) return cleanPhone(jidNormalizedUser(pn).split('@')[0]);
   } catch (err) {
     logger.warn({ err, jid }, 'Could not map LID to phone number');
   }
 
   return rawDigits;
+}
+
+/**
+ * Resolves normalized Baileys v7 addressing (remoteJid + remoteJidAlt / LID mapping)
+ * into a canonical phone number and routable JID so inbound/outbound threads stay unified.
+ */
+async function resolveMessageAddressing(sock, key = {}) {
+  const rawRemote = key.remoteJid || '';
+  const senderJid = rawRemote ? jidNormalizedUser(rawRemote) : '';
+  const rawAlt = key.remoteJidAlt || key.participantAlt || key.senderPn || key.participantPn || '';
+  const altJid = rawAlt ? jidNormalizedUser(rawAlt) : '';
+
+  const senderPhone = await resolvePhoneFromJid(sock, senderJid, altJid);
+  const pnJid = !isLidUser(senderJid) && senderJid.endsWith('@s.whatsapp.net')
+    ? senderJid
+    : (altJid && !isLidUser(altJid) && altJid.endsWith('@s.whatsapp.net')
+      ? altJid
+      : (senderPhone && (!isLidUser(senderJid) || senderPhone !== cleanPhone(senderJid.split('@')[0]))
+        ? getJidFromPhone(senderPhone)
+        : ''));
+
+  return {
+    senderJid,
+    altJid,
+    senderPhone,
+    preferredSendJid: pnJid || senderJid,
+  };
 }
 
 /**
@@ -145,6 +182,8 @@ async function rememberAddressBook(sock, tenantId, contacts) {
 /** Chat-list preview text for a message that carries no caption. */
 function mediaPreview(messageType) {
   if (messageType === 'image') return '📷 Photo';
+  if (messageType === 'audio') return '🎤 Voice Note';
+  if (messageType === 'video') return '🎥 Video';
   if (messageType === 'document') return '📄 Attachment';
   return '';
 }
@@ -156,18 +195,20 @@ function mediaPreview(messageType) {
 function getRawMessage(msg) {
   if (!msg?.message) return {};
   let m = msg.message;
-  while (
-    m.ephemeralMessage?.message ||
-    m.viewOnceMessage?.message ||
-    m.viewOnceMessageV2?.message ||
-    m.documentWithCaptionMessage?.message
-  ) {
-    m = (
+  for (let depth = 0; depth < 6; depth += 1) {
+    const next =
       m.ephemeralMessage?.message ||
       m.viewOnceMessage?.message ||
       m.viewOnceMessageV2?.message ||
-      m.documentWithCaptionMessage?.message
-    );
+      m.viewOnceMessageV2Extension?.message ||
+      m.documentWithCaptionMessage?.message ||
+      m.deviceSentMessage?.message ||
+      m.associatedChildMessage?.message ||
+      m.botInvokeMessage?.message ||
+      m.editedMessage?.message?.protocolMessage?.editedMessage ||
+      m.editedMessage?.message;
+    if (!next) break;
+    m = next;
   }
   return m;
 }
@@ -221,6 +262,43 @@ function extractMessageText(msg) {
     describeUnrenderableMessage(m) ||
     ''
   );
+}
+
+function extractQuotedContext(msg) {
+  const m = getRawMessage(msg);
+  const ctx =
+    m.extendedTextMessage?.contextInfo ||
+    m.imageMessage?.contextInfo ||
+    m.videoMessage?.contextInfo ||
+    m.documentMessage?.contextInfo ||
+    m.audioMessage?.contextInfo ||
+    null;
+
+  const isForwarded = Boolean(ctx?.isForwarded || (Number(ctx?.forwardingScore || 0) > 0));
+  const stanzaId = ctx?.stanzaId ? String(ctx.stanzaId).trim() : null;
+  if (!stanzaId) {
+    return { replyToMessageId: null, quotedSender: null, quotedText: null, isForwarded };
+  }
+
+  const qm = ctx.quotedMessage || {};
+  const rawText =
+    qm.conversation ||
+    qm.extendedTextMessage?.text ||
+    qm.imageMessage?.caption ||
+    qm.videoMessage?.caption ||
+    qm.documentMessage?.caption ||
+    (qm.imageMessage ? '📷 Photo'
+      : qm.videoMessage ? '🎥 Video'
+      : qm.audioMessage ? '🎤 Voice Note'
+      : qm.documentMessage ? `📄 ${qm.documentMessage.fileName || 'Document'}`
+      : '');
+
+  return {
+    replyToMessageId: stanzaId,
+    quotedSender: ctx.participant ? String(ctx.participant).split('@')[0] : null,
+    quotedText: String(rawText || '').trim().slice(0, 180) || 'Quoted message',
+    isForwarded,
+  };
 }
 
 
@@ -282,321 +360,441 @@ async function storeInboundMedia(sock, msg, media, tenantId = null) {
   }
 }
 
+function clearReconnectTimer(tenantId) {
+  const timer = reconnectTimers.get(tenantId);
+  if (timer) {
+    clearTimeout(timer);
+    reconnectTimers.delete(tenantId);
+  }
+}
+
+function closeSocketQuietly(sock) {
+  if (!sock) return;
+  try {
+    sock.ev?.removeAllListeners?.();
+    sock.end?.();
+  } catch (e) {}
+}
+
+/**
+ * Fetches live WhatsApp Web client revision first (Baileys' GitHub version
+ * lookup can lag or fail), falling back cleanly on timeout/error.
+ */
+async function resolveWaSocketVersion(preferBaileysFallback = false) {
+  const withTimeout = (promise, ms = 4000) => Promise.race([
+    promise,
+    new Promise((resolve) => setTimeout(() => resolve(null), ms)),
+  ]);
+
+  if (!preferBaileysFallback && typeof fetchLatestWaWebVersion === 'function') {
+    try {
+      const wa = await withTimeout(fetchLatestWaWebVersion());
+      if (wa?.isLatest && Array.isArray(wa.version)) {
+        return { version: wa.version, isLatest: true, source: 'wa_web' };
+      }
+    } catch {
+      // fall through to fetchLatestBaileysVersion
+    }
+  }
+
+  const fb = await withTimeout(fetchLatestBaileysVersion(), 4000);
+  if (fb && Array.isArray(fb.version)) {
+    return { ...fb, source: 'baileys' };
+  }
+  return { version: [2, 3000, 1043857760], isLatest: false, source: 'default' };
+}
+
 /**
  * Initializes or gets the active WhatsApp Web Baileys socket for a tenant.
  */
-async function initWhatsAppSession(tenantId, forceNew = false) {
+async function initWhatsAppSession(tenantId, forceNew = false, { resetAuth = false, attempt = 0 } = {}) {
   if (!tenantId) throw new Error('tenantId is required');
 
-  if (activeSockets.has(tenantId) && !forceNew) {
-    const existing = activeSockets.get(tenantId);
-    if (existing.sock?.user) {
-      return existing.sock;
-    }
+  if (!forceNew && attempt === 0 && hasLiveSocket(tenantId)) {
+    return activeSockets.get(tenantId).sock;
   }
 
-  // A session that predates database storage still has its keys on disk.
-  // Importing them here is what stops this change from logging every already
-  // linked agency out and making them scan a fresh QR code.
-  if (!(await whatsappAuthState.hasStoredCreds(tenantId))) {
-    try {
-      await whatsappAuthState.importFromDisk(tenantId, getSessionPath(tenantId));
-    } catch (err) {
-      logger.warn({ tenantId, err }, 'Could not import the on-disk WhatsApp session; a QR scan may be needed');
-    }
+  if (forceNew || attempt > 0) {
+    clearReconnectTimer(tenantId);
+  } else if (connectingSessions.has(tenantId)) {
+    return connectingSessions.get(tenantId);
   }
 
-  if (forceNew) {
+  if (attempt === 0) {
+    sessionErrors.delete(tenantId);
+  }
+
+  const connectPromise = (async () => {
+    clearReconnectTimer(tenantId);
+
     const existing = activeSockets.get(tenantId);
     if (existing?.sock) {
-      try {
-        existing.sock.ev.removeAllListeners();
-        existing.sock.end();
-      } catch (e) {}
+      closeSocketQuietly(existing.sock);
     }
     activeSockets.delete(tenantId);
 
-    // Only discard the stored keys when there is no usable pairing to keep.
-    //
-    // NOTE: do not test creds.registered here - Baileys only ever sets that
-    // flag on the pairing-code path (Socket/messages-recv.js), so for the QR
-    // flow it stays false forever and this check would delete a perfectly
-    // good session on every reconnect. creds.me.id is what QR pairing fills in.
-    if (!(await whatsappAuthState.isPaired(tenantId))) {
+    const dbSession = await whatsappWebRepository.getSession(tenantId).catch(() => null);
+    const shouldClearAuth = Boolean(
+      resetAuth ||
+      (forceNew && dbSession?.status === 'disconnected') ||
+      (forceNew && !(await whatsappAuthState.isPaired(tenantId)))
+    );
+
+    if (shouldClearAuth) {
+      authDisposers.get(tenantId)?.();
+      authDisposers.delete(tenantId);
+      authFlushers.delete(tenantId);
       await whatsappAuthState.clearAuthState(tenantId);
-    }
-  }
-
-  const { state, saveCreds, flush: flushAuth } = await whatsappAuthState.usePostgresAuthState(tenantId);
-  authFlushers.set(tenantId, flushAuth);
-  const { version, isLatest } = await fetchLatestBaileysVersion();
-  logger.info({ tenantId, version, isLatest }, 'Using Baileys version');
-
-  const sockLogger = logger.child({ module: `baileys_${tenantId}` });
-  sockLogger.level = 'warn';
-
-  const sock = makeWASocket({
-    version,
-    auth: {
-      creds: state.creds,
-      keys: makeCacheableSignalKeyStore(state.keys, sockLogger),
-    },
-    printQRInTerminal: false,
-    logger: sockLogger,
-    browser: Browsers.macOS('Desktop'),
-    syncFullHistory: false,
-    generateHighQualityLinkPreview: false,
-    connectTimeoutMs: 60000,
-    keepAliveIntervalMs: 25000,
-    qrTimeout: 60000,
-    markOnlineOnConnect: true,
-    getMessage: async (key) => {
-      return { conversation: 'Welcome to LeadCRM' };
-    },
-  });
-
-  activeSockets.set(tenantId, { sock, qr: null, status: 'connecting' });
-
-  sock.ev.on('creds.update', saveCreds);
-
-  sock.ev.on('connection.update', async (update) => {
-    const { connection, lastDisconnect, qr } = update;
-
-    if (qr) {
       try {
-        const qrBase64 = await QRCode.toDataURL(qr, { width: 320, margin: 2 });
-        activeSockets.set(tenantId, { sock, qr: qrBase64, status: 'qrcode' });
-        await whatsappWebRepository.saveQrCode(tenantId, qrBase64);
+        fs.rmSync(getSessionPath(tenantId), { recursive: true, force: true });
+      } catch (e) {}
+    } else if (!(await whatsappAuthState.hasStoredCreds(tenantId))) {
+      // A session that predates database storage still has its keys on disk.
+      try {
+        await whatsappAuthState.importFromDisk(tenantId, getSessionPath(tenantId));
       } catch (err) {
-        logger.error({ err }, 'Error generating QR Code data URL');
+        logger.warn({ tenantId, err }, 'Could not import the on-disk WhatsApp session; a QR scan may be needed');
       }
     }
 
-    if (connection === 'close') {
-      const statusCode = lastDisconnect?.error?.output?.statusCode;
+    const { state, saveCreds, flush: flushAuth, dispose: disposeAuth } = await whatsappAuthState.usePostgresAuthState(tenantId);
+    authFlushers.set(tenantId, flushAuth);
+    authDisposers.set(tenantId, disposeAuth);
+    const { version, isLatest, source } = await resolveWaSocketVersion(attempt > 0);
+    logger.info({ tenantId, version, isLatest, source, attempt }, 'Using Baileys version');
 
-      // 440 (connectionReplaced) means something else has taken over this
-      // session - a second server instance, or WhatsApp Web in a browser.
-      // Reconnecting here just takes it back, the other side takes it again,
-      // and the two spin against each other forever (observed at one cycle
-      // every six seconds). Whoever connected last should keep it, so this
-      // one stands down and waits for a person to reconnect deliberately.
-      const wasReplaced = statusCode === DisconnectReason.connectionReplaced;
-      const shouldReconnect = statusCode !== DisconnectReason.loggedOut && !wasReplaced;
+    const sockLogger = logger.child({ module: `baileys_${tenantId}` });
+    sockLogger.level = 'warn';
 
-      logger.warn(
-        { tenantId, statusCode, shouldReconnect, wasReplaced },
-        'WhatsApp Web socket connection closed'
-      );
-
-      if (wasReplaced) {
+    const sock = makeWASocket({
+      version,
+      auth: {
+        creds: state.creds,
+        keys: makeCacheableSignalKeyStore(state.keys, sockLogger),
+      },
+      printQRInTerminal: false,
+      logger: sockLogger,
+      browser: Browsers.macOS('Desktop'),
+      syncFullHistory: false,
+      generateHighQualityLinkPreview: false,
+      connectTimeoutMs: 60000,
+      keepAliveIntervalMs: 25000,
+      qrTimeout: 60000,
+      markOnlineOnConnect: true,
+      getMessage: async (key) => {
         try {
-          sock.ev.removeAllListeners();
-          sock.end();
-        } catch (e) {}
-        activeSockets.delete(tenantId);
-        await whatsappWebRepository.setSessionStatus(tenantId, 'disconnected');
-        logger.error(
-          { tenantId },
-          'WhatsApp session was taken over by another client. Not reconnecting - check for a second server instance or WhatsApp Web open elsewhere.'
-        );
-        return;
+          const text = await whatsappWebRepository.getMessageTextByMessageId(tenantId, key?.id);
+          return text ? { conversation: text } : undefined;
+        } catch {
+          return undefined;
+        }
+      },
+    });
+
+    let hasReceivedQr = false;
+    activeSockets.set(tenantId, { sock, qr: null, status: 'connecting', paired: Boolean(state.creds?.me?.id) });
+
+    sock.ev.on('creds.update', async () => {
+      if (state.creds?.me?.id) {
+        const entry = activeSockets.get(tenantId);
+        if (entry && entry.sock === sock) entry.paired = true;
+      }
+      await saveCreds();
+    });
+
+    sock.ev.on('connection.update', async (update) => {
+      const { connection, lastDisconnect, qr } = update;
+
+      if (qr) {
+        hasReceivedQr = true;
+        sessionErrors.delete(tenantId);
+        try {
+          const qrBase64 = await QRCode.toDataURL(qr, { width: 320, margin: 2 });
+          activeSockets.set(tenantId, { sock, qr: qrBase64, status: 'qrcode', paired: Boolean(state.creds?.me?.id) });
+          await whatsappWebRepository.saveQrCode(tenantId, qrBase64);
+        } catch (err) {
+          logger.error({ err }, 'Error generating QR Code data URL');
+        }
       }
 
-      if (statusCode === DisconnectReason.loggedOut) {
-        // WhatsApp has revoked this device from the phone's side. The keys are
-        // dead, so they go - keeping them would only make the next boot try to
-        // resume a login that no longer exists.
-        try {
-          await whatsappAuthState.clearAuthState(tenantId);
-        } catch (err) {
-          logger.warn({ tenantId, err }, 'Could not clear stored WhatsApp auth after logout');
-        }
-        try {
-          fs.rmSync(getSessionPath(tenantId), { recursive: true, force: true });
-        } catch (e) {}
-        activeSockets.delete(tenantId);
-        await whatsappWebRepository.markLoggedOut(tenantId);
-      } else {
-        // 515 (restartRequired) is the normal step right after a QR scan:
-        // WhatsApp pairs the device, drops the socket, and expects us to dial
-        // back with the freshly saved creds. Reporting it as 'disconnected'
-        // would both flash the QR back up in the UI and hide the session from
-        // autoInitConnectedSessions(), which only resumes 'connected' rows.
-        const isRestart = statusCode === DisconnectReason.restartRequired;
-        const nextStatus = isRestart ? 'connecting' : 'disconnected';
-
-        // Never paired: a QR was shown and nobody scanned it before it
-        // expired. Reconnecting here minted a fresh session and QR every five
-        // seconds, forever - for an agency that clicked Connect and walked
-        // away, and even for a tenant that had since been deleted. Each round
-        // does Signal key work on the main thread; in the QA run a handful of
-        // these loops froze the whole API for up to 46 seconds at a time.
-        // Stop, and let the person ask for a new QR when they are ready.
-        const paired = Boolean(state.creds?.me?.id);
-        if (!paired && !isRestart) {
-          try {
-            sock.ev.removeAllListeners();
-            sock.end();
-          } catch (e) {}
-          activeSockets.delete(tenantId);
-          await whatsappWebRepository.setSessionStatus(tenantId, 'disconnected').catch(() => {});
-          logger.info({ tenantId, statusCode }, 'WhatsApp QR expired without a scan - not reconnecting until the user asks for a new one');
+      if (connection === 'close') {
+        const currentEntry = activeSockets.get(tenantId);
+        // Ignore close events emitted by an older socket already replaced by a newer attempt.
+        if (currentEntry?.sock && currentEntry.sock !== sock) {
+          closeSocketQuietly(sock);
           return;
         }
 
-        activeSockets.set(tenantId, { sock: null, qr: null, status: nextStatus });
-        await whatsappWebRepository.setSessionStatus(tenantId, nextStatus);
-        if (shouldReconnect) {
-          setTimeout(() => {
-            initWhatsAppSession(tenantId).catch((err) => {
-              logger.error({ err, tenantId }, 'WhatsApp Web reconnect attempt failed');
-            });
-          }, isRestart ? 1000 : 5000);
+        const statusCode = lastDisconnect?.error?.output?.statusCode;
+        const wasReplaced = statusCode === DisconnectReason.connectionReplaced;
+        const shouldReconnect = statusCode !== DisconnectReason.loggedOut && !wasReplaced;
+
+        logger.warn(
+          { tenantId, statusCode, shouldReconnect, wasReplaced, hasReceivedQr, attempt },
+          'WhatsApp Web socket connection closed'
+        );
+
+        closeSocketQuietly(sock);
+
+        if (wasReplaced) {
+          clearReconnectTimer(tenantId);
+          activeSockets.delete(tenantId);
+          sessionErrors.set(tenantId, 'WhatsApp session was replaced by another connection. Please click Get a new QR code.');
+          await whatsappWebRepository.setSessionStatus(tenantId, 'disconnected');
+          logger.error(
+            { tenantId },
+            'WhatsApp session was taken over by another client. Not reconnecting - check for a second server instance or WhatsApp Web open elsewhere.'
+          );
+          return;
         }
+
+        const paired = Boolean(state.creds?.me?.id);
+
+        // If the handshake closed before ANY QR code arrived, retry cleanly up to 2 times
+        // (e.g., transient 405/408/401 on stale keys or WA Web version mismatch) instead of
+        // immediately telling the user "The QR code expired before it was scanned."
+        if (!paired && !hasReceivedQr && attempt < 2) {
+          disposeAuth();
+          if (authDisposers.get(tenantId) === disposeAuth) authDisposers.delete(tenantId);
+          if (authFlushers.get(tenantId) === flushAuth) authFlushers.delete(tenantId);
+          activeSockets.set(tenantId, { sock: null, qr: null, status: 'connecting', paired: false });
+          const timer = setTimeout(() => {
+            reconnectTimers.delete(tenantId);
+            initWhatsAppSession(tenantId, false, { resetAuth: true, attempt: attempt + 1 }).catch((err) => {
+              logger.error({ err, tenantId, attempt: attempt + 1 }, 'WhatsApp pre-QR retry failed');
+            });
+          }, 700);
+          reconnectTimers.set(tenantId, timer);
+          return;
+        }
+
+        if (statusCode === DisconnectReason.loggedOut) {
+          clearReconnectTimer(tenantId);
+          disposeAuth();
+          if (authDisposers.get(tenantId) === disposeAuth) authDisposers.delete(tenantId);
+          if (authFlushers.get(tenantId) === flushAuth) authFlushers.delete(tenantId);
+          try {
+            await whatsappAuthState.clearAuthState(tenantId);
+          } catch (err) {
+            logger.warn({ tenantId, err }, 'Could not clear stored WhatsApp auth after logout');
+          }
+          try {
+            fs.rmSync(getSessionPath(tenantId), { recursive: true, force: true });
+          } catch (e) {}
+          activeSockets.delete(tenantId);
+          await whatsappWebRepository.markLoggedOut(tenantId);
+        } else {
+          const isRestart = statusCode === DisconnectReason.restartRequired;
+          const nextStatus = isRestart ? 'connecting' : 'disconnected';
+
+          if (!paired && !isRestart) {
+            clearReconnectTimer(tenantId);
+            activeSockets.delete(tenantId);
+            if (!hasReceivedQr) {
+              sessionErrors.set(
+                tenantId,
+                `Could not load QR code from WhatsApp (${statusCode || 'connection closed'}). Click "Get a new QR code" to retry.`
+              );
+            }
+            await whatsappWebRepository.setSessionStatus(tenantId, 'disconnected').catch(() => {});
+            logger.info({ tenantId, statusCode, hasReceivedQr }, 'WhatsApp pre-pairing session closed');
+            return;
+          }
+
+          activeSockets.set(tenantId, { sock: null, qr: null, status: nextStatus, paired });
+          await whatsappWebRepository.setSessionStatus(tenantId, nextStatus);
+          if (shouldReconnect && !reconnectTimers.has(tenantId)) {
+            const timer = setTimeout(() => {
+              reconnectTimers.delete(tenantId);
+              initWhatsAppSession(tenantId).catch((err) => {
+                logger.error({ err, tenantId }, 'WhatsApp Web reconnect attempt failed');
+              });
+            }, isRestart ? 1000 : 5000);
+            reconnectTimers.set(tenantId, timer);
+          }
+        }
+      } else if (connection === 'open') {
+        clearReconnectTimer(tenantId);
+        sessionErrors.delete(tenantId);
+        // sock.user.id is "919136520538:66@s.whatsapp.net" — jidNormalizedUser strips
+        // the device suffix (:66) so cleanPhone only keeps the actual phone digits.
+        const phoneNumber = cleanPhone(jidNormalizedUser(sock.user?.id || '').split('@')[0]);
+        logger.info({ tenantId, phoneNumber }, 'WhatsApp Web connected successfully!');
+
+        activeSockets.set(tenantId, { sock, qr: null, status: 'connected', paired: true });
+        await whatsappWebRepository.markConnected(tenantId, phoneNumber);
       }
-    } else if (connection === 'open') {
-      // sock.user.id is "919136520538:66@s.whatsapp.net" — jidNormalizedUser strips
-      // the device suffix (:66) so cleanPhone only keeps the actual phone digits.
-      const phoneNumber = cleanPhone(jidNormalizedUser(sock.user?.id || '').split('@')[0]);
-      logger.info({ tenantId, phoneNumber }, 'WhatsApp Web connected successfully!');
+    });
 
-      activeSockets.set(tenantId, { sock, qr: null, status: 'connected' });
-      await whatsappWebRepository.markConnected(tenantId, phoneNumber);
-    }
-  });
+    // Handle incoming messages
+    sock.ev.on('messages.upsert', async ({ messages, type }) => {
+      if (type !== 'notify' && type !== 'append') return;
+      const isOfflineBacklog = type === 'append';
 
-  // Handle incoming messages
-  sock.ev.on('messages.upsert', async ({ messages, type }) => {
-    // Baileys labels a message 'notify' when it arrives live and 'append' when
-    // WhatsApp is delivering one that queued while this device was offline
-    // (Socket/messages-recv.js: `node.attrs.offline ? 'append' : 'notify'`).
-    //
-    // Only accepting 'notify' meant every message sent while the session was
-    // down - a restart, a dropped socket, a night with the server off - was
-    // thrown away on reconnect. It never reached the inbox, never created a
-    // lead, and the agent had no idea it existed.
-    if (type !== 'notify' && type !== 'append') return;
-    const isOfflineBacklog = type === 'append';
+      for (const msg of messages) {
+        if (!msg.message) {
+          if (msg.messageStubType) {
+            logger.warn(
+              {
+                tenantId,
+                remoteJid: msg.key?.remoteJid,
+                remoteJidAlt: msg.key?.remoteJidAlt,
+                fromMe: msg.key?.fromMe,
+                stubType: msg.messageStubType,
+                stubParams: msg.messageStubParameters,
+              },
+              'WhatsApp message arrived without decrypted payload (stub)'
+            );
+          }
+          continue;
+        }
 
-    for (const msg of messages) {
-      if (!msg.message) continue;
+        const rawRemoteJid = msg.key.remoteJid;
+        if (!rawRemoteJid) continue;
 
-      const senderJid = msg.key.remoteJid;
-      if (!senderJid) continue;
+        if (
+          isJidGroup(rawRemoteJid) ||
+          isJidBroadcast(rawRemoteJid) ||
+          isJidNewsletter(rawRemoteJid)
+        ) {
+          continue;
+        }
 
-      // Only 1:1 customer conversations become CRM chats/leads. Groups,
-      // status updates, broadcast lists and newsletters all carry a JID whose
-      // user part is not a person's number, so ingesting them created leads
-      // keyed on a group id (the "120363..." rows) that no one can call.
-      if (
-        isJidGroup(senderJid) ||
-        isJidBroadcast(senderJid) ||
-        isJidNewsletter(senderJid)
-      ) {
-        continue;
-      }
+        const { senderJid, altJid, senderPhone, preferredSendJid } = await resolveMessageAddressing(sock, msg.key);
+        const messageText = extractMessageText(msg);
+        const pushName = String(msg.pushName || '').trim();
+        const messageId = (msg.key?.id && String(msg.key.id).trim())
+          ? String(msg.key.id).trim()
+          : `in_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+        const media = extractMediaInfo(msg);
+        const quotedCtx = extractQuotedContext(msg);
 
-      const senderPhone = await resolvePhoneFromJid(sock, senderJid);
-      const messageText = extractMessageText(msg);
-      const pushName = msg.pushName || 'WhatsApp Contact';
-      const messageId = (msg.key?.id && String(msg.key.id).trim())
-        ? String(msg.key.id).trim()
-        : `in_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
-      const media = extractMediaInfo(msg);
+        if (!messageText && !media) {
+          logger.debug(
+            { tenantId, senderPhone, messageKeys: Object.keys(msg.message || {}) },
+            'Skipping non-renderable WhatsApp message with no text or media'
+          );
+          continue;
+        }
 
-      // A photo with no caption is a real message. Only skip when there is
-      // neither text nor an attachment - reactions, receipts and the like.
-      if (!messageText && !media) continue;
+        if (msg.key.fromMe) {
+          try {
+            const mediaUrl = media ? await storeInboundMedia(sock, msg, media, tenantId) : null;
+            await recordOwnOutgoingMessage(tenantId, {
+              senderPhone,
+              senderJid: preferredSendJid || senderJid,
+              altJid,
+              messageText,
+              messageId,
+              messageType: media ? media.type : 'text',
+              mediaUrl,
+              mediaFilename: media?.fileName || null,
+              sentAt: msg.messageTimestamp ? Number(msg.messageTimestamp) : null,
+              ...quotedCtx,
+            });
+          } catch (err) {
+            logger.error({ err, tenantId, senderPhone }, 'Error recording message sent from the phone');
+          }
+          continue;
+        }
 
-      // A message the linked account sent itself. That is either the agent
-      // replying from their own phone - which the CRM was dropping entirely,
-      // so the thread looked one-sided - or an echo of something this server
-      // just sent, which the message_id conflict swallows.
-      if (msg.key.fromMe) {
         try {
           const mediaUrl = media ? await storeInboundMedia(sock, msg, media, tenantId) : null;
-          await recordOwnOutgoingMessage(tenantId, {
+
+          const ageSeconds = msg.messageTimestamp
+            ? Math.max(0, Math.floor(Date.now() / 1000) - Number(msg.messageTimestamp))
+            : 0;
+          const allowAiReply = !isOfflineBacklog || ageSeconds < AI_REPLY_MAX_AGE_SECONDS;
+
+          if (isOfflineBacklog) {
+            logger.info(
+              { tenantId, senderPhone, ageSeconds, allowAiReply },
+              'Recording a message that arrived while the session was offline'
+            );
+          }
+
+          await processInboundMessage(tenantId, {
+            senderJid: preferredSendJid || senderJid,
+            altJid: altJid || (preferredSendJid !== senderJid ? senderJid : null),
             senderPhone,
+            pushName,
             messageText,
             messageId,
+            sock,
             messageType: media ? media.type : 'text',
             mediaUrl,
-            // The time WhatsApp sent it. Without this these were stamped at
-            // ingest, so on a backlog sync every message the agent had sent
-            // from their own phone landed at the moment of the sync - after
-            // all the customer's messages, which do carry real times. The
-            // thread then read as "everything they said, then everything I
-            // said" instead of a conversation.
+            mediaFilename: media?.fileName || null,
+            allowAiReply,
             sentAt: msg.messageTimestamp ? Number(msg.messageTimestamp) : null,
+            ad: adReferral.fromBaileys(getRawMessage(msg)),
+            ...quotedCtx,
           });
         } catch (err) {
-          logger.error({ err, tenantId, senderPhone }, 'Error recording message sent from the phone');
+          logger.error({ err, tenantId, senderPhone }, 'Error processing inbound WhatsApp message');
         }
-        continue;
       }
+    });
 
+    // Handle message status updates (Delivery & Blue Ticks)
+    sock.ev.on('messages.update', async (updates) => {
+      for (const update of updates) {
+        if (update.update?.status) {
+          let statusStr = 'sent';
+          if (update.update.status === 3) statusStr = 'delivered';
+          if (update.update.status === 4) statusStr = 'read'; // Blue Ticks!
+
+          try {
+            await whatsappWebRepository.updateMessageStatus(tenantId, update.key.id, statusStr);
+            try {
+              const websocketService = require('./websocketService');
+              websocketService.broadcastToTenant(tenantId, {
+                type: 'WHATSAPP_MESSAGE_STATUS',
+                messageId: update.key.id,
+                status: statusStr,
+              });
+            } catch {}
+          } catch (err) {
+            logger.warn({ err, messageId: update.key.id }, 'Error updating message status');
+          }
+        }
+      }
+    });
+
+    // Live customer "typing..." / "recording audio..." presence indicator
+    sock.ev.on('presence.update', async ({ id: remoteJid, presences }) => {
+      if (!remoteJid || isJidGroup(remoteJid) || isJidBroadcast(remoteJid) || isJidNewsletter(remoteJid)) return;
+      const entry = presences?.[remoteJid] || Object.values(presences || {})[0];
+      const rawPresence = entry?.lastKnownPresence;
+      if (!rawPresence) return;
       try {
-        const mediaUrl = media ? await storeInboundMedia(sock, msg, media, tenantId) : null;
-
-        // Backlog messages are always recorded, but the AI only answers ones
-        // that are still fresh. Coming back after an hour and firing a reply
-        // at every queued message at once reads as a malfunction to the
-        // customer, and the older ones deserve a person anyway.
-        const ageSeconds = msg.messageTimestamp
-          ? Math.max(0, Math.floor(Date.now() / 1000) - Number(msg.messageTimestamp))
-          : 0;
-        const allowAiReply = !isOfflineBacklog || ageSeconds < AI_REPLY_MAX_AGE_SECONDS;
-
-        if (isOfflineBacklog) {
-          logger.info(
-            { tenantId, senderPhone, ageSeconds, allowAiReply },
-            'Recording a message that arrived while the session was offline'
-          );
-        }
-
-        await processInboundMessage(tenantId, {
-          senderJid,
-          senderPhone,
-          pushName,
-          messageText,
-          messageId,
-          sock,
-          messageType: media ? media.type : 'text',
-          mediaUrl,
-          allowAiReply,
-          sentAt: msg.messageTimestamp ? Number(msg.messageTimestamp) : null,
-          ad: adReferral.fromBaileys(getRawMessage(msg)),
+        const phone = await resolvePhoneFromJid(sock, remoteJid);
+        const chat = await whatsappWebRepository.findChatByPhone(tenantId, phone, remoteJid);
+        if (!chat) return;
+        const websocketService = require('./websocketService');
+        websocketService.broadcastToTenant(tenantId, {
+          type: 'WHATSAPP_CUSTOMER_TYPING',
+          chatId: chat.id,
+          presence: (rawPresence === 'composing' || rawPresence === 'recording') ? rawPresence : 'paused',
         });
-      } catch (err) {
-        logger.error({ err, tenantId, senderPhone }, 'Error processing inbound WhatsApp message');
-      }
+      } catch {}
+    });
+
+    // The agent's address book, so a message from family is not mistaken for an enquiry.
+    sock.ev.on('contacts.upsert', (contacts) => { rememberAddressBook(sock, tenantId, contacts); });
+    sock.ev.on('contacts.update', (contacts) => { rememberAddressBook(sock, tenantId, contacts); });
+    sock.ev.on('messaging-history.set', ({ contacts }) => { rememberAddressBook(sock, tenantId, contacts); });
+
+    return sock;
+  })();
+
+  connectingSessions.set(tenantId, connectPromise);
+  try {
+    return await connectPromise;
+  } finally {
+    if (connectingSessions.get(tenantId) === connectPromise) {
+      connectingSessions.delete(tenantId);
     }
-  });
-
-  // Handle message status updates (Delivery & Blue Ticks)
-  sock.ev.on('messages.update', async (updates) => {
-    for (const update of updates) {
-      if (update.update?.status) {
-        let statusStr = 'sent';
-        if (update.update.status === 3) statusStr = 'delivered';
-        if (update.update.status === 4) statusStr = 'read'; // Blue Ticks!
-
-        try {
-          await whatsappWebRepository.updateMessageStatus(tenantId, update.key.id, statusStr);
-        } catch (err) {
-          logger.warn({ err, messageId: update.key.id }, 'Error updating message status');
-        }
-      }
-    }
-  });
-
-  // The agent's address book, so a message from family is not mistaken for an enquiry.
-  sock.ev.on('contacts.upsert', (contacts) => { rememberAddressBook(sock, tenantId, contacts); });
-  sock.ev.on('contacts.update', (contacts) => { rememberAddressBook(sock, tenantId, contacts); });
-  sock.ev.on('messaging-history.set', ({ contacts }) => { rememberAddressBook(sock, tenantId, contacts); });
-
-  return sock;
+  }
 }
 
 /**
@@ -611,8 +809,8 @@ async function initWhatsAppSession(tenantId, forceNew = false) {
  * for every number they message from their phone would fill the CRM with
  * people who are not customers.
  */
-async function recordOwnOutgoingMessage(tenantId, { senderPhone, messageText, messageId, messageType = 'text', mediaUrl = null, sentAt = null }) {
-  const chat = await whatsappWebRepository.findChatByPhone(tenantId, senderPhone);
+async function recordOwnOutgoingMessage(tenantId, { senderPhone, senderJid = null, altJid = null, messageText, messageId, messageType = 'text', mediaUrl = null, mediaFilename = null, sentAt = null, replyToMessageId = null, quotedSender = null, quotedText = null, isForwarded = false }) {
+  const chat = await whatsappWebRepository.findChatByPhone(tenantId, senderPhone, senderJid, altJid);
   if (!chat) return;
 
   const inserted = await whatsappWebRepository.insertMessage(tenantId, {
@@ -624,7 +822,12 @@ async function recordOwnOutgoingMessage(tenantId, { senderPhone, messageText, me
     status: 'sent',
     messageType,
     mediaUrl,
+    mediaFilename,
     sentAt,
+    replyToMessageId,
+    quotedSender,
+    quotedText,
+    isForwarded,
   });
 
   // Nothing inserted means this was the echo of a message the server sent, so
@@ -635,7 +838,23 @@ async function recordOwnOutgoingMessage(tenantId, { senderPhone, messageText, me
   // in the app - so autopilot stands down and any escalation is cleared.
   await whatsappWebRepository.recordHumanReplyOnChat(chat.id, messageText || mediaPreview(messageType));
 
+  try {
+    const websocketService = require('./websocketService');
+    websocketService.broadcastToTenant(tenantId, {
+      type: 'WHATSAPP_MESSAGE_RECEIVED',
+      chatId: chat.id,
+      phone: senderPhone,
+      message: inserted.message || null,
+    });
+  } catch {}
+
   logger.info({ tenantId, chatId: chat.id }, 'Recorded a reply sent from the linked phone');
+
+  if (messageText && messageText.trim().length > 1) {
+    setImmediate(() => {
+      require('./leadService').autoFillFromChatHistory(tenantId, senderPhone, { latestMessage: messageText }).catch(() => {});
+    });
+  }
 }
 
 /**
@@ -643,19 +862,30 @@ async function recordOwnOutgoingMessage(tenantId, { senderPhone, messageText, me
  */
 /**
  * Creates the lead for a number that has just written in. A message that came
- * from a Meta ad is filed as Meta Ads, with the ad's headline as the trip the
- * person is interested in and the ad on the lead's timeline.
+ * from a Meta ad is filed as Meta Ads, resolving the trip name from the ad's
+ * headline, primary text (`body`), and first message against active packages.
  */
-async function captureLeadFromWhatsapp(tenantId, { pushName, senderPhone, messageText, ad }) {
+async function captureLeadFromWhatsapp(tenantId, { savedContactName = '', senderPhone, messageText, ad }) {
+  let adInterest = '';
+  if (ad) {
+    const aiContextRepository = require('../repositories/aiContextRepository');
+    const knownTitles = await aiContextRepository.listKnownTripTitles(tenantId).catch(() => []);
+    adInterest = adReferral.resolveAdTripInterest(ad, messageText, knownTitles);
+  }
+
+  // Never copy random WhatsApp profile pushNames into leads.customer_name;
+  // keep blank unless the phone contact is saved, entered manually, or AI-extracted.
+  const cleanCustomerName = String(savedContactName || '').trim();
+
   const created = await whatsappWebRepository.createLeadFromWhatsapp(tenantId, ad
     ? {
-      customerName: pushName,
+      customerName: cleanCustomerName,
       phone: senderPhone,
       source: adReferral.AD_SOURCE,
-      interest: ad.headline,
+      interest: adInterest,
       notes: adReferral.notesFor(ad, messageText),
     }
-    : { customerName: pushName, phone: senderPhone });
+    : { customerName: cleanCustomerName, phone: senderPhone });
 
   if (ad && created.id) {
     await leadRepository.bulkInsertFollowUps(tenantId, [
@@ -674,16 +904,21 @@ async function isPersonalContact(tenantId, phone) {
   return whatsappWebRepository.isSavedContact(tenantId, phone);
 }
 
-async function processInboundMessage(tenantId, { senderJid, senderPhone, pushName, messageText, messageId, sock, messageType = 'text', mediaUrl = null, allowAiReply = true, sentAt = null, ad = null }) {
+async function processInboundMessage(tenantId, { senderJid, altJid = null, senderPhone, pushName = '', messageText, messageId, sock, messageType = 'text', mediaUrl = null, mediaFilename = null, allowAiReply = true, sentAt = null, ad = null, replyToMessageId = null, quotedSender = null, quotedText = null, isForwarded = false }) {
+  const cleanPushName = String(pushName || '').trim();
+  const [savedContactName, isNonLead] = await Promise.all([
+    whatsappWebRepository.getSavedContactName(tenantId, senderPhone),
+    leadRepository.isNonLeadPhone(tenantId, senderPhone).catch(() => false),
+  ]);
   // What the chat list shows. A caption when there is one, otherwise a short
   // stand-in so an attachment-only message is not a blank row.
   const preview = messageText || mediaPreview(messageType);
-  let chat = await whatsappWebRepository.findChatByPhone(tenantId, senderPhone, senderJid);
+  let chat = await whatsappWebRepository.findChatByPhone(tenantId, senderPhone, senderJid, altJid);
 
   if (!chat) {
-    let leadId = await whatsappWebRepository.findLeadIdByPhone(tenantId, senderPhone);
+    let leadId = isNonLead ? null : await whatsappWebRepository.findLeadIdByPhone(tenantId, senderPhone);
 
-    if (!leadId) {
+    if (!isNonLead && !leadId) {
       // Family and friends write to the same number customers do. A number
       // saved in the phone, never seen by the CRM, is not an enquiry: no chat
       // and no lead are made. An ad click is the exception - whoever taps an
@@ -694,13 +929,13 @@ async function processInboundMessage(tenantId, { senderJid, senderPhone, pushNam
       }
 
       try {
-        const created = await captureLeadFromWhatsapp(tenantId, { pushName, senderPhone, messageText, ad });
+        const created = await captureLeadFromWhatsapp(tenantId, { savedContactName, senderPhone, messageText, ad });
         leadId = created.id;
         logger.info({ tenantId, leadId: created.leadCode, phone: senderPhone, fromAd: Boolean(ad) }, 'Auto-created new lead from WhatsApp');
       } catch (e) {
         logger.warn({ err: e }, 'Failed to auto-create lead from WhatsApp');
       }
-    } else if (ad) {
+    } else if (!isNonLead && ad) {
       // A returning customer tapped an ad: keep the lead, note which trip.
       try {
         await leadRepository.bulkInsertFollowUps(tenantId, [{ leadUuid: leadId, note: adReferral.describe(ad), createdBy: 'WhatsApp' }]);
@@ -710,26 +945,26 @@ async function processInboundMessage(tenantId, { senderJid, senderPhone, pushNam
     }
 
     // A brand-new chat inherits the tenant's "autopilot for new chats" default
-    // rather than being switched on unconditionally. From here on, this chat's
-    // own flag is what decides - the tenant setting never reaches back in.
-    const aiDefault = await whatsappWebRepository.getAutopilotDefault(tenantId);
+    // rather than being switched on unconditionally. Non-lead chats never enable AI.
+    const aiDefault = isNonLead ? false : await whatsappWebRepository.getAutopilotDefault(tenantId);
 
     chat = await whatsappWebRepository.createChat(tenantId, {
       phone: senderPhone,
       jid: senderJid,
-      customerName: pushName,
+      customerName: '',
+      pushName: cleanPushName,
       leadId,
       lastMessage: preview,
       aiEnabled: aiDefault,
     });
   } else {
-    // If an existing chat has no linked lead yet, find or auto-create it now
-    if (!chat.lead_id) {
+    // If an existing chat has no linked lead yet, find or auto-create it now (unless marked Not a Lead)
+    if (!isNonLead && !chat.lead_id) {
       let leadId = await whatsappWebRepository.findLeadIdByPhone(tenantId, senderPhone);
       if (!leadId) {
         try {
           const created = await captureLeadFromWhatsapp(tenantId, {
-            pushName: pushName || chat.customer_name || 'WhatsApp Contact',
+            savedContactName,
             senderPhone,
             messageText,
             ad,
@@ -751,7 +986,7 @@ async function processInboundMessage(tenantId, { senderJid, senderPhone, pushNam
     // @lid) picks up a routable address the first time the customer writes in.
     await whatsappWebRepository.recordInboundOnChat(chat.id, {
       lastMessage: preview,
-      pushName,
+      pushName: cleanPushName,
       jid: senderJid,
     });
   }
@@ -765,7 +1000,12 @@ async function processInboundMessage(tenantId, { senderJid, senderPhone, pushNam
     status: 'delivered',
     messageType,
     mediaUrl,
+    mediaFilename,
     sentAt,
+    replyToMessageId,
+    quotedSender,
+    quotedText,
+    isForwarded,
   });
 
   // WhatsApp redelivers: the same message id arrives again after a reconnect,
@@ -785,7 +1025,7 @@ async function processInboundMessage(tenantId, { senderJid, senderPhone, pushNam
       type: 'WHATSAPP_MESSAGE_RECEIVED',
       chatId: chat.id,
       phone: senderPhone,
-      customerName: pushName || chat.customer_name || 'Customer',
+      customerName: savedContactName || chat.customer_name || '',
       message: stored.message || stored,
     });
   } catch (wsErr) {
@@ -801,18 +1041,34 @@ async function processInboundMessage(tenantId, { senderJid, senderPhone, pushNam
     return;
   }
 
-  // An earlier opt-out still stands, whatever the flags say.
-  if (chat.opted_out === true) {
-    logger.debug({ tenantId, chatId: chat.id }, 'Chat is opted out; not replying automatically');
+  // An earlier opt-out or Not-a-Lead mark still stands: keep chat live, skip automation.
+  if (chat.opted_out === true || isNonLead) {
+    logger.debug({ tenantId, chatId: chat.id, isNonLead }, 'Chat is opted out or Not a Lead; skipping automated reply');
     return;
   }
 
+  // Send tenant's configured Default Welcome Message once on the first
+  // inbound message of a brand-new conversation (skipped for stale offline
+  // backlog messages). If it sends, skip AI auto-reply on this same message
+  // so the customer never receives two back-to-back automated texts.
+  const welcomeResult = await whatsappWelcomeService.trySendWelcomeMessage({
+    tenantId,
+    chat,
+    senderPhone,
+    customerName: pushName,
+    allowAutoReply: allowAiReply,
+    sock,
+    senderJid,
+  });
+
   // Every gate on an automated reply lives in whatsappAiPolicy, so this path
   // and the Meta webhook cannot drift apart on what the AI is allowed to do.
-  const verdict = await aiPolicy.canAiReply(tenantId, chat, {
-    messageAgeSeconds: sentAt ? Math.max(0, Math.floor(Date.now() / 1000) - Number(sentAt)) : 0,
-    isBacklog: !allowAiReply,
-  });
+  const verdict = welcomeResult.sent
+    ? { allowed: false, reason: 'default welcome message sent' }
+    : await aiPolicy.canAiReply(tenantId, chat, {
+        messageAgeSeconds: sentAt ? Math.max(0, Math.floor(Date.now() / 1000) - Number(sentAt)) : 0,
+        isBacklog: !allowAiReply,
+      });
 
   if (verdict.allowed) {
     if (!aiPolicy.claim(chat.id)) {
@@ -821,7 +1077,7 @@ async function processInboundMessage(tenantId, { senderJid, senderPhone, pushNam
     }
 
     try {
-      await sock.sendPresenceUpdate('composing', senderJid);
+      await sock.sendPresenceUpdate('composing', senderJid).catch(() => {});
       try {
         const websocketService = require('./websocketService');
         websocketService.broadcastToTenant(tenantId, {
@@ -864,12 +1120,18 @@ async function processInboundMessage(tenantId, { senderJid, senderPhone, pushNam
             });
           } catch (e) {}
         }
-        await sock.sendPresenceUpdate('paused', senderJid);
+        await sock.sendPresenceUpdate('paused', senderJid).catch(() => {});
         await whatsappWebRepository.flagChatForHuman(chat.id, 'AI escalated: needs a human');
         logger.warn({ tenantId, senderPhone, chatId: chat.id }, 'AI escalated this chat to a human');
 
         try {
           const websocketService = require('./websocketService');
+          websocketService.broadcastToTenant(tenantId, {
+            type: 'WHATSAPP_HUMAN_HANDOFF_TRIGGERED',
+            chatId: chat.id,
+            phone: senderPhone,
+            customerName: chat.customer_name || 'Customer',
+          });
           websocketService.broadcastToTenant(tenantId, {
             type: 'WHATSAPP_MESSAGE_RECEIVED',
             chatId: chat.id,
@@ -906,11 +1168,55 @@ async function processInboundMessage(tenantId, { senderJid, senderPhone, pushNam
           });
         } catch (e) {}
 
-        await sock.sendPresenceUpdate('paused', senderJid);
+        if (replyData.sendPdfQuotationId) {
+          try {
+            await new Promise((resolve) => setTimeout(resolve, 900));
+            const pdfRes = await require('./whatsappSendService').sendQuotationPdf(tenantId, {
+              chat,
+              quotationId: replyData.sendPdfQuotationId,
+              sender: 'ai_bot',
+              caption: '',
+            });
+            if (pdfRes?.message) {
+              const websocketService = require('./websocketService');
+              websocketService.broadcastToTenant(tenantId, {
+                type: 'WHATSAPP_MESSAGE_RECEIVED',
+                chatId: chat.id,
+                phone: senderPhone,
+                customerName: chat.customer_name || 'Customer',
+                message: pdfRes.message,
+              });
+            }
+          } catch (pdfErr) {
+            logger.warn({ err: pdfErr.message, tenantId, chatId: chat.id, quotationId: replyData.sendPdfQuotationId }, 'AI itinerary PDF auto-send failed');
+          }
+        }
+
+        await sock.sendPresenceUpdate('paused', senderJid).catch(() => {});
+      } else {
+        logger.warn({ tenantId, senderPhone, chatId: chat.id }, 'AI reply generation returned empty response - escalating chat to human');
+        await whatsappWebRepository.flagChatForHuman(chat.id, 'AI unavailable: check AI API key or billing');
+        try {
+          const websocketService = require('./websocketService');
+          websocketService.broadcastToTenant(tenantId, {
+            type: 'WHATSAPP_HUMAN_HANDOFF_TRIGGERED',
+            chatId: chat.id,
+            phone: senderPhone,
+            customerName: chat.customer_name || 'Customer',
+          });
+          websocketService.broadcastToTenant(tenantId, {
+            type: 'WHATSAPP_MESSAGE_RECEIVED',
+            chatId: chat.id,
+            phone: senderPhone,
+            customerName: chat.customer_name || 'Customer',
+            needsHuman: true,
+          });
+        } catch (e) {}
       }
     } catch (aiErr) {
       logger.error({ err: aiErr, tenantId, senderPhone }, 'Error generating AI WhatsApp auto-reply');
     } finally {
+      await sock.sendPresenceUpdate('paused', senderJid).catch(() => {});
       aiPolicy.release(chat.id);
       try {
         const websocketService = require('./websocketService');
@@ -925,22 +1231,17 @@ async function processInboundMessage(tenantId, { senderJid, senderPhone, pushNam
         // ignore
       }
     }
+  } else {
+    logger.info({ tenantId, chatId: chat.id, reason: verdict.reason }, 'Skipping AI auto-reply');
   }
 
-  // Auto-fill lead details (trip destination, travelers, dates, name) from the
-  // conversation - only on chats where the agent has switched AI on. It used to
-  // run on every inbound message of every chat, AI on or not: an AI call per
-  // customer message that nobody had asked for. "Create lead" on a chat still
-  // pre-fills on request (whatsappWebController.createLeadFromChat).
-  if (chat.ai_enabled === true && messageText && messageText.trim().length > 1) {
+  // Auto-fill lead details (trip destination, travelers, dates, name, pickup)
+  // in BOTH AI Mode and Human Mode. A lightweight pre-filter inside
+  // autoFillFromConversation skips greetings/acks ("hi", "ok") at zero AI cost.
+  if (messageText && messageText.trim().length > 1) {
     try {
-      const aiContextRepository = require('../repositories/aiContextRepository');
       const leadService = require('./leadService');
-      const historyRows = await aiContextRepository.getChatHistoryByPhone(tenantId, senderPhone, 20);
-      const conversationText = historyRows
-        .map((r) => `${r.direction === 'inbound' ? 'Customer' : 'Agent'}: ${r.message_text || ''}`)
-        .join('\n');
-      await leadService.autoFillFromConversation(tenantId, senderPhone, conversationText);
+      await leadService.autoFillFromChatHistory(tenantId, senderPhone, { latestMessage: messageText });
     } catch (fillErr) {
       logger.warn({ err: fillErr }, '[WhatsApp Web] Lead auto-fill from conversation failed');
     }
@@ -952,9 +1253,8 @@ async function processInboundMessage(tenantId, { senderJid, senderPhone, pushNam
  *
  * Delegates to aiService.generateWhatsappReply, which already grounds the
  * model in the matching booking/lead, the agency's live packages with their
- * shareable itinerary links, and the last 8 messages of this conversation -
- * and which knows to emit [FALLBACK_HUMAN_NEEDED] when a question genuinely
- * needs a person. Callers must honour that marker rather than send it on.
+ * shareable itinerary links, and the recent conversation — and strips
+ * [FALLBACK_HUMAN_NEEDED] via aiPolicy.parseAiHandoff so it never reaches a customer.
  */
 async function generateAiReplyForChat(tenantId, phone, message) {
   try {
@@ -965,33 +1265,60 @@ async function generateAiReplyForChat(tenantId, phone, message) {
     }
   } catch (e) {}
 
+  // Zero-token fast-path for a customer's very first plain greeting ("Hi", "Hello").
+  const fastGreeting = await aiService.tryFastGreetingReply(tenantId, { phone, message });
+  if (fastGreeting) {
+    return { reply: fastGreeting, needsHuman: false };
+  }
+
   if (!aiService.isConfigured()) {
     logger.warn({ tenantId }, 'Gemini is not configured - skipping AI reply');
     return { reply: null, needsHuman: false };
   }
 
   // The one point the model is called, so the one point an action is spent.
-  const allowance = await require('./aiUsageService').tryConsume(tenantId, 'autopilot_reply');
+  const aiUsageService = require('./aiUsageService');
+  const allowance = await aiUsageService.tryConsume(tenantId, 'autopilot_reply');
   if (!allowance.ok) {
     logger.info({ tenantId }, 'Monthly AI allowance used up - leaving the chat for a person');
     return { reply: null, needsHuman: false };
   }
 
-  const { reply } = await aiService.generateWhatsappReply(
-    tenantId,
-    { phone, message },
-    { onHistoryError: (err) => logger.warn({ err, tenantId, phone }, 'Could not load chat history for AI context') }
-  );
+  try {
+    const { reply } = await aiService.generateWhatsappReply(
+      tenantId,
+      { phone, message },
+      { onHistoryError: (err) => logger.warn({ err, tenantId, phone }, 'Could not load chat history for AI context') }
+    );
 
-  const text = (reply || '').trim();
-  if (!text) return { reply: null, needsHuman: false };
-
-  if (text.includes(HUMAN_HANDOFF_MARKER)) {
-    const politeMessage = text.replace(HUMAN_HANDOFF_MARKER, '').trim();
-    return { reply: politeMessage || null, needsHuman: true };
+    const parsed = aiPolicy.parseAiDirectives(reply);
+    if (!parsed.reply) {
+      await aiUsageService.refund(tenantId);
+    }
+    return parsed;
+  } catch (err) {
+    await aiUsageService.refund(tenantId);
+    throw err;
   }
+}
 
-  return { reply: text, needsHuman: false };
+function hasLiveSocket(tenantId) {
+  const sock = activeSockets.get(tenantId)?.sock;
+  return Boolean(sock?.user && sock?.ws?.isOpen !== false);
+}
+
+async function hasLiveOrResumableSocket(tenantId) {
+  if (hasLiveSocket(tenantId)) return true;
+  const stored = await whatsappWebRepository.getSession(tenantId);
+  if (stored?.status === 'connected' || stored?.status === 'connecting') {
+    try {
+      await initWhatsAppSession(tenantId);
+    } catch (err) {
+      logger.warn({ err, tenantId }, 'Resume socket check failed');
+    }
+    return hasLiveSocket(tenantId);
+  }
+  return false;
 }
 
 /**
@@ -1002,7 +1329,24 @@ async function generateAiReplyForChat(tenantId, phone, message) {
  * storage as well, because the socket only hands back a WhatsApp media
  * reference and the CRM has to be able to render the thread later.
  */
-async function sendManualMessage(tenantId, { chatId, phone, jid: storedJid, messageText, mediaBuffer, fileName, mimeType, userId = null, storedMediaRef = null }) {
+async function sendManualMessage(tenantId, {
+  chatId,
+  phone,
+  jid: storedJid,
+  messageText,
+  mediaBuffer,
+  fileName,
+  mimeType,
+  userId = null,
+  storedMediaRef = null,
+  isVoiceNote = false,
+  sender = 'agent',
+  replyToMessageId = null,
+  quotedSender = null,
+  quotedText = null,
+  quotedDirection = null,
+  isForwarded = false,
+}) {
   // Paced so a linked number never sends faster than a person could type.
   // This is not an official API, so there is no published limit to respect -
   // which is precisely why the behaviour has to look human. See
@@ -1030,89 +1374,214 @@ async function sendManualMessage(tenantId, { chatId, phone, jid: storedJid, mess
 
   const sock = socketData?.sock;
   if (!sock?.user) {
-    throw new Error('WhatsApp is not connected right now. Open the chat page and scan the QR code to reconnect.');
+    const err = new Error('WhatsApp is not connected right now. Open WhatsApp Live Chat and scan the QR code to reconnect.');
+    err.status = 400;
+    throw err;
   }
 
   const caption = (messageText || '').trim();
   const hasMedia = Boolean(mediaBuffer && mimeType);
 
   if (!hasMedia && !caption) {
-    throw new Error('Nothing to send. Type a message or attach a file.');
+    const err = new Error('Nothing to send. Type a message or attach a file.');
+    err.status = 400;
+    throw err;
   }
 
-  // Prefer the address the customer actually wrote in from. Deriving it from
-  // the phone number only works for plain @s.whatsapp.net chats.
-  const jid = storedJid || getJidFromPhone(phone);
+  // Prefer canonical phone-number routing whenever a real phone number is known
+  // so a stale @lid from a previous pairing never strands outbound delivery on 1 tick.
+  const phoneDigits = cleanPhone(phone);
+  const normalizedStored = storedJid ? jidNormalizedUser(storedJid) : '';
+  const storedIsLidForKnownPhone = Boolean(
+    normalizedStored &&
+    isLidUser(normalizedStored) &&
+    phoneDigits.length >= 10 &&
+    phoneDigits.length <= 13 &&
+    phoneDigits !== cleanPhone(normalizedStored.split('@')[0])
+  );
+  const jid = (normalizedStored && !storedIsLidForKnownPhone) ? normalizedStored : getJidFromPhone(phone);
+  const sendOpts = replyToMessageId
+    ? {
+        quoted: {
+          key: {
+            remoteJid: jid,
+            fromMe: quotedDirection === 'outbound',
+            id: replyToMessageId,
+          },
+          message: { conversation: quotedText || '' },
+        },
+      }
+    : undefined;
+  const fwdCtx = isForwarded ? { contextInfo: { isForwarded: true, forwardingScore: 1 } } : {};
 
   let sentResult;
   let messageType = 'text';
   let mediaUrl = storedMediaRef;
 
   if (hasMedia) {
-    const isImage = mimeType.startsWith('image/');
-    messageType = isImage ? 'image' : 'document';
+    const cleanMime = String(mimeType || '').split(';')[0].trim().toLowerCase();
+    const isImage = cleanMime.startsWith('image/');
+    const isAudio = cleanMime.startsWith('audio/');
+    const isVideo = cleanMime.startsWith('video/');
+    messageType = isImage ? 'image' : isAudio ? 'audio' : isVideo ? 'video' : 'document';
 
     // Stored before sending: if WhatsApp rejects the media we still want the
     // upload to have failed loudly here rather than leaving a message row
     // pointing at nothing. Skipped when the caller already stored the file.
     if (!mediaUrl) {
       try {
-        const folder = `whatsapp/outbound/${tenantId}/${isImage ? 'images' : 'documents'}`;
-        mediaUrl = await r2Service.uploadPrivateFile(mediaBuffer, fileName || 'attachment', mimeType, folder);
+        const typeFolder = isImage ? 'images' : isAudio ? 'audios' : isVideo ? 'videos' : 'documents';
+        const folder = `whatsapp/outbound/${tenantId}/${typeFolder}`;
+        mediaUrl = await r2Service.uploadPrivateFile(mediaBuffer, fileName || 'attachment', cleanMime || mimeType, folder);
       } catch (err) {
         logger.error({ err, tenantId, chatId }, 'Could not store outgoing attachment');
       }
     }
 
     if (isImage) {
-      sentResult = await sock.sendMessage(jid, { image: mediaBuffer, caption });
+      sentResult = await sock.sendMessage(jid, { image: mediaBuffer, caption, ...fwdCtx }, sendOpts);
+    } else if (isAudio) {
+      // WhatsApp mobile requires OGG Opus for push-to-talk (ptt) voice notes;
+      // non-OGG audio (MP3, M4A, AAC) must go as standard audio (ptt: false).
+      const isOgg = cleanMime.includes('ogg');
+      const ptt = Boolean(isOgg && (isVoiceNote || String(fileName || '').startsWith('voice-note-')));
+      sentResult = await sock.sendMessage(jid, {
+        audio: mediaBuffer,
+        mimetype: isOgg ? 'audio/ogg; codecs=opus' : cleanMime,
+        ptt,
+        ...fwdCtx,
+      }, sendOpts);
+    } else if (isVideo) {
+      sentResult = await sock.sendMessage(jid, {
+        video: mediaBuffer,
+        mimetype: cleanMime || 'video/mp4',
+        caption,
+        ...fwdCtx,
+      }, sendOpts);
     } else {
-      // Everything that is not an image goes as a document, which is what
-      // WhatsApp does for arbitrary files. The previous version only handled
-      // pdf/document and silently sent nothing for anything else.
+      // Everything else goes as a document, which is what WhatsApp does for arbitrary files.
       sentResult = await sock.sendMessage(jid, {
         document: mediaBuffer,
         mimetype: mimeType,
         fileName: fileName || 'Attachment',
         caption,
-      });
+        ...fwdCtx,
+      }, sendOpts);
     }
   } else {
-    sentResult = await sock.sendMessage(jid, { text: caption });
+    sentResult = await sock.sendMessage(jid, { text: caption, ...fwdCtx }, sendOpts);
   }
 
   const messageId = sentResult?.key?.id || `out_${Date.now()}`;
+  const isAiBot = sender === 'ai_bot';
 
-  await whatsappWebRepository.insertMessage(tenantId, {
+  const inserted = await whatsappWebRepository.insertMessage(tenantId, {
     chatId,
     messageId,
     direction: 'outbound',
-    sender: 'agent',
+    sender: isAiBot ? 'ai_bot' : 'agent',
     messageText: caption,
     status: 'sent',
     messageType,
     mediaUrl,
+    mediaFilename: fileName || null,
     // Which team member sent it. A shared inbox that cannot answer that
     // question is not much use to whoever runs the agency.
-    userId,
+    userId: isAiBot ? null : userId,
+    replyToMessageId,
+    quotedSender,
+    quotedText,
+    isForwarded,
   });
 
   // An agent replying is the escalation being handled, so the flag clears here
   // rather than needing a separate "mark as done" step.
   // The chat list needs something readable when only a file was sent.
-  const preview = caption || (messageType === 'image' ? '📷 Photo' : `📄 ${fileName || 'Document'}`);
-  await whatsappWebRepository.recordHumanReplyOnChat(chatId, preview);
+  const preview = caption || mediaPreview(messageType) || `📄 ${fileName || 'Document'}`;
+  if (isAiBot) {
+    await whatsappWebRepository.recordAiReplyOnChat(chatId, preview);
+  } else {
+    await whatsappWebRepository.recordHumanReplyOnChat(chatId, preview);
+  }
+
+  const resolvedMessage = inserted?.message
+    ? { ...inserted.message, media_url: r2Service.resolveMediaUrl(inserted.message.media_url) }
+    : inserted;
+
+  try {
+    const websocketService = require('./websocketService');
+    websocketService.broadcastToTenant(tenantId, {
+      type: 'WHATSAPP_MESSAGE_RECEIVED',
+      chatId,
+      phone,
+      message: resolvedMessage,
+    });
+  } catch {}
 
   // The stored value is a private reference; callers pass this on to browsers.
-  return { messageId, status: 'sent', mediaUrl: r2Service.resolveMediaUrl(mediaUrl), messageType };
+  return {
+    messageId,
+    status: 'sent',
+    mediaUrl: r2Service.resolveMediaUrl(mediaUrl),
+    messageType,
+    message: resolvedMessage,
+  };
+}
+
+/**
+ * Best-effort WhatsApp "Delete for Everyone" over the connected QR socket.
+ */
+async function deleteMessageForEveryone(tenantId, { phone, jid: storedJid, whatsappMessageId, fromMe = true }) {
+  if (!whatsappMessageId) return false;
+  let socketData = activeSockets.get(tenantId);
+  if (!socketData?.sock?.user) {
+    const stored = await whatsappWebRepository.getSession(tenantId);
+    if (stored?.status === 'connected' || stored?.status === 'connecting') {
+      try {
+        await initWhatsAppSession(tenantId);
+      } catch {}
+      socketData = activeSockets.get(tenantId);
+    }
+  }
+  const sock = socketData?.sock;
+  if (!sock?.user) return false;
+
+  const phoneDigits = cleanPhone(phone);
+  const normalizedStored = storedJid ? jidNormalizedUser(storedJid) : '';
+  const storedIsLidForKnownPhone = Boolean(
+    normalizedStored &&
+    isLidUser(normalizedStored) &&
+    phoneDigits.length >= 10 &&
+    phoneDigits.length <= 13 &&
+    phoneDigits !== cleanPhone(normalizedStored.split('@')[0])
+  );
+  const jid = (normalizedStored && !storedIsLidForKnownPhone) ? normalizedStored : getJidFromPhone(phone);
+
+  try {
+    await sock.sendMessage(jid, {
+      delete: {
+        remoteJid: jid,
+        fromMe: Boolean(fromMe),
+        id: String(whatsappMessageId),
+      },
+    });
+    return true;
+  } catch (err) {
+    logger.warn({ err, tenantId, whatsappMessageId }, 'Failed to revoke WhatsApp message for everyone');
+    return false;
+  }
 }
 
 async function disconnectSession(tenantId) {
+  clearReconnectTimer(tenantId);
+  authDisposers.get(tenantId)?.();
+  authDisposers.delete(tenantId);
   const socketData = activeSockets.get(tenantId);
   if (socketData?.sock) {
     try {
       await socketData.sock.logout();
     } catch (e) {}
+    closeSocketQuietly(socketData.sock);
   }
   activeSockets.delete(tenantId);
   whatsappRateLimiter.forget(tenantId);
@@ -1172,10 +1641,50 @@ async function sendAiCatchUpMessage(tenantId, chatId) {
 
     const replyData = await generateAiReplyForChat(tenantId, chat.phone, last.message_text);
     if (replyData.needsHuman) {
-      // The agent handed this to AI, but AI judged it a human's job. Hand it
-      // straight back rather than leaving autopilot on to fail again.
+      // The agent handed this to AI, but AI judged it a human's job. Send any
+      // brief handoff reply and hand it straight back rather than leaving
+      // autopilot on.
+      if (replyData.reply) {
+        let handoffMsgId;
+        if (onCloudApi) {
+          const settingsService = require('./settingsService');
+          const whatsappService = require('./whatsappService');
+          const settings = await settingsService.getSettingsWithSecrets(tenantId);
+          const result = await whatsappService.sendWhatsAppMessage(
+            { phone: chat.phone, bookingId: 'CHAT' }, settings, null, replyData.reply
+          );
+          handoffMsgId = result?.messages?.[0]?.id || `out_${Date.now()}`;
+        } else {
+          const jid = chat.jid || getJidFromPhone(chat.phone);
+          const sentResult = await sock.sendMessage(jid, { text: replyData.reply });
+          handoffMsgId = sentResult?.key?.id || `out_${Date.now()}`;
+        }
+        await whatsappWebRepository.insertMessage(tenantId, {
+          chatId,
+          messageId: handoffMsgId,
+          direction: 'outbound',
+          sender: 'ai_bot',
+          messageText: replyData.reply,
+          status: 'sent',
+        });
+        await whatsappWebRepository.recordAiReplyOnChat(chatId, replyData.reply);
+      }
       await whatsappWebRepository.flagChatForHuman(chatId, 'AI escalated: needs a human');
       logger.warn({ tenantId, chatId }, 'AI declined takeover and escalated back to a human');
+      try {
+        const websocketService = require('./websocketService');
+        websocketService.broadcastToTenant(tenantId, {
+          type: 'WHATSAPP_HUMAN_HANDOFF_TRIGGERED',
+          chatId,
+          phone: chat.phone,
+          customerName: chat.customer_name || 'Customer',
+        });
+        websocketService.broadcastToTenant(tenantId, {
+          type: 'WHATSAPP_MESSAGE_RECEIVED',
+          chatId,
+          needsHuman: true,
+        });
+      } catch (e) {}
       return { sent: false, reason: 'needs_human' };
     }
     if (!replyData.reply) return { sent: false, reason: 'no_reply' };
@@ -1205,6 +1714,20 @@ async function sendAiCatchUpMessage(tenantId, chatId) {
     });
     await whatsappWebRepository.recordAiReplyOnChat(chatId, replyData.reply);
 
+    if (replyData.sendPdfQuotationId) {
+      try {
+        await new Promise((resolve) => setTimeout(resolve, 900));
+        await require('./whatsappSendService').sendQuotationPdf(tenantId, {
+          chat,
+          quotationId: replyData.sendPdfQuotationId,
+          sender: 'ai_bot',
+          caption: '',
+        });
+      } catch (pdfErr) {
+        logger.warn({ err: pdfErr.message, tenantId, chatId, quotationId: replyData.sendPdfQuotationId }, 'Catch-up AI itinerary PDF auto-send failed');
+      }
+    }
+
     logger.info({ tenantId, chatId }, 'AI autopilot sent a catch-up reply on takeover');
     return { sent: true, reply: replyData.reply };
   } finally {
@@ -1213,6 +1736,24 @@ async function sendAiCatchUpMessage(tenantId, chatId) {
     }
     aiPolicy.release(chatId);
   }
+}
+
+/**
+ * Replies to recent waiting customer conversations after "Let AI answer all
+ * existing chats" is turned ON, spaced cleanly through the rate limiter.
+ */
+async function catchUpWaitingChats(tenantId, { limit = 10, hours = 12 } = {}) {
+  const waitingIds = await whatsappWebRepository.listWaitingAiChatIds(tenantId, { limit, hours });
+  let replied = 0;
+  for (const chatId of waitingIds) {
+    try {
+      const res = await sendAiCatchUpMessage(tenantId, chatId);
+      if (res?.sent) replied += 1;
+    } catch (err) {
+      logger.warn({ err, tenantId, chatId }, 'Catch-up AI reply failed for chat');
+    }
+  }
+  return { checked: waitingIds.length, replied };
 }
 
 /**
@@ -1227,10 +1768,10 @@ async function sendAiCatchUpMessage(tenantId, chatId) {
 async function getSessionStatus(tenantId) {
   const dbSession = await whatsappWebRepository.getSession(tenantId);
   const inMemory = activeSockets.get(tenantId);
-  const hasLiveSocket = Boolean(inMemory?.sock?.user);
+  const hasLive = hasLiveSocket(tenantId);
 
   let status;
-  if (hasLiveSocket) {
+  if (hasLive) {
     status = 'connected';
   } else if (inMemory?.status && inMemory.status !== 'connected') {
     // Mid-handshake states the socket itself reported: qrcode, connecting.
@@ -1243,7 +1784,9 @@ async function getSessionStatus(tenantId) {
 
   return {
     status,
-    canSend: hasLiveSocket,
+    canSend: hasLive,
+    linking: Boolean(!hasLive && status === 'connecting' && (inMemory?.paired || dbSession?.status === 'connected')),
+    qrError: !hasLive ? (sessionErrors.get(tenantId) || null) : null,
     qrCode: inMemory?.qr || dbSession?.qr_code_data || null,
     phoneNumber: dbSession?.phone_number || cleanPhone(jidNormalizedUser(inMemory?.sock?.user?.id || '').split('@')[0]) || '',
     connectedAt: dbSession?.connected_at || null,
@@ -1291,6 +1834,9 @@ async function autoInitConnectedSessions() {
  * single deploy - the exact opposite of the point.
  */
 async function shutdownAllSessions() {
+  for (const tenantId of [...reconnectTimers.keys()]) {
+    clearReconnectTimer(tenantId);
+  }
   const tenantIds = [...activeSockets.keys()];
   if (!tenantIds.length) return;
 
@@ -1407,14 +1953,19 @@ async function getConnectionOverview(tenantId) {
 module.exports = {
   // Exported for tests: these decide whether a message is recorded at all.
   extractMessageText,
+  resolveMessageAddressing,
   processInboundMessage,
   rememberAddressBook,
   getConnectionOverview,
   shutdownAllSessions,
   initWhatsAppSession,
   getSessionStatus,
+  hasLiveSocket,
+  hasLiveOrResumableSocket,
   disconnectSession,
   sendManualMessage,
+  deleteMessageForEveryone,
   sendAiCatchUpMessage,
+  catchUpWaitingChats,
   autoInitConnectedSessions,
 };

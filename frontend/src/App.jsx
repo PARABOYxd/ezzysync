@@ -1,5 +1,5 @@
-import React, { Suspense } from 'react';
-import { Routes, Route, Navigate } from 'react-router-dom';
+import React, { Suspense, useEffect } from 'react';
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { Analytics } from '@vercel/analytics/react';
 import ProtectedRoute from './components/layout/ProtectedRoute.jsx';
 import RequirePermission from './components/common/RequirePermission.jsx';
@@ -8,6 +8,7 @@ import DashboardLayout from './layouts/DashboardLayout.jsx';
 import SuperAdminLayout from './layouts/SuperAdminLayout.jsx';
 import PageLoader from './components/common/PageLoader.jsx';
 import lazyPage from './utils/lazyPage.js';
+import { scrollFocusedInputIntoView } from './hooks/useMobileViewport.js';
 
 // Loaded up front: the two pages nearly every visit starts on.
 import Login from './pages/Login.jsx';
@@ -43,9 +44,82 @@ const NotFound = lazyPage(() => import('./pages/NotFound.jsx'));
 const BillingAnalytics = lazyPage(() => import('./pages/BillingAnalytics.jsx'));
 const Expenses = lazyPage(() => import('./pages/Expenses.jsx'));
 
+const ROUTE_TITLES = {
+  '/login': 'Sign in',
+  '/register': 'Register Agency',
+  '/forgot-password': 'Forgot Password',
+  '/reset-password': 'Reset Password',
+  '/admin/login': 'Master Admin Login',
+  '/admin': 'Master Console',
+  '/dashboard': 'Dashboard',
+  '/leads': 'Leads',
+  '/pipeline': 'Pipeline',
+  '/follow-ups': 'Follow-ups',
+  '/bookings': 'Bookings',
+  '/upcoming-trips': 'Upcoming Trips',
+  '/whatsapp-chat': 'WhatsApp Live Chat',
+  '/tour-batches': 'Group Tours',
+  '/invoices': 'Invoices',
+  '/quotations': 'Quotations & Itineraries',
+  '/profile': 'Profile',
+  '/settings': 'Settings',
+  '/hotels': 'Hotels & Stays',
+  '/guide': 'User Guide',
+  '/team': 'Team',
+  '/customers': 'Customers',
+  '/billing': 'Billing & Analytics',
+  '/expenses': 'Expenses',
+};
+
+function RouteTitleSync() {
+  const { pathname } = useLocation();
+  useEffect(() => {
+    let title = ROUTE_TITLES[pathname];
+    if (!title) {
+      if (pathname.startsWith('/customers/')) title = 'Customer Profile';
+      else if (pathname.startsWith('/quote-preview/')) title = 'Itinerary Quote';
+      else title = 'Travel CRM';
+    }
+    document.title = `${title} — EzzySync`;
+  }, [pathname]);
+  return null;
+}
+
+function MobileKeyboardSync() {
+  useEffect(() => {
+    const vv = typeof window !== 'undefined' ? window.visualViewport : null;
+    const sync = () => {
+      if (typeof document === 'undefined') return;
+      if (vv && window.innerWidth < 768) {
+        document.documentElement.style.setProperty('--app-vvh', `${Math.round(vv.height)}px`);
+        document.documentElement.style.setProperty('--app-vv-top', `${Math.max(0, Math.round(vv.offsetTop))}px`);
+      } else {
+        document.documentElement.style.removeProperty('--app-vvh');
+        document.documentElement.style.removeProperty('--app-vv-top');
+      }
+    };
+    const onFocusIn = (e) => scrollFocusedInputIntoView(e);
+
+    sync();
+    vv?.addEventListener('resize', sync);
+    vv?.addEventListener('scroll', sync);
+    window.addEventListener('resize', sync);
+    document.addEventListener('focusin', onFocusIn);
+    return () => {
+      vv?.removeEventListener('resize', sync);
+      vv?.removeEventListener('scroll', sync);
+      window.removeEventListener('resize', sync);
+      document.removeEventListener('focusin', onFocusIn);
+    };
+  }, []);
+  return null;
+}
+
 export default function App() {
   return (
     <>
+      <RouteTitleSync />
+      <MobileKeyboardSync />
       {/* Pages inside the CRM layout suspend inside the layout's own boundary,
           so the sidebar stays put; this one covers the standalone pages. */}
       <Suspense fallback={<PageLoader fullScreen />}>

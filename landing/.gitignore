@@ -44,3 +44,6 @@ next-env.d.ts
 # Search Console service-account key - never commit
 gsc-key.json
 *-service-account*.json
+
+# Local QA screenshots: never commit (real images belong in public/)
+/*.png

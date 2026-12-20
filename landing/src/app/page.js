@@ -5,7 +5,6 @@ import WorksWith from "../components/home/WorksWith";
 import Problem from "../components/sections/Problem";
 import FeatureZigZag from "../components/sections/FeatureZigZag";
 import FlowDiagram from "../components/sections/FlowDiagram";
-import Stats from "../components/home/Stats";
 import WhoItsFor from "../components/home/WhoItsFor";
 import Testimonials from "../components/sections/Testimonials";
 import ComparisonMatrix from "../components/sections/ComparisonMatrix";
@@ -25,7 +24,7 @@ import { withSeo } from "@/lib/seoOverrides";
 
 const HOME_TITLE = "Travel CRM for Travel Agencies & Tour Operators | EzzySync";
 const HOME_DESCRIPTION =
-  "Travel CRM for Indian agencies and tour operators: WhatsApp leads, day-wise itineraries, GST quotes and payment tracking in one place. Start a free trial.";
+  "Travel CRM for Indian agencies and tour operators: WhatsApp leads, day-wise itineraries, branded quotes and payment tracking in one place. Start a free trial.";
 
 export const metadata = withSeo("/", {
   title: HOME_TITLE,
@@ -46,6 +45,7 @@ export const metadata = withSeo("/", {
 // landingData for the other pages; the FAQPage JSON-LD below must match what
 // is actually rendered, so both read from this subset.
 const HOME_FAQ_QUESTIONS = [
+  "What is EzzySync?",
   "Can I import my existing Excel leads?",
   "Can multiple team members use EzzySync?",
   "Can I connect my WhatsApp Business number?",
@@ -81,14 +81,14 @@ export default function Home() {
       "operatingSystem": "Web",
       "url": SITE_URL,
       "featureList": [
-        "Official Meta WhatsApp Cloud API integration",
+        "Shared WhatsApp inbox (QR Web & Cloud API)",
         "Day-wise travel itinerary builder with PDF",
-        "GST quotations and invoices (SAC 998555)",
+        "Branded quotations and invoices with agency GSTIN",
         "Lead management and follow-up pipeline",
         "Hotel and driver service vouchers",
-        "Razorpay milestone payment sync"
+        "Advance and balance payment ledger"
       ],
-      "description": "Travel CRM software for tour operators and travel agents in India. Capture WhatsApp leads, generate day-wise itineraries, issue GST quotations, and track bookings.",
+      "description": "Travel CRM software for tour operators and travel agents in India. Capture WhatsApp leads, generate day-wise itineraries, issue branded quotations, and track bookings.",
       "offers": {
         "@type": "AggregateOffer",
         "priceCurrency": "INR",
@@ -120,15 +120,14 @@ export default function Home() {
         dangerouslySetInnerHTML={{ __html: JSON.stringify(pageJsonLd) }}
       />
       <Navbar crmUrl={crmUrl} />
-      <main>
+      <main id="main" tabIndex={-1}>
         <HomeHero crmUrl={crmUrl} />
+        <Testimonials />
         <WorksWith />
         <Problem />
         <FeatureZigZag />
         <FlowDiagram />
-        <Stats />
         <WhoItsFor />
-        <Testimonials />
         <ComparisonMatrix />
         <FreeItineraryTeaser />
         <Pricing crmUrl={crmUrl} />
@@ -138,8 +137,6 @@ export default function Home() {
         <FinalCta crmUrl={crmUrl} />
       </main>
       <Footer crmUrl={crmUrl} />
-      {/* Keeps the footer clear of the mobile sticky CTA bar */}
-      <div className="md:hidden h-20 bg-ink-900" aria-hidden="true" />
       <StickyWidgets crmUrl={crmUrl} />
     </div>
   );

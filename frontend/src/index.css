@@ -74,8 +74,8 @@
   body {
     color: var(--text-main);
     background: var(--bg-page);
-    @apply antialiased;
-    font-family: 'Inter', ui-sans-serif, system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: auto;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Roboto', 'Segoe UI', ui-sans-serif, system-ui, sans-serif;
     font-size: 14px;
   }
   
@@ -98,9 +98,9 @@
     @apply bg-[var(--bg-card)] rounded-xl border border-[var(--border)] p-4 shadow-sm;
   }
 
-  /* Buttons: 8px radius, locks width if loading */
+  /* Buttons: compact on mobile, 40px on desktop */
   .btn {
-    @apply inline-flex items-center justify-center gap-2 rounded-[var(--radius-btn)] h-10 px-4 text-sm font-semibold transition
+    @apply inline-flex items-center justify-center gap-1.5 sm:gap-2 rounded-[var(--radius-btn)] h-9 sm:h-10 px-3 sm:px-4 text-xs sm:text-sm font-semibold transition
       disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none;
   }
   .btn-primary {
@@ -118,6 +118,7 @@
     height: 22px;
     font-size: 11px;
     font-weight: 500;
+    line-height: 1;
     border-radius: var(--radius-badge);
     @apply inline-flex items-center px-2.5;
   }
@@ -130,16 +131,16 @@
   .badge-lost { @apply badge-tint bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400; }
   .badge-hot { @apply badge-tint bg-rose-50 dark:bg-rose-950/20 text-rose-600 dark:text-rose-400; }
 
-  /* Input fields: 40px height */
+  /* Input fields: compact 36px on mobile, 40px on desktop */
   .input {
-    @apply w-full h-10 rounded-[var(--radius-badge)] border border-[var(--border)] px-3 text-sm bg-[var(--bg-card)] dark:bg-zinc-950 text-slate-800 dark:text-zinc-200
-      transition focus:outline-none placeholder:text-slate-400 dark:placeholder:text-zinc-500;
+    @apply w-full h-9 sm:h-10 rounded-[var(--radius-badge)] border border-[var(--border)] px-2.5 sm:px-3 text-[13px] sm:text-sm bg-[var(--bg-card)] dark:bg-zinc-950 text-slate-800 dark:text-zinc-200
+      transition focus:outline-none placeholder:text-xs placeholder:text-slate-400 dark:placeholder:text-zinc-500;
   }
   textarea.input {
-    @apply h-auto min-h-[80px] py-2;
+    @apply h-auto min-h-[76px] sm:min-h-[80px] py-2;
   }
   .label {
-    @apply block text-sm font-medium text-slate-700 dark:text-zinc-300 mb-1.5;
+    @apply block text-xs sm:text-[13px] font-medium text-slate-700 dark:text-zinc-300 mb-1 sm:mb-1.5;
   }
 }
 
@@ -225,4 +226,19 @@ input::-webkit-date-and-time-value {
 }
 .mb-safe {
   margin-bottom: env(safe-area-inset-bottom, 0.75rem);
+}
+
+@media (max-width: 767px) {
+  input,
+  textarea,
+  select {
+    scroll-margin-top: 4.5rem;
+    scroll-margin-bottom: 6rem;
+  }
+
+  .fixed.inset-0 {
+    top: var(--app-vv-top, 0px);
+    height: var(--app-vvh, 100dvh);
+    bottom: auto;
+  }
 }

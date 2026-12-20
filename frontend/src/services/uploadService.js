@@ -10,6 +10,7 @@ export async function uploadFile(file) {
   formData.append('file', file);
   const { data } = await api.post('/upload', formData, {
     headers: { 'Content-Type': 'multipart/form-data' },
+    timeout: 90000,
   });
   return data.url;
 }

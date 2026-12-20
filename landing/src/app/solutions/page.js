@@ -8,30 +8,55 @@ import { getCrmUrl } from "@/lib/crmUrl";
 import { solutionPages } from "@/content/seoPages";
 import { SITE_URL } from "@/lib/siteLinks";
 import { withSeo } from "@/lib/seoOverrides";
+import FAQ from "@/components/sections/FAQ";
+import { ProseSection, WorkedExample, plainText } from "@/components/seo/DeepDive";
+import { pageDepth } from "@/content/pageDepth";
+
+const depth = pageDepth["/solutions"];
 
 export const metadata = withSeo("/solutions", {
-  title: "Travel CRM for Agencies, Tour Operators & Consultants | EzzySync",
+  title: "Travel CRM for Agencies, Tour Operators & DMCs | EzzySync",
   description:
     "See how EzzySync fits your kind of travel business — retail travel agencies, tour operators and DMCs, independent consultants, and small teams.",
   alternates: { canonical: "/solutions" },
+  openGraph: {
+    title: "Travel CRM for Agencies, Tour Operators & DMCs | EzzySync",
+    description:
+      "See how EzzySync fits your kind of travel business — retail travel agencies, tour operators and DMCs, independent consultants, and small teams.",
+    url: "https://www.ezzysync.com/solutions",
+    type: "website",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Travel CRM for Agencies, Tour Operators & DMCs | EzzySync",
+    description:
+      "See how EzzySync fits your kind of travel business — retail travel agencies, tour operators and DMCs, independent consultants, and small teams.",
+  },
 });
 
 export default function SolutionsPage() {
   const crmUrl = getCrmUrl();
-  const breadcrumb = {
-    "@context": "https://schema.org",
-    "@type": "BreadcrumbList",
-    itemListElement: [
-      { "@type": "ListItem", position: 1, name: "Home", item: `${SITE_URL}/` },
-      { "@type": "ListItem", position: 2, name: "Solutions", item: `${SITE_URL}/solutions` },
-    ],
-  };
+  const breadcrumb = [
+    {
+      "@context": "https://schema.org",
+      "@type": "BreadcrumbList",
+      itemListElement: [
+        { "@type": "ListItem", position: 1, name: "Home", item: `${SITE_URL}/` },
+        { "@type": "ListItem", position: 2, name: "Solutions", item: `${SITE_URL}/solutions` },
+      ],
+    },
+    {
+      "@context": "https://schema.org",
+      "@type": "FAQPage",
+      mainEntity: depth.faqs.map((f) => ({ "@type": "Question", name: f.q, acceptedAnswer: { "@type": "Answer", text: plainText(f.a) } })),
+    },
+  ];
 
   return (
     <div className="min-h-screen bg-paper text-ink-900 font-sans">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumb) }} />
       <Navbar crmUrl={crmUrl} />
-      <main>
+      <main id="main" tabIndex={-1}>
         <PageHero
           code="Who it's for"
           label="Solutions"
@@ -56,6 +81,10 @@ export default function SolutionsPage() {
           ))}
         </ul>
         </div>
+        <ProseSection label="(01) Which fits" title={depth.story.problemTitle} paragraphs={depth.story.problem} className="section-y border-t border-line" />
+        <ProseSection label="(02) In practice" title={depth.story.workflowTitle} paragraphs={depth.story.workflow} className="section-y border-t border-line" />
+        <WorkedExample example={depth.example} label="(03) Worked example" />
+        <FAQ items={depth.faqs} heading="Questions" index="04" bgClass="border-t border-line" />
       </main>
       <Footer crmUrl={crmUrl} />
     </div>

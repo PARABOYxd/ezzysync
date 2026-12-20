@@ -14,7 +14,17 @@ describe('Duplicate enquiry guard', () => {
 
   it('refuses a second open lead for the same number, naming the existing one', async () => {
     const first = await leadService.createLead(tenant.tenantId, { customerName: 'Asha', phone: '9876500101' }, 'agent');
+    expect(first.phone).toBe('+919876500101');
     const err = await leadService.createLead(tenant.tenantId, { customerName: 'Asha 2', phone: '+91 98765 00101' }, 'agent').catch((e) => e);
+
+    expect(err.status).toBe(409);
+    expect(err.details.existingLead.leadId).toBe(first.leadId);
+  });
+
+  it('normalizes +91 60000 00001 and blocks bare 6000000001 as a duplicate open lead', async () => {
+    const first = await leadService.createLead(tenant.tenantId, { customerName: 'Rishab', phone: '+91 60000 00001' }, 'agent');
+    expect(first.phone).toBe('+916000000001');
+    const err = await leadService.createLead(tenant.tenantId, { customerName: 'Rishab 2', phone: '6000000001' }, 'agent').catch((e) => e);
 
     expect(err.status).toBe(409);
     expect(err.details.existingLead.leadId).toBe(first.leadId);

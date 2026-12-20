@@ -1,4 +1,6 @@
 const { query } = require('../config/db');
+const { appendDepartureDateFilter } = require('../utils/departureFilterSql');
+const { escapeLike, buildTokenPredicate, canonicalPhone, phoneLast10 } = require('../utils/sqlSearch');
 
 // Deleted leads are soft-deleted, so without the filter a "deleted" lead kept
 // opening from its own URL, and could still be edited, converted, claimed or
@@ -16,8 +18,8 @@ async function insertLead(tenantId, leadId, data, now, createdBy, customerId) {
     `INSERT INTO leads (
        tenant_id, lead_id, customer_id, customer_name, email, phone, interest, source, stage,
        assigned_to, notes, next_follow_up_date, created_by, created_at, updated_at, deleted,
-       departure_date, travelers
-     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,FALSE,$16,$17)
+       departure_date, travelers, budget, custom_fields, lead_sheet_id, source_record_id
+     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,FALSE,$16,$17,$18,$19::jsonb,$20,$21)
      RETURNING *`,
     [
       tenantId, leadId, customerId || null, data.customerName, data.email || '', data.phone,
@@ -25,6 +27,8 @@ async function insertLead(tenantId, leadId, data, now, createdBy, customerId) {
       data.assignedTo || '', data.notes || '', data.nextFollowUpDate || null,
       createdBy || '', now, now,
       data.departureDate || '', data.travelers ? Number(data.travelers) : null,
+      data.budget || '', JSON.stringify(data.customFields || {}),
+      data.leadSheetId || null, data.sourceRecordId || '',
     ]
   );
   return rows[0];
@@ -36,29 +40,68 @@ async function updateLead(tenantId, leadId, merged, updatedAt, customerId) {
        customer_name = $1, email = $2, phone = $3, interest = $4, source = $5, stage = $6,
        assigned_to = $7, notes = $8, next_follow_up_date = $9, updated_at = $10, deleted = $11,
        converted_booking_id = $12, customer_id = COALESCE($13, customer_id),
-       departure_date = $14, travelers = $15
-     WHERE tenant_id = $16 AND lead_id = $17
+       departure_date = $14, travelers = $15, budget = $16, custom_fields = $17::jsonb
+     WHERE tenant_id = $18 AND lead_id = $19
      RETURNING *`,
     [
       merged.customerName, merged.email || '', merged.phone, merged.interest || '', merged.source || 'Manual',
       merged.stage || 'New', merged.assignedTo || '', merged.notes || '', merged.nextFollowUpDate || null,
       updatedAt, !!merged.deleted, merged.convertedBookingId || null, customerId,
       merged.departureDate || '', merged.travelers ? Number(merged.travelers) : null,
+      merged.budget || '', JSON.stringify(merged.customFields || {}),
       tenantId, leadId,
     ]
   );
   return rows[0];
 }
 
-async function listLeadsPaged(params) {
-  const {
-    tenantId, page = 1, limit = 10, search = '', stage = '', stages = '', priority = '', assignedTo = '', sort = 'newest', includeDeleted = false,
-    createdFrom = '', createdTo = '', departureDate = '', tripName = '',
-  } = params;
+function istDepartureWindowBounds(windowKey) {
+  const key = String(windowKey || '').trim().toLowerCase();
+  if (!key) return null;
+  const istNow = new Date(Date.now() + 330 * 60 * 1000);
+  const iso = (d) => d.toISOString().slice(0, 10);
+  const addDays = (d, n) => {
+    const copy = new Date(d.getTime());
+    copy.setUTCDate(copy.getUTCDate() + n);
+    return copy;
+  };
+  if (key === 'next_7_days') {
+    return { from: iso(istNow), to: iso(addDays(istNow, 7)) };
+  }
+  if (key === 'this_weekend') {
+    const dow = istNow.getUTCDay();
+    if (dow === 0) return { from: iso(istNow), to: iso(istNow) };
+    if (dow === 6) return { from: iso(istNow), to: iso(addDays(istNow, 1)) };
+    if (dow === 5) return { from: iso(istNow), to: iso(addDays(istNow, 2)) };
+    return { from: iso(addDays(istNow, 5 - dow)), to: iso(addDays(istNow, 7 - dow)) };
+  }
+  return null;
+}
 
+function leadOrderSql(sort) {
+  if (sort === 'oldest') return 'ORDER BY created_at ASC, id ASC';
+  if (sort === 'departure_asc') {
+    return `ORDER BY
+      CASE
+        WHEN departure_date ~ '^\\d{4}-\\d{2}-\\d{2}' AND LEFT(departure_date, 10) >= to_char((now() AT TIME ZONE 'Asia/Kolkata')::date, 'YYYY-MM-DD') THEN 0
+        WHEN departure_date ~ '^\\d{4}-\\d{2}-\\d{2}' THEN 1
+        ELSE 2
+      END ASC,
+      NULLIF(LEFT(departure_date, 10), '') ASC NULLS LAST,
+      created_at DESC,
+      id DESC`;
+  }
+  return 'ORDER BY created_at DESC, id DESC';
+}
+
+function buildLeadFilterClause({
+  tenantId, search = '', stage = '', stages = '', priority = '', assignedTo = '', includeDeleted = false,
+  createdFrom = '', createdTo = '', departureDate = '', departureFrom = '', departureTo = '', tripName = '',
+  missingTrip = false, missingDate = false, departureWindow = '',
+}) {
   const values = [tenantId];
   let paramIndex = 2;
-  let whereClauses = ['tenant_id = $1'];
+  const whereClauses = ['tenant_id = $1'];
 
   if (!includeDeleted) whereClauses.push('deleted = FALSE');
 
@@ -76,22 +119,55 @@ async function listLeadsPaged(params) {
       values.push(stageFilter);
     }
   }
-  if (departureDate) {
-    whereClauses.push(`(departure_date = $${paramIndex} OR departure_date LIKE $${paramIndex} || '%')`);
-    values.push(departureDate);
-    paramIndex++;
+
+  const depWin = String(departureWindow || '').trim().toLowerCase();
+  const win = istDepartureWindowBounds(depWin);
+  const isPastWin = depWin === 'past';
+  if ((win || isPastWin) && !stageFilter) {
+    whereClauses.push("stage NOT IN ('Won', 'Lost', 'Future Plan')");
   }
+
+  if (isPastWin) {
+    whereClauses.push(
+      "departure_date ~ '^\\d{4}-\\d{2}-\\d{2}' AND LEFT(departure_date, 10) < to_char((now() AT TIME ZONE 'Asia/Kolkata')::date, 'YYYY-MM-DD')"
+    );
+  }
+
+  const prevLen = values.length;
+  appendDepartureDateFilter({
+    columnExpr: 'departure_date',
+    whereClauses,
+    values,
+    departureDate,
+    departureFrom: departureFrom || win?.from || '',
+    departureTo: departureTo || win?.to || '',
+  });
+  paramIndex += values.length - prevLen;
+
+  const isTrue = (v) => v === true || v === 'true' || v === '1';
+  const wantMissingTrip = isTrue(missingTrip);
+  const wantMissingDate = isTrue(missingDate);
+  if (wantMissingTrip && wantMissingDate) {
+    whereClauses.push(
+      "(COALESCE(TRIM(interest), '') = '' OR NOT (COALESCE(departure_date, '') ~ '^\\d{4}-\\d{2}-\\d{2}'))"
+    );
+  } else if (wantMissingTrip) {
+    whereClauses.push("COALESCE(TRIM(interest), '') = ''");
+  } else if (wantMissingDate) {
+    whereClauses.push("NOT (COALESCE(departure_date, '') ~ '^\\d{4}-\\d{2}-\\d{2}')");
+  }
+
   if (tripName && tripName.trim()) {
-    whereClauses.push(`interest ILIKE $${paramIndex++}`);
-    values.push(`%${tripName.trim()}%`);
+    whereClauses.push(`interest ILIKE $${paramIndex++} ESCAPE '\\'`);
+    values.push(`%${escapeLike(tripName.trim())}%`);
   }
   if (priority) {
     whereClauses.push(`priority = $${paramIndex++}`);
     values.push(priority);
   }
   if (assignedTo) {
-    whereClauses.push(`assigned_to ILIKE $${paramIndex++}`);
-    values.push(`%${assignedTo}%`);
+    whereClauses.push(`assigned_to ILIKE $${paramIndex++} ESCAPE '\\'`);
+    values.push(`%${escapeLike(assignedTo)}%`);
   }
   if (createdFrom) {
     whereClauses.push(`created_at::date >= $${paramIndex++}::date`);
@@ -104,15 +180,26 @@ async function listLeadsPaged(params) {
   if (search && search.trim()) {
     const tokens = search.trim().split(/\s+/).filter(Boolean);
     const searchTarget = "CONCAT_WS(' ', customer_name, lead_id, email, phone, interest, notes, assigned_to)";
-    const searchConditions = tokens.map((token) => {
-      values.push(`%${token}%`);
-      return `${searchTarget} ILIKE $${paramIndex++}`;
-    });
+    const searchConditions = tokens.map((token) =>
+      buildTokenPredicate({
+        token,
+        searchTarget,
+        phoneExpr: 'phone',
+        values,
+        nextParamIndex: () => paramIndex++,
+      })
+    );
     whereClauses.push(`(${searchConditions.join(' AND ')})`);
   }
 
-  const whereSql = whereClauses.join(' AND ');
-  const orderSql = sort === 'oldest' ? 'ORDER BY created_at ASC' : 'ORDER BY created_at DESC';
+  return { whereSql: whereClauses.join(' AND '), values, paramIndex };
+}
+
+async function listLeadsPaged(params) {
+  const { page = 1, limit = 10, sort = 'newest' } = params;
+  const { whereSql, values, paramIndex: nextIdx } = buildLeadFilterClause(params);
+  let paramIndex = nextIdx;
+  const orderSql = leadOrderSql(sort);
 
   const countRes = await query(`SELECT COUNT(*)::int as count FROM leads WHERE ${whereSql}`, values);
   const totalCount = countRes.rows[0]?.count || 0;
@@ -131,13 +218,67 @@ async function listLeadsPaged(params) {
   return { leads: rows, totalCount };
 }
 
+/**
+ * Returns unique-phone broadcast candidates matching active lead filters
+ * (preserving order, skipping invalid/duplicate phones, never skipping opted_out).
+ */
+async function listBroadcastCandidates(tenantId, params = {}, { cap = 200 } = {}) {
+  const safeCap = Math.min(Math.max(1, Number.parseInt(cap, 10) || 200), 200);
+  const { whereSql, values } = buildLeadFilterClause({ ...params, tenantId });
+  const orderSql = leadOrderSql(params.sort);
+
+  const { rows } = await query(
+    `SELECT lead_id, customer_name, phone, interest, assigned_to
+     FROM leads
+     WHERE ${whereSql}
+     ${orderSql}
+     LIMIT 5000`,
+    values
+  );
+
+  const seenPhones = new Set();
+  const uniqueLeads = [];
+  let duplicatesRemoved = 0;
+  let missingPhoneSkipped = 0;
+
+  for (const r of rows) {
+    const digits = String(r.phone || '').replace(/\D/g, '');
+    if (digits.length < 7) {
+      missingPhoneSkipped += 1;
+      continue;
+    }
+    const phoneKey = digits.length >= 10 ? digits.slice(-10) : digits;
+    if (seenPhones.has(phoneKey)) {
+      duplicatesRemoved += 1;
+      continue;
+    }
+    seenPhones.add(phoneKey);
+    uniqueLeads.push({
+      leadId: r.lead_id,
+      customerName: r.customer_name || '',
+      phone: r.phone || '',
+      interest: r.interest || '',
+      assignedTo: r.assigned_to || '',
+    });
+  }
+
+  return {
+    leads: uniqueLeads.slice(0, safeCap),
+    totalMatched: rows.length,
+    uniquePhoneCount: uniqueLeads.length,
+    duplicatesRemoved,
+    missingPhoneSkipped,
+    capped: uniqueLeads.length > safeCap,
+  };
+}
+
 /** All non-deleted leads grouped by stage, for the Kanban pipeline (Phase 3). */
 async function listLeadsForPipeline(tenantId, assignedTo) {
   let queryStr = `SELECT * FROM leads WHERE tenant_id = $1 AND deleted = FALSE`;
   const params = [tenantId];
   if (assignedTo) {
-    queryStr += ` AND assigned_to ILIKE $2`;
-    params.push(`%${assignedTo}%`);
+    queryStr += ` AND assigned_to ILIKE $2 ESCAPE '\\'`;
+    params.push(`%${escapeLike(assignedTo)}%`);
   }
   queryStr += ` ORDER BY created_at DESC`;
   const { rows } = await query(queryStr, params);
@@ -177,6 +318,11 @@ async function insertFollowUp(tenantId, leadIdText, note, activityType, nextFoll
     throw err;
   }
   const leadUuid = lRows[0].id;
+
+  if (nextFollowUpDate) {
+    const followUpRepository = require('./followUpRepository');
+    await followUpRepository.supersedePendingScheduledFollowUps(tenantId, { leadUuid });
+  }
 
   const { rows: fRows } = await query(
     `INSERT INTO follow_up_logs (tenant_id, lead_id, note, activity_type, next_follow_up_date, created_by)
@@ -256,24 +402,38 @@ async function insertInstagramLead(tenantId, leadId, customerName, phone, notes,
 /** Whether any (non-deleted) lead already exists for this phone - used to
  * guard auto-creating a duplicate lead from an inbound WhatsApp message. */
 async function existsByPhone(tenantId, phone) {
+  const canonical = canonicalPhone(phone);
+  const last10 = phoneLast10(phone);
+  if (!canonical) return false;
   const { rows } = await query(
-    `SELECT lead_id FROM leads WHERE tenant_id = $1 AND (phone = $2 OR phone LIKE $3) AND deleted = FALSE LIMIT 1`,
-    [tenantId, phone, `%${phone}`]
+    `SELECT lead_id FROM leads
+     WHERE tenant_id = $1 AND deleted = FALSE
+       AND (
+         phone = $2
+         OR ($3 <> '' AND length($3) >= 7 AND RIGHT(regexp_replace(COALESCE(phone, ''), '[^0-9]', '', 'g'), 10) = $3)
+       )
+     LIMIT 1`,
+    [tenantId, canonical, last10]
   );
   return rows.length > 0;
 }
 
-/** An open enquiry (not Won/Lost) for the same number, compared on the last 10
- * digits so "+91 98765 43210" and "9876543210" are recognised as one person. */
+/** An open enquiry (not Won/Lost) for the same number, compared on canonical
+ * +91XXXXXXXXXX phone as well as last 10 digits so "+91 98765 43210" and
+ * "9876543210" are recognised as one person. */
 async function findActiveByPhone(tenantId, phone) {
-  const digits = String(phone || '').replace(/\D/g, '').slice(-10);
-  if (digits.length < 7) return null;
+  const canonical = canonicalPhone(phone);
+  const last10 = phoneLast10(phone);
+  if (!canonical || last10.length < 7) return null;
   const { rows } = await query(
     `SELECT * FROM leads
      WHERE tenant_id = $1 AND deleted = FALSE AND stage NOT IN ('Won', 'Lost')
-       AND regexp_replace(phone, '\\D', '', 'g') LIKE $2
+       AND (
+         phone = $2
+         OR ($3 <> '' AND RIGHT(regexp_replace(COALESCE(phone, ''), '[^0-9]', '', 'g'), 10) = $3)
+       )
      ORDER BY created_at DESC LIMIT 1`,
-    [tenantId, `%${digits}`]
+    [tenantId, canonical, last10]
   );
   return rows[0] || null;
 }
@@ -282,21 +442,21 @@ async function findActiveByPhone(tenantId, phone) {
  * details an AI conversation confidently extracted. Same match rule as
  * existsByPhone, so it finds the same record that guard already found. */
 async function findByPhone(tenantId, phone) {
-  const rawDigits = String(phone || '').replace(/\D+/g, '');
-  const last10 = rawDigits.slice(-10);
+  const canonical = canonicalPhone(phone);
+  const last10 = phoneLast10(phone);
+  if (!canonical) return null;
   const { rows } = await query(
     `SELECT * FROM leads
      WHERE tenant_id = $1
        AND deleted = FALSE
        AND (
          phone = $2
-         OR phone LIKE '%' || $2
-         OR $2 LIKE '%' || phone
-         OR ($3 <> '' AND regexp_replace(phone, '\\D', '', 'g') LIKE '%' || $3)
+         OR phone = $4
+         OR ($3 <> '' AND length($3) >= 7 AND RIGHT(regexp_replace(COALESCE(phone, ''), '[^0-9]', '', 'g'), 10) = $3)
        )
      ORDER BY created_at DESC
      LIMIT 1`,
-    [tenantId, phone, last10]
+    [tenantId, canonical, last10, String(phone || '').trim()]
   );
   return rows[0] || null;
 }
@@ -321,6 +481,8 @@ async function recomputeAllPriorities() {
   const { rowCount } = await query(`
     UPDATE leads
     SET priority = CASE
+      WHEN stage = 'Future Plan'
+        THEN 'Cold'
       WHEN departure_date ~ '^\\d{4}-\\d{2}-\\d{2}$'
         AND departure_date::date >= CURRENT_DATE
         AND departure_date::date <= CURRENT_DATE + INTERVAL '7 days'
@@ -393,24 +555,103 @@ async function bulkInsertLeads(tenantId, leads, createdBy) {
       lead.interest || '', lead.source || 'Excel Import', lead.stage || 'New', lead.assignedTo || '',
       lead.notes || '', lead.createdAt || new Date().toISOString(), lead.departureDate || '',
       lead.travelers !== null && lead.travelers !== undefined ? Number(lead.travelers) : null,
+      lead.budget || '', JSON.stringify(lead.customFields || {}),
+      lead.leadSheetId || null, lead.sourceRecordId || '',
     ];
     const first = values.length + 1;
     values.push(...cells);
     const p = (offset) => `$${first + offset}`;
     return `($1,${p(0)},${p(1)},${p(2)},${p(3)},${p(4)},${p(5)},${p(6)},${p(7)},${p(8)},${p(9)},$2,`
-      + `${p(10)}::timestamptz,${p(10)}::timestamptz,FALSE,${p(11)},${p(12)})`;
+      + `${p(10)}::timestamptz,${p(10)}::timestamptz,FALSE,${p(11)},${p(12)},${p(13)},${p(14)}::jsonb,${p(15)},${p(16)})`;
   });
 
   const { rows } = await query(
     `INSERT INTO leads (
        tenant_id, lead_id, customer_id, customer_name, email, phone, interest, source, stage,
-       assigned_to, notes, created_by, created_at, updated_at, deleted, departure_date, travelers
+       assigned_to, notes, created_by, created_at, updated_at, deleted, departure_date, travelers,
+       budget, custom_fields, lead_sheet_id, source_record_id
      ) VALUES ${placeholders.join(',')}
      ON CONFLICT (tenant_id, lead_id) DO NOTHING
      RETURNING *`,
     values
   );
   return rows;
+}
+
+/**
+ * Existing active leads indexed by normalized 10-digit phone key so duplicate
+ * handling ('update') can update existing records instead of duplicating them.
+ */
+async function listActiveByPhoneKey(tenantId) {
+  const { rows } = await query(
+    `SELECT *, RIGHT(regexp_replace(phone, '[^0-9]', '', 'g'), 10) AS phone_key
+     FROM leads
+     WHERE tenant_id = $1 AND deleted = FALSE AND phone IS NOT NULL AND phone <> ''
+     ORDER BY created_at DESC`,
+    [tenantId]
+  );
+  const byKey = new Map();
+  for (const r of rows) {
+    if (r.phone_key && !byKey.has(r.phone_key)) byKey.set(r.phone_key, r);
+  }
+  return byKey;
+}
+
+/** Existing leads from a specific sheet keyed by source_record_id. */
+async function listBySheetId(tenantId, sheetId) {
+  const { rows } = await query(
+    `SELECT * FROM leads
+     WHERE tenant_id = $1 AND lead_sheet_id = $2 AND deleted = FALSE AND source_record_id <> ''`,
+    [tenantId, sheetId]
+  );
+  const byRecord = new Map();
+  for (const r of rows) {
+    byRecord.set(r.source_record_id, r);
+  }
+  return byRecord;
+}
+
+/** Updates non-empty lead details in-place when duplicateAction === 'update'. */
+async function updateImportedLead(tenantId, id, patch) {
+  const { rows } = await query(
+    `UPDATE leads SET
+       customer_name = COALESCE(NULLIF($3, ''), customer_name),
+       email = COALESCE(NULLIF($4, ''), email),
+       interest = COALESCE(NULLIF($5, ''), interest),
+       departure_date = COALESCE(NULLIF($6, ''), departure_date),
+       travelers = COALESCE($7, travelers),
+       budget = COALESCE(NULLIF($8, ''), budget),
+       custom_fields = CASE
+         WHEN $9::jsonb = '{}'::jsonb THEN custom_fields
+         ELSE COALESCE(custom_fields, '{}'::jsonb) || $9::jsonb
+       END,
+       notes = CASE
+         WHEN $10 = '' THEN notes
+         WHEN notes = '' THEN $10
+         WHEN POSITION($10 IN notes) > 0 THEN notes
+         ELSE LEFT(notes || E'\n' || $10, 2000)
+       END,
+       lead_sheet_id = COALESCE($11, lead_sheet_id),
+       source_record_id = COALESCE(NULLIF($12, ''), source_record_id),
+       updated_at = now()
+     WHERE tenant_id = $1 AND id = $2
+     RETURNING *`,
+    [
+      tenantId,
+      id,
+      patch.customerName === 'Imported Lead' ? '' : (patch.customerName || ''),
+      patch.email || '',
+      patch.interest || '',
+      patch.departureDate || '',
+      patch.travelers !== null && patch.travelers !== undefined ? Number(patch.travelers) : null,
+      patch.budget || '',
+      JSON.stringify(patch.customFields || {}),
+      patch.notes || '',
+      patch.leadSheetId || null,
+      patch.sourceRecordId || '',
+    ]
+  );
+  return rows[0] || null;
 }
 
 /** One timeline entry per imported lead, so an imported lead has a history like any other. */
@@ -428,11 +669,125 @@ async function bulkInsertFollowUps(tenantId, entries) {
   );
 }
 
+function nonLeadPhoneKey(phone) {
+  const digits = String(phone || '').replace(/\D/g, '');
+  if (digits.length >= 10) return digits.slice(-10);
+  if (digits.length >= 7) return digits;
+  return String(phone || '').trim().toLowerCase();
+}
+
+async function isNonLeadPhone(tenantId, phone) {
+  const key = nonLeadPhoneKey(phone);
+  if (!key) return false;
+  const { rows } = await query(
+    `SELECT 1 FROM whatsapp_non_leads WHERE tenant_id = $1 AND phone_key = $2 LIMIT 1`,
+    [tenantId, key]
+  );
+  return rows.length > 0;
+}
+
+async function getNonLeadByPhone(tenantId, phone) {
+  const key = nonLeadPhoneKey(phone);
+  if (!key) return null;
+  const { rows } = await query(
+    `SELECT * FROM whatsapp_non_leads WHERE tenant_id = $1 AND phone_key = $2 LIMIT 1`,
+    [tenantId, key]
+  );
+  return rows[0] || null;
+}
+
+async function removeNonLeadByPhone(tenantId, phone) {
+  const key = nonLeadPhoneKey(phone);
+  if (!key) return;
+  await query(
+    `DELETE FROM whatsapp_non_leads WHERE tenant_id = $1 AND phone_key = $2`,
+    [tenantId, key]
+  );
+}
+
+async function markLeadNotALead(tenantId, leadRow, markedBy = '') {
+  const { rows } = await query(
+    `UPDATE leads
+        SET deleted = TRUE,
+            not_a_lead = TRUE,
+            not_a_lead_at = now(),
+            updated_at = now()
+      WHERE tenant_id = $1 AND id = $2
+      RETURNING *`,
+    [tenantId, leadRow.id]
+  );
+  const key = nonLeadPhoneKey(leadRow.phone);
+  if (key) {
+    await query(
+      `INSERT INTO whatsapp_non_leads (tenant_id, phone_key, phone, customer_name, lead_id, marked_by)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       ON CONFLICT (tenant_id, phone_key) DO UPDATE SET
+         phone = EXCLUDED.phone,
+         customer_name = COALESCE(NULLIF(EXCLUDED.customer_name, ''), whatsapp_non_leads.customer_name),
+         lead_id = COALESCE(EXCLUDED.lead_id, whatsapp_non_leads.lead_id),
+         marked_by = EXCLUDED.marked_by,
+         created_at = now()`,
+      [tenantId, key, leadRow.phone || '', leadRow.customer_name || '', leadRow.id, markedBy || '']
+    );
+  }
+  return rows[0] || null;
+}
+
+async function listNotALeads(tenantId) {
+  const { rows } = await query(
+    `SELECT l.*, COALESCE(nl.marked_by, '') AS marked_by
+       FROM leads l
+       LEFT JOIN whatsapp_non_leads nl ON nl.tenant_id = l.tenant_id AND nl.lead_id = l.id
+      WHERE l.tenant_id = $1 AND l.not_a_lead = TRUE
+      ORDER BY l.not_a_lead_at DESC NULLS LAST, l.updated_at DESC`,
+    [tenantId]
+  );
+  return rows;
+}
+
+async function restoreNotALead(tenantId, leadId) {
+  const { rows } = await query(
+    `UPDATE leads
+        SET deleted = FALSE,
+            not_a_lead = FALSE,
+            not_a_lead_at = NULL,
+            updated_at = now()
+      WHERE tenant_id = $1 AND lead_id = $2 AND not_a_lead = TRUE
+      RETURNING *`,
+    [tenantId, leadId]
+  );
+  const restored = rows[0] || null;
+  if (!restored) return null;
+
+  const key = nonLeadPhoneKey(restored.phone);
+  if (key) {
+    await query(
+      `DELETE FROM whatsapp_non_leads WHERE tenant_id = $1 AND (lead_id = $2 OR phone_key = $3)`,
+      [tenantId, restored.id, key]
+    );
+    await query(
+      `UPDATE whatsapp_chats
+          SET lead_id = $1, updated_at = now()
+        WHERE tenant_id = $2 AND phone_key = $3 AND lead_id IS NULL`,
+      [restored.id, tenantId, key]
+    );
+  } else {
+    await query(
+      `DELETE FROM whatsapp_non_leads WHERE tenant_id = $1 AND lead_id = $2`,
+      [tenantId, restored.id]
+    );
+  }
+  return restored;
+}
+
 module.exports = {
   countLeadsByAssignee,
   listPhoneKeys,
   listBookingPhoneKeys,
+  listActiveByPhoneKey,
+  listBySheetId,
   bulkInsertLeads,
+  updateImportedLead,
   bulkInsertFollowUps,
   nextLeadSeq,
   getLeadByInstagramSenderId,
@@ -441,6 +796,7 @@ module.exports = {
   insertLead,
   updateLead,
   listLeadsPaged,
+  listBroadcastCandidates,
   listLeadsForPipeline,
   updateStage,
   listFollowUps,
@@ -451,4 +807,10 @@ module.exports = {
   findActiveByPhone,
   findByPhone,
   recomputeAllPriorities,
+  isNonLeadPhone,
+  getNonLeadByPhone,
+  removeNonLeadByPhone,
+  markLeadNotALead,
+  listNotALeads,
+  restoreNotALead,
 };

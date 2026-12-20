@@ -1,14 +1,37 @@
 import React from 'react';
-import { Eye, Pencil, Trash2, ArrowRightCircle, Edit2 } from 'lucide-react';
+import { Eye, Trash2, Edit2, MessageSquare, UserX } from 'lucide-react';
 import { formatRelativeDate, formatDate, daysUntil, dueLabel } from '../../utils/formatters';
-import { LeadStageBadge, LeadPriorityBadge, FollowUpStatusBadge } from '../common/StatusBadge.jsx';
+import { LeadStageBadge, LeadPriorityBadge } from '../common/StatusBadge.jsx';
 import { SkeletonTableRows } from '../common/Skeleton.jsx';
 import { Table, Thead, Tbody, Tr, Th, Td } from '../common/Table.jsx';
 import EmptyState from '../common/EmptyState.jsx';
 import { usePermission } from '../../hooks/usePermission.js';
 import { useAuth } from '../../hooks/useAuth.jsx';
 
-export default function LeadTable({ leads, loading, onView, onEdit, onDelete, onConvert, selectedIds, onToggleSelect, onToggleSelectAll }) {
+const LEAD_STAGES = ['New', 'Contacted', 'Qualified', 'Negotiating', 'Future Plan', 'Won', 'Lost'];
+const STAGE_SELECT_STYLES = {
+  New: 'badge-new',
+  Contacted: 'badge-contacted',
+  Qualified: 'badge-quoted',
+  Negotiating: 'badge-followup',
+  'Future Plan': 'badge-lost',
+  Won: 'badge-confirmed',
+  Lost: 'badge-lost',
+};
+
+export default function LeadTable({
+  leads,
+  loading,
+  onView,
+  onEdit,
+  onDelete,
+  onNotALead,
+  onOpenChat,
+  onStageChange,
+  selectedIds,
+  onToggleSelect,
+  onToggleSelectAll,
+}) {
   const { user } = useAuth();
   const isTeamMember = user?.role === 'TEAM_MEMBER';
   const canEdit = usePermission('leads', 'update');
@@ -68,21 +91,37 @@ export default function LeadTable({ leads, loading, onView, onEdit, onDelete, on
                     />
                   </Td>
                 )}
-                <Td>
-                  <p className="font-medium text-slate-700 dark:text-zinc-200">{l.customerName || 'New Inquiry'}</p>
+                <Td className="whitespace-normal max-w-[180px]">
                   <button
-                    onClick={() => (canEdit ? onEdit(l) : onView(l))}
-                    className="text-xs text-brand-600 dark:text-brand-400 hover:underline cursor-pointer"
-                    title={canEdit ? `Edit ${l.customerName || 'New Inquiry'}'s lead` : `View ${l.customerName || 'New Inquiry'}'s lead`}
+                    type="button"
+                    onClick={() => onView(l)}
+                    className="font-medium text-xs sm:text-sm text-slate-700 dark:text-zinc-200 hover:text-brand-600 dark:hover:text-brand-400 hover:underline text-left cursor-pointer block truncate max-w-full"
+                    title={`View ${l.customerName || 'New Inquiry'}'s details & logs`}
                   >
-                    {l.phone || '-'}
+                    {l.customerName || 'New Inquiry'}
                   </button>
+                  {l.phone ? (
+                    <a
+                      href={`tel:${l.phone}`}
+                      className="text-xs text-brand-600 dark:text-brand-400 hover:underline inline-block"
+                      title={`Call ${l.phone}`}
+                    >
+                      {l.phone}
+                    </a>
+                  ) : (
+                    <span className="text-xs text-slate-400">-</span>
+                  )}
                 </Td>
-                <Td className="text-slate-500 dark:text-zinc-400">
-                  <span className="font-medium text-slate-700 dark:text-zinc-300">{l.interest || '-'}</span>
+                <Td className="whitespace-normal max-w-[200px] lg:max-w-[240px] text-slate-500 dark:text-zinc-400">
+                  <span
+                    title={l.interest || ''}
+                    className="font-medium text-xs sm:text-[13px] text-slate-700 dark:text-zinc-300 line-clamp-2 break-words"
+                  >
+                    {l.interest || '-'}
+                  </span>
                   {(l.departureDate || l.travelers) && (
-                    <div className="text-[10px] text-slate-400 flex items-center gap-1.5 mt-0.5">
-                      {l.departureDate && <span>📅 {l.departureDate}</span>}
+                    <div className="text-[10px] text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5">
+                      {l.departureDate && <span>📅 {formatDate(l.departureDate)}</span>}
                       {l.travelers && <span>👥 {l.travelers} pax</span>}
                     </div>
                   )}
@@ -91,16 +130,53 @@ export default function LeadTable({ leads, loading, onView, onEdit, onDelete, on
                 {!isTeamMember && <Td className="text-slate-500 dark:text-zinc-400">{l.assignedTo || '-'}</Td>}
                 <Td>{getFollowUpDisplay(l.nextFollowUpDate)}</Td>
                 <Td className="text-slate-500 dark:text-zinc-400 text-xs">{formatRelativeDate(l.createdAt)}</Td>
-                <Td><LeadPriorityBadge priority={l.priority} /></Td>
-                <Td><LeadStageBadge stage={l.stage} /></Td>
+                <Td><LeadPriorityBadge priority={l.priority} stage={l.stage} /></Td>
+                <Td>
+                  {canEdit && onStageChange ? (
+                    <select
+                      aria-label={`Stage for ${l.customerName || l.leadId}`}
+                      value={l.stage || 'New'}
+                      onChange={(e) => onStageChange(l, e.target.value)}
+                      className={`badge-tint ${STAGE_SELECT_STYLES[l.stage] || 'badge-lost'} text-[11px] font-bold rounded-full px-2 py-0.5 border-0 outline-none cursor-pointer`}
+                    >
+                      {LEAD_STAGES.map((st) => (
+                        <option key={st} value={st} className="bg-white dark:bg-zinc-900 text-slate-800 dark:text-zinc-100">
+                          {st}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <LeadStageBadge stage={l.stage} />
+                  )}
+                </Td>
                 <Td>
                   <div className="flex justify-end gap-1">
                     <button onClick={() => onView(l)} className="btn-icon text-slate-400 dark:text-zinc-500 hover:text-slate-700 dark:hover:text-zinc-300" title="View Lead">
                       <Eye size={14} />
                     </button>
+                    {l.phone && onOpenChat && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenChat(l)}
+                        className="btn-icon text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40"
+                        title="Open WhatsApp Chat"
+                      >
+                        <MessageSquare size={14} />
+                      </button>
+                    )}
                     {canEdit && (
                       <button onClick={() => onEdit(l)} className="btn-icon text-slate-400 dark:text-zinc-500 hover:text-slate-700 dark:hover:text-zinc-300" title="Edit Lead">
                         <Edit2 size={14} />
+                      </button>
+                    )}
+                    {canEdit && onNotALead && !l.convertedBookingId && (
+                      <button
+                        type="button"
+                        onClick={() => onNotALead(l)}
+                        className="btn-icon text-amber-600 hover:bg-amber-50 dark:text-amber-400 dark:hover:bg-amber-950/30"
+                        title="Mark as Not a Lead (B2B / Personal)"
+                      >
+                        <UserX size={14} />
                       </button>
                     )}
                     {canDelete && (
@@ -128,24 +204,28 @@ export default function LeadTable({ leads, loading, onView, onEdit, onDelete, on
         {!loading && leads.map((l) => (
           <div key={l.leadId} className="p-3.5 space-y-2 hover:bg-slate-50/50 dark:hover:bg-zinc-800/30 transition">
             <div className="flex items-start justify-between gap-2">
-              <div className="flex items-start gap-2.5 min-w-0">
+              <div className="flex items-start gap-2.5 min-w-0 flex-1">
                 {showSelection && (
                   <input
                     type="checkbox"
                     checked={selectedIds.has(l.leadId)}
                     aria-label={`Select lead ${l.customerName || l.leadId}`}
                     onChange={() => onToggleSelect(l.leadId)}
-                    className="mt-1 rounded text-brand-600 focus:ring-brand-500/20 border-slate-300"
+                    className="mt-1 rounded text-brand-600 focus:ring-brand-500/20 border-slate-300 shrink-0"
                   />
                 )}
-                <div className="min-w-0">
-                  <h4 className="font-bold text-sm text-slate-800 dark:text-zinc-100 truncate">
+                <div className="min-w-0 flex-1">
+                  <button
+                    type="button"
+                    onClick={() => onView(l)}
+                    className="font-bold text-[13px] sm:text-sm text-slate-800 dark:text-zinc-100 hover:text-brand-600 dark:hover:text-brand-400 truncate max-w-full block text-left cursor-pointer"
+                  >
                     {l.customerName || 'New Inquiry'}
-                  </h4>
+                  </button>
                   {l.phone && (
                     <a
                       href={`tel:${l.phone}`}
-                      className="text-xs font-semibold text-brand-600 dark:text-brand-400 hover:underline block"
+                      className="text-xs font-semibold text-brand-600 dark:text-brand-400 hover:underline block truncate"
                     >
                       {l.phone}
                     </a>
@@ -153,14 +233,29 @@ export default function LeadTable({ leads, loading, onView, onEdit, onDelete, on
                 </div>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
-                <LeadPriorityBadge priority={l.priority} />
-                <LeadStageBadge stage={l.stage} />
+                <LeadPriorityBadge priority={l.priority} stage={l.stage} />
+                {canEdit && onStageChange ? (
+                  <select
+                    aria-label={`Stage for ${l.customerName || l.leadId}`}
+                    value={l.stage || 'New'}
+                    onChange={(e) => onStageChange(l, e.target.value)}
+                    className={`badge-tint ${STAGE_SELECT_STYLES[l.stage] || 'badge-lost'} !text-[11px] font-bold rounded-full px-2 py-0.5 border-0 outline-none cursor-pointer`}
+                  >
+                    {LEAD_STAGES.map((st) => (
+                      <option key={st} value={st} className="bg-white dark:bg-zinc-900 text-slate-800 dark:text-zinc-100">
+                        {st}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <LeadStageBadge stage={l.stage} />
+                )}
               </div>
             </div>
 
             {/* Trip interest & metadata */}
-            <div className="flex items-center justify-between text-xs text-slate-500 dark:text-zinc-400 pt-1">
-              <span className="font-medium truncate max-w-[200px]">
+            <div className="flex items-start justify-between gap-2 text-xs text-slate-600 dark:text-zinc-300 pt-1">
+              <span className="font-medium flex-1 min-w-0 line-clamp-2 break-words">
                 {l.interest || 'No destination specified'}
               </span>
               <span className="text-[11px] text-slate-400 shrink-0">
@@ -168,13 +263,40 @@ export default function LeadTable({ leads, loading, onView, onEdit, onDelete, on
               </span>
             </div>
 
-            {/* Mobile Actions Bar */}
-            <div className="flex items-center justify-between pt-2 border-t border-slate-50 dark:border-zinc-800/60">
-              <div className="text-[11px] text-slate-400">
-                {l.source && <span className="mr-2">Via {l.source}</span>}
-                {l.nextFollowUpDate && <span>Follow-up: {getFollowUpDisplay(l.nextFollowUpDate)}</span>}
+            {(l.departureDate || l.travelers) && (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500 dark:text-zinc-400">
+                {l.departureDate && (
+                  <span>
+                    📅 Departure: <strong className="font-medium text-slate-700 dark:text-zinc-200">{formatDate(l.departureDate)}</strong>
+                  </span>
+                )}
+                {l.travelers && (
+                  <span>
+                    👥 {l.travelers} {Number(l.travelers) === 1 ? 'Traveler' : 'Travelers'}
+                  </span>
+                )}
               </div>
-              <div className="flex items-center gap-1">
+            )}
+
+            {/* Mobile Actions Bar — Delete separated on left to avoid accidental taps */}
+            <div className="flex items-center justify-between pt-2 border-t border-slate-50 dark:border-zinc-800/60 gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                {canDelete && (
+                  <button
+                    onClick={() => onDelete(l)}
+                    className="p-1.5 rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 transition min-h-[36px] min-w-[36px] flex items-center justify-center shrink-0 cursor-pointer"
+                    title="Delete Lead"
+                    aria-label="Delete Lead"
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                )}
+                <div className="text-[11px] text-slate-400 truncate">
+                  {l.source && <span className="mr-2">Via {l.source}</span>}
+                  {l.nextFollowUpDate && <span>Follow-up: {getFollowUpDisplay(l.nextFollowUpDate)}</span>}
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   onClick={() => onView(l)}
                   className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-zinc-800 transition min-h-[36px] min-w-[36px] flex items-center justify-center cursor-pointer"
@@ -182,6 +304,26 @@ export default function LeadTable({ leads, loading, onView, onEdit, onDelete, on
                 >
                   <Eye size={16} />
                 </button>
+                {l.phone && onOpenChat && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenChat(l)}
+                    className="p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 transition min-h-[36px] min-w-[36px] flex items-center justify-center cursor-pointer"
+                    title="Open WhatsApp Chat"
+                  >
+                    <MessageSquare size={16} />
+                  </button>
+                )}
+                {canEdit && onNotALead && !l.convertedBookingId && (
+                  <button
+                    type="button"
+                    onClick={() => onNotALead(l)}
+                    className="p-1.5 rounded-lg text-amber-600 hover:bg-amber-50 dark:text-amber-400 dark:hover:bg-amber-950/30 transition min-h-[36px] min-w-[36px] flex items-center justify-center cursor-pointer"
+                    title="Mark as Not a Lead (B2B / Personal)"
+                  >
+                    <UserX size={16} />
+                  </button>
+                )}
                 {canEdit && (
                   <button
                     onClick={() => onEdit(l)}
@@ -189,15 +331,6 @@ export default function LeadTable({ leads, loading, onView, onEdit, onDelete, on
                     title="Edit Lead"
                   >
                     <Edit2 size={16} />
-                  </button>
-                )}
-                {canDelete && (
-                  <button
-                    onClick={() => onDelete(l)}
-                    className="p-1.5 rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 transition min-h-[36px] min-w-[36px] flex items-center justify-center cursor-pointer"
-                    title="Delete Lead"
-                  >
-                    <Trash2 size={16} />
                   </button>
                 )}
               </div>

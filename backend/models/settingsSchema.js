@@ -4,7 +4,9 @@ const DEFAULT_KEYS = [
   'autoSendInvoiceEmail', 'autoSendInvoiceWhatsapp', 'autoRemindersEnabled',
   'whatsappPhoneNumberId', 'whatsappAccessToken', 'whatsappWabaId', 'whatsappBusinessId', 'whatsappAppSecret',
   'instagramUsername', 'instagramAccountId', 'instagramAccessToken', 'whatsappAiAutoReply', 'whatsappDefaultChatMode',
-  'paymentAccountName', 'paymentUpiId', 'paymentQrUrl'
+  'whatsappWelcomeEnabled', 'whatsappWelcomeMessage',
+  'paymentAccountName', 'paymentUpiId', 'paymentQrUrl',
+  'defaultItineraryPolicies', 'autoAttachDefaultPolicies'
 ];
 
 /** camelCase key -> Postgres column name in the `settings` table */
@@ -46,9 +48,13 @@ const COLUMN_MAP = {
   instagramAccessToken: 'instagram_access_token',
   whatsappAiAutoReply: 'whatsapp_ai_auto_reply',
   whatsappDefaultChatMode: 'whatsapp_default_chat_mode',
+  whatsappWelcomeEnabled: 'whatsapp_welcome_enabled',
+  whatsappWelcomeMessage: 'whatsapp_welcome_message',
   paymentAccountName: 'payment_account_name',
   paymentUpiId: 'payment_upi_id',
-  paymentQrUrl: 'payment_qr_url'
+  paymentQrUrl: 'payment_qr_url',
+  defaultItineraryPolicies: 'default_itinerary_policies',
+  autoAttachDefaultPolicies: 'auto_attach_default_policies'
 };
 
 /**
@@ -66,8 +72,10 @@ function rowToSettings(row, { includeSecrets = false } = {}) {
       obj[k] = val !== undefined ? !!val : true;
     } else if (k === 'whatsappAiAutoReply') {
       obj[k] = val !== undefined && val !== null ? !!val : true;
-    } else if (k === 'autoSendInvoice' || k === 'autoSendInvoiceEmail' || k === 'autoSendInvoiceWhatsapp' || k === 'autoRemindersEnabled') {
+    } else if (k === 'autoSendInvoice' || k === 'autoSendInvoiceEmail' || k === 'autoSendInvoiceWhatsapp' || k === 'autoRemindersEnabled' || k === 'whatsappWelcomeEnabled' || k === 'autoAttachDefaultPolicies') {
       obj[k] = !!val;
+    } else if (k === 'defaultItineraryPolicies') {
+      obj[k] = Array.isArray(val) ? val : [];
     } else if (k === 'whatsappDefaultChatMode') {
       obj[k] = val || 'ai';
     } else if (k === 'invoiceAccentColor') {

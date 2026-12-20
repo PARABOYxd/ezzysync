@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { useSearchParams, Link } from 'react-router-dom';
+import { useSearchParams, useLocation, useNavigate, Link } from 'react-router-dom';
 import { Bot, QrCode } from 'lucide-react';
 import { whatsappWebService } from '../services/whatsappWebService';
 import * as settingsService from '../services/settingsService';
@@ -10,7 +10,9 @@ import { useToast } from '../hooks/useToast.jsx';
 import { useAuth } from '../hooks/useAuth.jsx';
 import WhatsAppQRModal from '../components/whatsapp/WhatsAppQRModal.jsx';
 import AttachmentPreviewModal from '../components/whatsapp/AttachmentPreviewModal.jsx';
-import { mediaTypeOf, mediaNameOf } from '../utils/whatsappMessageFormatters';
+import ForwardMessagesModal from '../components/whatsapp/ForwardMessagesModal.jsx';
+import { mediaTypeOf, mediaNameOf, resolveChatDisplayName } from '../utils/whatsappMessageFormatters';
+import ConfirmDialog from '../components/common/ConfirmDialog.jsx';
 import ChatListPanel from '../components/whatsapp/ChatListPanel.jsx';
 import ChatThread from '../components/whatsapp/ChatThread.jsx';
 import CustomerWorkspace from '../components/whatsapp/workspace/CustomerWorkspace.jsx';
@@ -23,15 +25,17 @@ import QuotationFormModal from '../components/quotation/QuotationFormModal.jsx';
 import { getUsers } from '../services/userService';
 import { mergeLatestPage, prependOlderPage, threadKey } from '../utils/chatThreadMerge';
 import { useTenantWebSocket } from '../hooks/useTenantWebSocket.js';
+import { useMobileViewport } from '../hooks/useMobileViewport.js';
 
 // Messages per page. Polls fetch only this newest page; older ones load on demand.
 const PAGE_SIZE = 50;
-// Chats and the open thread are what make the inbox feel live, so they poll
-// fast. Connection status rarely changes and the overview asks Meta, so they
-// run on every Nth tick instead of every one.
-const POLL_MS = 3000;
-const STATUS_EVERY_TICKS = 5; // 15s
-const OVERVIEW_EVERY_TICKS = 20; // 60s
+// Chats per inbox page; capped at backend max (200) per batch increment.
+const CHAT_PAGE_SIZE = 100;
+// Realtime WebSocket events handle instant messages, delivery ticks, and typing;
+// polling serves purely as a lightweight background sync fallback.
+const POLL_MS = 10000;
+const STATUS_EVERY_TICKS = 2; // 20s
+const OVERVIEW_EVERY_TICKS = 6; // 60s
 
 // WhatsApp itself caps a multi-attachment send; the backend enforces the same
 // number, this is only so the UI can stop the agent before the upload.
@@ -56,9 +60,25 @@ export default function WhatsAppChat() {
   const toast = useToast();
   // Needed to tell this agent's own messages apart from a colleague's.
   const { user } = useAuth();
+  const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const phoneParam = searchParams.get('phone');
   const openItineraryParam = searchParams.get('openItinerary');
+  const [returnTarget, setReturnTarget] = useState(() =>
+    location.state?.returnTo
+      ? { to: location.state.returnTo, label: location.state.returnLabel || 'Back' }
+      : null
+  );
+
+  useEffect(() => {
+    if (location.state?.returnTo) {
+      setReturnTarget({
+        to: location.state.returnTo,
+        label: location.state.returnLabel || 'Back',
+      });
+    }
+  }, [location.state]);
 
   const [session, setSession] = useState({
     status: 'disconnected',
@@ -92,10 +112,76 @@ export default function WhatsAppChat() {
     refreshOverview();
   }, []);
   const [chats, setChats] = useState([]);
+  const [hasMoreChats, setHasMoreChats] = useState(false);
+  const [loadingMoreChats, setLoadingMoreChats] = useState(false);
+  const chatLimitRef = React.useRef(CHAT_PAGE_SIZE);
   const [selectedChat, setSelectedChat] = useState(null);
   const [messages, setMessages] = useState([]);
-  const [inputText, setInputText] = useState('');
+  const [loadingThread, setLoadingThread] = useState(false);
+  const chatMessagesCacheRef = useRef({}); // { [chatId]: { chat, window, messages, hasMore } }
+  const latestChatReqRef = useRef(null);
+  const [inputText, setInputTextState] = useState('');
+  const [chatDrafts, setChatDrafts] = useState({}); // { [draftKey]: string }
+  const chatDraftsRef = useRef({});
+  const activeDraftKeyRef = useRef(null);
+  const activePhoneRef = useRef(null);
+  const inputTextRef = useRef('');
+
+  const setInputText = (nextOrUpdater) => {
+    const nextValue = typeof nextOrUpdater === 'function' ? nextOrUpdater(inputTextRef.current) : nextOrUpdater;
+    const str = String(nextValue ?? '');
+    inputTextRef.current = str;
+    setInputTextState(str);
+    const key = activeDraftKeyRef.current;
+    if (key) {
+      if (str.trim()) {
+        chatDraftsRef.current[key] = str;
+      } else {
+        delete chatDraftsRef.current[key];
+      }
+      setChatDrafts((prev) => {
+        const had = prev[key] || '';
+        const next = str.trim() ? str : '';
+        if (had === next) return prev;
+        const copy = { ...prev };
+        if (next) copy[key] = next;
+        else delete copy[key];
+        return copy;
+      });
+    }
+  };
+
+  const [replyingTo, setReplyingTo] = useState(null);
+  const [forwardTargets, setForwardTargets] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
+
+  const activeDraftKey = selectedChat?.id
+    ? String(selectedChat.id)
+    : selectedChat?.phone
+      ? `phone:${selectedChat.phone}`
+      : null;
+
+  useEffect(() => {
+    const prevKey = activeDraftKeyRef.current;
+    const prevPhone = activePhoneRef.current;
+    const nextPhone = selectedChat?.phone || null;
+
+    if (activeDraftKey !== prevKey) {
+      activeDraftKeyRef.current = activeDraftKey;
+      activePhoneRef.current = nextPhone;
+
+      const savedDraft = activeDraftKey ? (chatDraftsRef.current[activeDraftKey] || '') : '';
+      inputTextRef.current = savedDraft;
+      setInputTextState(savedDraft);
+      setReplyingTo(null);
+      if (prevPhone && nextPhone && prevPhone !== nextPhone) {
+        clearAttachment();
+      } else if (!nextPhone && prevPhone) {
+        clearAttachment();
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeDraftKey, selectedChat?.phone]);
   const [sending, setSending] = useState(false);
   // File and its preview URL live together. They used to be two separate
   // states kept in step by an effect, which meant that for one render after
@@ -143,7 +229,18 @@ export default function WhatsAppChat() {
   const [loadingLeadToConvert, setLoadingLeadToConvert] = useState(false);
   const [creatingLead, setCreatingLead] = useState(false);
   const [mobileView, setMobileView] = useState('list'); // 'list' | 'chat' | 'info'
+  const [workspaceTab, setWorkspaceTab] = useState('lead');
+  const [wideDetailsOpen, setWideDetailsOpen] = useState(true);
+  const [compactDrawerOpen, setCompactDrawerOpen] = useState(false);
+  const [isWideScreen, setIsWideScreen] = useState(() => (typeof window !== 'undefined' ? window.innerWidth >= 1280 : true));
+  const [isMobileScreen, setIsMobileScreen] = useState(() => (typeof window !== 'undefined' ? window.innerWidth < 768 : false));
   const [typingChats, setTypingChats] = useState({}); // { [chatId]: boolean }
+  const [customerTypingChats, setCustomerTypingChats] = useState({}); // { [chatId]: 'composing' | 'recording' }
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deletingChat, setDeletingChat] = useState(false);
+  const [notALeadTarget, setNotALeadTarget] = useState(null);
+  const [markingNotALead, setMarkingNotALead] = useState(false);
+  const viewportBox = useMobileViewport();
 
   const isSelectedIg = selectedChat?.phone?.startsWith('IG_') || selectedChat?.chat_id?.startsWith('IG_');
   const selectedIgHandle = isSelectedIg ? selectedChat?.phone?.replace('IG_', '') : '';
@@ -152,6 +249,47 @@ export default function WhatsAppChat() {
   const fileInputRef = useRef(null);
   const selectedChatRef = useRef(selectedChat);
   const messagesRef = useRef(messages);
+  const customerTypingTimersRef = useRef({});
+
+  useEffect(() => {
+    const syncBreakpoints = () => {
+      setIsWideScreen(window.innerWidth >= 1280);
+      setIsMobileScreen(window.innerWidth < 768);
+    };
+    syncBreakpoints();
+    window.addEventListener('resize', syncBreakpoints);
+    return () => {
+      window.removeEventListener('resize', syncBreakpoints);
+      Object.values(customerTypingTimersRef.current).forEach((t) => clearTimeout(t));
+      customerTypingTimersRef.current = {};
+    };
+  }, []);
+
+  const isInfoOpen = isMobileScreen
+    ? mobileView === 'info'
+    : isWideScreen
+      ? wideDetailsOpen
+      : compactDrawerOpen;
+
+  const toggleInfoPanel = () => {
+    if (isMobileScreen) {
+      setMobileView((v) => (v === 'info' ? 'chat' : 'info'));
+    } else if (isWideScreen) {
+      setWideDetailsOpen((v) => !v);
+    } else {
+      setCompactDrawerOpen((v) => !v);
+    }
+  };
+
+  const closeInfoPanel = () => {
+    if (isMobileScreen) {
+      setMobileView('chat');
+    } else if (isWideScreen) {
+      setWideDetailsOpen(false);
+    } else {
+      setCompactDrawerOpen(false);
+    }
+  };
 
   useEffect(() => {
     selectedChatRef.current = selectedChat;
@@ -175,16 +313,68 @@ export default function WhatsAppChat() {
       if (msg.typing && selectedChatRef.current?.id === msg.chatId) {
         setTimeout(scrollToBottom, 60);
       }
+    } else if (msg?.type === 'WHATSAPP_CUSTOMER_TYPING') {
+      const eventChatId = msg.chatId;
+      if (!eventChatId) return;
+      if (customerTypingTimersRef.current[eventChatId]) {
+        clearTimeout(customerTypingTimersRef.current[eventChatId]);
+        delete customerTypingTimersRef.current[eventChatId];
+      }
+      if (msg.presence === 'composing' || msg.presence === 'recording') {
+        setCustomerTypingChats((prev) => ({ ...prev, [eventChatId]: msg.presence }));
+        customerTypingTimersRef.current[eventChatId] = setTimeout(() => {
+          setCustomerTypingChats((prev) => {
+            if (!prev[eventChatId]) return prev;
+            const next = { ...prev };
+            delete next[eventChatId];
+            return next;
+          });
+          delete customerTypingTimersRef.current[eventChatId];
+        }, 8000);
+      } else {
+        setCustomerTypingChats((prev) => {
+          if (!prev[eventChatId]) return prev;
+          const next = { ...prev };
+          delete next[eventChatId];
+          return next;
+        });
+      }
+    } else if (msg?.type === 'WHATSAPP_MESSAGE_STATUS') {
+      if (msg.messageId && msg.status) {
+        setMessages((prev) =>
+          prev.map((m) => (m.message_id === msg.messageId ? { ...m, status: msg.status } : m))
+        );
+      }
     } else if (msg?.type === 'WHATSAPP_MESSAGE_RECEIVED') {
-      loadChats();
       const eventChatId = msg.chatId || msg.chat?.id;
+      if (eventChatId && msg.message?.direction !== 'out' && msg.message?.direction !== 'internal') {
+        if (customerTypingTimersRef.current[eventChatId]) {
+          clearTimeout(customerTypingTimersRef.current[eventChatId]);
+          delete customerTypingTimersRef.current[eventChatId];
+        }
+        setCustomerTypingChats((prev) => {
+          if (!prev[eventChatId]) return prev;
+          const next = { ...prev };
+          delete next[eventChatId];
+          return next;
+        });
+      }
+      if (msg.message?.direction !== 'internal') {
+        loadChats();
+      }
       if (selectedChatRef.current?.id && eventChatId && String(selectedChatRef.current.id) === String(eventChatId)) {
+        if (msg.message?.id && (!msg.message.media_url || /^https?:\/\//i.test(msg.message.media_url))) {
+          setMessages((prev) => mergeLatestPage(prev, [msg.message]));
+          setTimeout(scrollToBottom, 50);
+        }
         whatsappWebService.getChatMessages(eventChatId, { limit: PAGE_SIZE }).then((data) => {
           if (data?.messages && String(selectedChatRef.current?.id) === String(eventChatId)) {
             setMessages((prev) => mergeLatestPage(prev, data.messages));
             if (data.chat) setSelectedChat(data.chat);
           }
         }).catch(() => {});
+      } else if (!selectedChatRef.current?.id && selectedChatRef.current?.phone) {
+        refreshChatContext();
       }
     } else if (
       msg?.type === 'WHATSAPP_CHAT_ASSIGNED' ||
@@ -194,11 +384,11 @@ export default function WhatsAppChat() {
     ) {
       loadChats();
       const eventChatId = msg.chatId || msg.chat?.id;
-      if (
-        selectedChatRef.current?.id &&
-        ((eventChatId && String(selectedChatRef.current.id) === String(eventChatId)) ||
-          (msg.leadId && (selectedChatRef.current?.lead_uuid === msg.leadId || selectedChatRef.current?.formatted_lead_id === msg.leadCode)))
-      ) {
+      const matchesOpenChat =
+        (selectedChatRef.current?.id && eventChatId && String(selectedChatRef.current.id) === String(eventChatId)) ||
+        (msg.leadId &&
+          (selectedChatRef.current?.lead_uuid === msg.leadId || selectedChatRef.current?.formatted_lead_id === msg.leadCode));
+      if (matchesOpenChat) {
         refreshChatContext();
       }
       if (
@@ -221,12 +411,26 @@ export default function WhatsAppChat() {
     }
   };
 
-  const loadChats = async (search = searchQuery) => {
+  const loadChats = async (search = searchQuery, limitOverride = null) => {
     try {
-      const data = await whatsappWebService.listChats(search);
+      const limit = limitOverride ?? chatLimitRef.current;
+      const data = await whatsappWebService.listChats({ search, limit });
       setChats(data.chats || []);
+      setHasMoreChats(Boolean(data.hasMore));
     } catch {
       // ignore - the poller will retry
+    }
+  };
+
+  const handleLoadMoreChats = async () => {
+    if (loadingMoreChats) return;
+    setLoadingMoreChats(true);
+    try {
+      const nextLimit = Math.min(chatLimitRef.current + CHAT_PAGE_SIZE, 200);
+      chatLimitRef.current = nextLimit;
+      await loadChats(searchQuery, nextLimit);
+    } finally {
+      setLoadingMoreChats(false);
     }
   };
 
@@ -240,12 +444,46 @@ export default function WhatsAppChat() {
       .catch(() => {});
   }, [chatWindow, templates.length]);
 
+  const isQrConnected = session.status === 'connected';
+  const isCloudConnected = Boolean(overview?.cloud?.healthy || cloudReady);
+  const channelType = isCloudConnected && !isQrConnected
+    ? 'Cloud API'
+    : (isQrConnected ? 'QR Web' : (overview?.cloud?.configured || cloudApiConfigured ? 'Cloud API' : 'QR Web'));
+  const isConnected = isQrConnected || isCloudConnected;
+  const connectedNumber = isQrConnected
+    ? (session.phoneNumber ? `+${session.phoneNumber.replace(/^\+/, '')}` : '')
+    : (overview?.cloud?.displayPhoneNumber || overview?.cloud?.number || '');
+
+  const ensureWhatsappConnected = () => {
+    if (isConnected) return true;
+    toast.error('WhatsApp is disconnected. Connect QR Web or Cloud API before sending.');
+    return false;
+  };
+
+  const ensureRealChatId = async () => {
+    if (selectedChat?.id) return selectedChat.id;
+    if (!selectedChat?.phone) return null;
+    const res = await whatsappWebService.startChat(selectedChat.phone, '', { createIfMissing: true });
+    return res?.chatId || null;
+  };
+
+  const applyDraftSelection = (draftChat, windowInfo = null) => {
+    setSelectedChat(draftChat);
+    setChatWindow(windowInfo || null);
+    setMessages([]);
+    setHasMoreMessages(false);
+    setMobileView('chat');
+  };
+
   const handleSendTemplate = async (template) => {
-    if (sendingTemplateId) return;
+    if (sendingTemplateId || !selectedChat) return;
+    if (!ensureWhatsappConnected()) return;
     setSendingTemplateId(template.id);
     try {
-      await whatsappWebService.sendTemplate(selectedChat.id, template.id);
-      await loadChatMessages(selectedChat.id);
+      const chatId = await ensureRealChatId();
+      if (!chatId) throw new Error('Could not initialize conversation.');
+      await whatsappWebService.sendTemplate(chatId, template.id);
+      await loadChatMessages(chatId);
       toast.success('Message sent. The chat re-opens as soon as they reply.');
     } catch (err) {
       toast.error(err.response?.data?.message || 'Could not send that message.');
@@ -254,9 +492,38 @@ export default function WhatsAppChat() {
     }
   };
 
-  const loadChatMessages = async (chatId) => {
+  const loadChatMessages = async (chatId, { optimisticSwitch = false } = {}) => {
+    latestChatReqRef.current = chatId;
+    if (optimisticSwitch) {
+      const cached = chatMessagesCacheRef.current[chatId];
+      const listChat = chats.find((c) => c.id === chatId);
+      if (cached) {
+        setSelectedChat(cached.chat || listChat || { id: chatId });
+        setChatWindow(cached.window || null);
+        setMessages(cached.messages || []);
+        setHasMoreMessages(Boolean(cached.hasMore));
+        setLoadingThread(false);
+      } else {
+        if (listChat) setSelectedChat(listChat);
+        setChatWindow(null);
+        setMessages([]);
+        setHasMoreMessages(false);
+        setLoadingThread(true);
+      }
+      setChats((prev) => prev.map((c) => (c.id === chatId ? { ...c, unread_count: 0 } : c)));
+      setMobileView('chat');
+    }
+
     try {
       const data = await whatsappWebService.getChatMessages(chatId, { limit: PAGE_SIZE });
+      chatMessagesCacheRef.current[chatId] = {
+        chat: data.chat,
+        window: data.window || null,
+        messages: data.messages || [],
+        hasMore: Boolean(data.hasMore),
+      };
+      // Ignore stale responses if the user switched to another chat mid-flight.
+      if (latestChatReqRef.current && latestChatReqRef.current !== chatId) return;
       setSelectedChat(data.chat);
       setChatWindow(data.window || null);
       setMessages(data.messages || []);
@@ -267,7 +534,10 @@ export default function WhatsAppChat() {
     } catch {
       // ignore - the poller will retry
     } finally {
-      setTimeout(scrollToBottom, 100);
+      if (!latestChatReqRef.current || latestChatReqRef.current === chatId) {
+        setLoadingThread(false);
+        setTimeout(scrollToBottom, 100);
+      }
     }
   };
 
@@ -295,20 +565,40 @@ export default function WhatsAppChat() {
    * message is the cheapest way to get the context the endpoint returns.
    */
   const refreshChatContext = async () => {
-    const chatId = selectedChatRef.current?.id;
-    if (!chatId) return;
-    try {
-      const data = await whatsappWebService.getChatMessages(chatId, { limit: 1 });
-      if (data?.chat && selectedChatRef.current?.id === chatId) {
-        setSelectedChat((prev) => (prev ? { ...prev, ...data.chat } : data.chat));
+    const current = selectedChatRef.current;
+    const chatId = current?.id;
+    if (chatId) {
+      try {
+        const data = await whatsappWebService.getChatMessages(chatId, { limit: 1 });
+        if (data?.chat && selectedChatRef.current?.id === chatId) {
+          setSelectedChat((prev) => (prev ? { ...prev, ...data.chat } : data.chat));
+        }
+      } catch {
+        // the next poll will catch up
       }
-    } catch {
-      // the next poll will catch up
+      setWorkspaceRefresh((n) => n + 1);
+      loadChats();
+      return;
     }
-    loadChats();
+
+    if (current?.phone) {
+      try {
+        const res = await whatsappWebService.startChat(current.phone, '');
+        if (selectedChatRef.current?.phone !== current.phone) return;
+        if (res?.chatId) {
+          await loadChatMessages(res.chatId);
+        } else if (res?.draftChat) {
+          setSelectedChat(res.draftChat);
+          setChatWindow(res.window || null);
+        }
+      } catch {
+        // ignore transient refresh failure on draft chat
+      }
+      setWorkspaceRefresh((n) => n + 1);
+    }
   };
 
-  // Auto-open or create chat if navigated with ?phone=...
+  // Auto-open existing chat or transient draft (nothing created in DB until a message is sent)
   useEffect(() => {
     if (!phoneParam) return;
     const cleanPhone = phoneParam.trim();
@@ -320,11 +610,15 @@ export default function WhatsAppChat() {
         if (res?.chatId) {
           await loadChats();
           await loadChatMessages(res.chatId);
-          // Lets a "Share Itinerary" link elsewhere in the app (e.g. a booking
-          // row) land directly on the modal instead of just the bare chat.
-          if (openItineraryParam) {
-            handleOpenItineraryModal();
-          }
+        } else if (res?.draftChat) {
+          applyDraftSelection(res.draftChat, res.window);
+        }
+        // Lets a "Share Itinerary" link elsewhere in the app (e.g. a booking
+        // row) land directly on the modal instead of just the bare chat.
+        if (openItineraryParam && (res?.chatId || res?.draftChat)) {
+          handleOpenItineraryModal();
+        }
+        if (res?.chatId || res?.draftChat) {
           setSearchParams({}, { replace: true });
         }
       })
@@ -421,6 +715,42 @@ export default function WhatsAppChat() {
     return (messages || []).filter((m) => m && m.media_url);
   }, [messages]);
 
+  const galleryPhotos = useMemo(() => {
+    return (messages || [])
+      .filter((m) => {
+        if (!m || m.deleted_at || !m.media_url) return false;
+        const mt = mediaTypeOf(m);
+        return (
+          m.message_type === 'image' ||
+          m.message_type === 'video' ||
+          mt.startsWith('image/') ||
+          mt.startsWith('video/')
+        );
+      })
+      .map((m) => {
+        const mt = mediaTypeOf(m);
+        return {
+          id: m.id,
+          url: m.media_url,
+          fileName: mediaNameOf(m),
+          mimeType: mt,
+          isVideo: m.message_type === 'video' || mt.startsWith('video/'),
+          raw: m,
+        };
+      });
+  }, [messages]);
+
+  useEffect(() => {
+    if (!loadingThread && selectedChat?.id) {
+      chatMessagesCacheRef.current[selectedChat.id] = {
+        chat: selectedChat,
+        window: chatWindow,
+        messages,
+        hasMore: hasMoreMessages,
+      };
+    }
+  }, [loadingThread, selectedChat, chatWindow, messages, hasMoreMessages]);
+
   /**
    * Sends the composer's contents. Returns whether it succeeded so the preview
    * can stay open on failure - closing it would hide the very attachments the
@@ -430,17 +760,26 @@ export default function WhatsAppChat() {
     e?.preventDefault();
     if (sending) return false;
     if ((!inputText.trim() && !attachments.length) || !selectedChat) return false;
+    if (!ensureWhatsappConnected()) return false;
 
     setSending(true);
     try {
+      const chatId = await ensureRealChatId();
+      if (!chatId) throw new Error('Could not initialize conversation.');
+      const isVoiceNote = attachments.length === 1 && Boolean(attachments[0]?.isVoiceNote);
       await whatsappWebService.sendMessage(
-        selectedChat.id,
+        chatId,
         inputText.trim(),
-        attachments.map((a) => a.file)
+        attachments.map((a) => a.file),
+        {
+          isVoiceNote,
+          replyToMessageId: replyingTo?.message_id || replyingTo?.id || null,
+        }
       );
       setInputText('');
+      setReplyingTo(null);
       clearAttachment();
-      await loadChatMessages(selectedChat.id);
+      await loadChatMessages(chatId);
       return true;
     } catch (err) {
       toast.error(err.response?.data?.message || 'Could not send the message. Please try again.');
@@ -450,10 +789,73 @@ export default function WhatsAppChat() {
     }
   };
 
+  const handleAddInternalNote = async (noteText) => {
+    const trimmed = String(noteText || '').trim();
+    if (!trimmed || !selectedChat) return false;
+    try {
+      const chatId = await ensureRealChatId();
+      if (!chatId) throw new Error('Could not initialize conversation.');
+      const res = await whatsappWebService.addInternalNote(chatId, trimmed);
+      if (res?.message) {
+        setMessages((prev) => mergeLatestPage(prev, [res.message]));
+        setTimeout(scrollToBottom, 40);
+      }
+      setInputText('');
+      toast.success('Internal team note saved.');
+      return true;
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Could not save internal note.');
+      return false;
+    }
+  };
+
+  const handleTogglePinChat = async (chat) => {
+    if (!chat?.id) return;
+    const nextPinned = !chat.is_pinned;
+    try {
+      await whatsappWebService.pinChat(chat.id, nextPinned);
+      toast.success(nextPinned ? 'Chat pinned to top.' : 'Chat unpinned.');
+      loadChats();
+    } catch {
+      toast.error('Could not update pin status.');
+    }
+  };
+
+  const handleToggleUnreadChat = async (chat) => {
+    if (!chat?.id) return;
+    const nextUnread = chat.unread_count > 0 ? 0 : 1;
+    try {
+      await whatsappWebService.markChatUnread(chat.id, nextUnread);
+      setChats((prev) => prev.map((c) => (c.id === chat.id ? { ...c, unread_count: nextUnread } : c)));
+    } catch {
+      toast.error('Could not update unread status.');
+    }
+  };
+
+  const handleDeleteMessages = async (msgsToDelete = [], forEveryone = true) => {
+    if (!selectedChat?.id || !msgsToDelete.length) return;
+    try {
+      await whatsappWebService.deleteMessages(
+        selectedChat.id,
+        msgsToDelete.map((m) => m.id),
+        { forEveryone }
+      );
+      const deletedSet = new Set(msgsToDelete.map((m) => m.id));
+      const nowIso = new Date().toISOString();
+      setMessages((prev) =>
+        prev.map((m) => (deletedSet.has(m.id) ? { ...m, deleted_at: nowIso, message_text: '', media_url: null } : m))
+      );
+      if (replyingTo && deletedSet.has(replyingTo.id)) setReplyingTo(null);
+      toast.success(msgsToDelete.length === 1 ? 'Message deleted.' : `${msgsToDelete.length} messages deleted.`);
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Could not delete messages.');
+    }
+  };
+
   const handleToggleChatAi = async () => {
     // Guarded because the takeover can send a real WhatsApp message; a double
     // click used to mean the customer got the same reply twice.
-    if (!selectedChat || togglingAi) return;
+    if (!selectedChat?.id || togglingAi) return;
     const newStatus = !selectedChat.ai_enabled;
     setTogglingAi(true);
     try {
@@ -487,17 +889,23 @@ export default function WhatsAppChat() {
       toast.error('No booking linked to this conversation.');
       return;
     }
+    if (!ensureWhatsappConnected()) return;
     setSendingVoucherType(type);
     try {
       const res = await bookingService.sendVoucherToWhatsApp(bookingId, { type });
       if (res.sentToWhatsApp) {
-        toast.success(`Official ${type === 'hotel' ? 'Hotel' : 'Transport'} Voucher PDF dispatched to ${selectedChat.customer_name || 'customer'}!`);
+        toast.success(`Official ${type === 'hotel' ? 'Hotel' : 'Transport'} Voucher PDF dispatched to ${resolveChatDisplayName(selectedChat) || 'customer'}!`);
+      } else if (res.whatsappError) {
+        toast.error(res.whatsappError);
       } else {
         toast.success('Voucher PDF generated and ready.');
       }
-      const data = await whatsappWebService.getChatMessages(selectedChat.id);
-      setMessages((prev) => mergeLatestPage(prev, data.messages || []));
-      loadChats();
+      const chatId = selectedChat?.id || (await ensureRealChatId());
+      if (chatId) {
+        await loadChatMessages(chatId);
+      } else {
+        loadChats();
+      }
     } catch (err) {
       toast.error(err.response?.data?.message || 'Failed to send voucher via WhatsApp.');
     } finally {
@@ -510,7 +918,12 @@ export default function WhatsAppChat() {
   // the Leads pipeline. Needs the full lead record (departure date, email,
   // travelers, interest) which the chat list join doesn't carry, so it's
   // fetched fresh by the formatted lead id already attached to the chat.
-  const handleOpenCreateBooking = async () => {
+  const handleOpenCreateBooking = async (leadOverride = null) => {
+    if (leadOverride && leadOverride.leadId) {
+      setLeadToConvert(leadOverride);
+      setConvertLeadOpen(true);
+      return;
+    }
     if (!selectedChat?.formatted_lead_id) return;
     setLoadingLeadToConvert(true);
     try {
@@ -525,18 +938,23 @@ export default function WhatsAppChat() {
   };
 
   const handleCreateLead = async () => {
-    if (!selectedChat?.id) return;
+    if (!selectedChat) return null;
     setCreatingLead(true);
     try {
-      const res = await whatsappWebService.createLeadFromChat(selectedChat.id);
+      const chatId = await ensureRealChatId();
+      if (!chatId) return null;
+      const res = await whatsappWebService.createLeadFromChat(chatId);
       if (res?.chat) {
         setSelectedChat(res.chat);
         setChats((prev) => prev.map((c) => (c.id === res.chat.id ? { ...c, ...res.chat } : c)));
       }
       toast.success('CRM Lead created and linked successfully!');
       await loadChats();
+      setWorkspaceRefresh((n) => n + 1);
+      return res?.chat || null;
     } catch (err) {
       toast.error(err?.response?.data?.message || 'Failed to create lead');
+      return null;
     } finally {
       setCreatingLead(false);
     }
@@ -577,7 +995,7 @@ export default function WhatsAppChat() {
    * the per-file size the backend enforces, and duplicates - picking the same
    * file twice would otherwise send the customer two copies of it.
    */
-  const addFiles = (picked) => {
+  const addFiles = (picked, { isVoiceNote = false, openPreview = true } = {}) => {
     const incoming = Array.from(picked || []);
     if (fileInputRef.current) fileInputRef.current.value = '';
     if (!incoming.length) return;
@@ -611,13 +1029,14 @@ export default function WhatsAppChat() {
         id: `${file.name}-${file.size}-${file.lastModified}-${Math.random().toString(36).slice(2, 8)}`,
         file,
         url: URL.createObjectURL(file),
+        isVoiceNote: Boolean(isVoiceNote),
       });
       room -= 1;
     }
 
     if (accepted.length) {
       setAttachments((prev) => [...prev, ...accepted]);
-      setAttachmentPreviewOpen(true);
+      if (openPreview) setAttachmentPreviewOpen(true);
     }
     if (problems.length) {
       toast.error(problems.join(' '));
@@ -666,29 +1085,46 @@ export default function WhatsAppChat() {
     loadCatalogQuotations();
   };
 
-  const handleSendExistingLink = async (q) => {
+  const buildItineraryQuoteMessage = (q, pricing = null, includeClosing = false) => {
+    const link = `${window.location.origin}/quote-preview/${q.id}`;
+    const daysLen = Array.isArray(q.itineraryDays) ? q.itineraryDays.length : 0;
+    const nights = daysLen > 1 ? daysLen - 1 : 0;
+    const duration = daysLen > 0 ? ` (${daysLen}D / ${nights}N)` : '';
+
+    let msg = `Hi ${resolveChatDisplayName(selectedChat) || 'there'}! Here is the customized travel itinerary for *${q.tripName}*${duration} ✈️\n\n`;
+    msg += `🌐 *Interactive Itinerary Link:*\n${link}\n`;
+
+    if (pricing && pricing.perPerson > 0 && pricing.pax >= 1) {
+      if (pricing.pickupLocation) {
+        msg += `\n📍 *Pickup:* ${pricing.pickupLocation}`;
+      }
+      msg += `\n💰 *Package Quote (${pricing.pax} ${pricing.pax === 1 ? 'person' : 'persons'}):* ₹${Number(pricing.perPerson).toLocaleString('en-IN')}/person × ${pricing.pax} = *₹${Number(pricing.total).toLocaleString('en-IN')}*`;
+    } else if (q.priceQuote > 0) {
+      msg += `\n💰 *Price Quote:* ₹${Number(q.priceQuote).toLocaleString('en-IN')}`;
+    }
+
+    if (q.highlights && q.highlights.length > 0) {
+      msg += `\n\n✨ *Key Highlights:*\n` + q.highlights.slice(0, 4).map((h) => `• ${h}`).join('\n');
+    }
+    if (includeClosing) {
+      msg += `\n\nFeel free to review and let us know if you'd like any customizations!`;
+    }
+    return msg;
+  };
+
+  const handleSendExistingLink = async (q, pricing = null) => {
     if (!selectedChat) return;
+    if (!ensureWhatsappConnected()) return;
     setSendingQuotationId(q.id || q.quotationId);
     setSendingActionType('link');
     try {
-      const link = `${window.location.origin}/quote-preview/${q.id}`;
-      const nights = q.itineraryDays?.length > 1 ? q.itineraryDays.length - 1 : 0;
-      const duration = `${q.itineraryDays?.length || 1}D / ${nights}N`;
-
-      let msg = `Hi ${selectedChat.customer_name || 'there'}! Here is the customized travel itinerary for *${q.tripName}* (${duration}) ✈️\n\n`;
-      msg += `🌐 *Interactive Itinerary Link:*\n${link}\n`;
-      if (q.priceQuote > 0) {
-        msg += `\n💰 *Price Quote:* ₹${Number(q.priceQuote).toLocaleString('en-IN')}`;
-      }
-      if (q.highlights && q.highlights.length > 0) {
-        msg += `\n\n✨ *Key Highlights:*\n` + q.highlights.slice(0, 4).map((h) => `• ${h}`).join('\n');
-      }
-      msg += `\n\nFeel free to review and let us know if you'd like any customizations!`;
-
-      await whatsappWebService.sendMessage(selectedChat.id, msg);
-      toast.success(`Itinerary link for "${q.tripName}" sent to WhatsApp!`);
+      const chatId = await ensureRealChatId();
+      if (!chatId) throw new Error('Could not initialize conversation.');
+      const msg = buildItineraryQuoteMessage(q, pricing, true);
+      await whatsappWebService.sendMessage(chatId, msg);
+      toast.success(`Itinerary quote for "${q.tripName}" sent to WhatsApp!`);
       setItineraryModalOpen(false);
-      await loadChatMessages(selectedChat.id);
+      await loadChatMessages(chatId);
     } catch (err) {
       toast.error(err.response?.data?.message || 'Could not send the itinerary link.');
     } finally {
@@ -697,41 +1133,37 @@ export default function WhatsAppChat() {
     }
   };
 
-  const handleInsertExistingLink = (q) => {
-    const link = `${window.location.origin}/quote-preview/${q.id}`;
-    const nights = q.itineraryDays?.length > 1 ? q.itineraryDays.length - 1 : 0;
-    const duration = `${q.itineraryDays?.length || 1}D / ${nights}N`;
-
-    let msg = `Hi ${selectedChat?.customer_name || 'there'}! Here is the customized travel itinerary for *${q.tripName}* (${duration}) ✈️\n\n`;
-    msg += `🌐 *Interactive Itinerary Link:*\n${link}\n`;
-    if (q.priceQuote > 0) {
-      msg += `\n💰 *Price Quote:* ₹${Number(q.priceQuote).toLocaleString('en-IN')}`;
-    }
-    if (q.highlights && q.highlights.length > 0) {
-      msg += `\n\n✨ *Key Highlights:*\n` + q.highlights.slice(0, 4).map((h) => `• ${h}`).join('\n');
-    }
-
+  const handleInsertExistingLink = (q, pricing = null) => {
+    const msg = buildItineraryQuoteMessage(q, pricing, false);
     setInputText((prev) => (prev.trim() ? `${prev}\n\n${msg}` : msg));
-    toast.success('Itinerary link and details pasted into chat composer!');
+    toast.success('Itinerary quote and link pasted into chat composer!');
     setItineraryModalOpen(false);
   };
 
   const handleSendExistingPdf = async (q) => {
     if (!selectedChat) return;
+    if (!ensureWhatsappConnected()) return;
     const formattedText = formatDaysToText(q);
-    if (!formattedText) {
-      toast.error('This itinerary has no day-by-day details to generate a PDF.');
+    if (!formattedText && !q.brochurePdfUrl) {
+      toast.error('This itinerary has no uploaded PDF or day-by-day details to send.');
       return;
     }
     setSendingQuotationId(q.id || q.quotationId);
     setSendingActionType('pdf');
     try {
-      await whatsappWebService.sendItineraryPdf(selectedChat.id, q.tripName, formattedText);
-      toast.success(`Itinerary PDF for "${q.tripName}" generated & sent!`);
+      const chatId = await ensureRealChatId();
+      if (!chatId) throw new Error('Could not initialize conversation.');
+      await whatsappWebService.sendItineraryPdf(chatId, q.tripName, formattedText || '', q.id);
+      const sentUploaded = Boolean(q.brochurePdfUrl && (q.sharePreference === 'uploaded_pdf' || !formattedText));
+      toast.success(
+        sentUploaded
+          ? `Uploaded PDF brochure for "${q.tripName}" sent!`
+          : `Itinerary PDF for "${q.tripName}" generated & sent!`
+      );
       setItineraryModalOpen(false);
-      await loadChatMessages(selectedChat.id);
+      await loadChatMessages(chatId);
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Could not generate & send the itinerary PDF.');
+      toast.error(err.response?.data?.message || 'Could not send the itinerary PDF.');
     } finally {
       setSendingQuotationId(null);
       setSendingActionType(null);
@@ -749,17 +1181,20 @@ export default function WhatsAppChat() {
   const handleSendItinerary = async (e) => {
     e.preventDefault();
     if (!itineraryForm.tripName || !itineraryForm.itineraryText || !selectedChat) return;
+    if (!ensureWhatsappConnected()) return;
 
     setSendingItinerary(true);
     try {
+      const chatId = await ensureRealChatId();
+      if (!chatId) throw new Error('Could not initialize conversation.');
       await whatsappWebService.sendItineraryPdf(
-        selectedChat.id,
+        chatId,
         itineraryForm.tripName,
         itineraryForm.itineraryText
       );
       setItineraryModalOpen(false);
       setItineraryForm({ tripName: '', itineraryText: '' });
-      await loadChatMessages(selectedChat.id);
+      await loadChatMessages(chatId);
     } catch (err) {
       toast.error(err.response?.data?.message || 'Could not send the itinerary PDF.');
     } finally {
@@ -770,13 +1205,18 @@ export default function WhatsAppChat() {
   const handleStartChat = async (e) => {
     e.preventDefault();
     if (!startChatPhone.trim()) return;
+    if (startChatMsg.trim() && !ensureWhatsappConnected()) return;
     setStartingChat(true);
     try {
-      const { chatId } = await whatsappWebService.startChat(startChatPhone.trim(), startChatMsg.trim());
+      const res = await whatsappWebService.startChat(startChatPhone.trim(), startChatMsg.trim());
       setStartChatModal(false);
       setSearchQuery('');
-      await loadChats();
-      await loadChatMessages(chatId);
+      if (res?.chatId) {
+        await loadChats();
+        await loadChatMessages(res.chatId);
+      } else if (res?.draftChat) {
+        applyDraftSelection(res.draftChat, res.window);
+      }
     } catch (err) {
       toast.error(err.response?.data?.message || 'Could not start new chat. Make sure WhatsApp is connected.');
     } finally {
@@ -785,13 +1225,16 @@ export default function WhatsAppChat() {
   };
 
   const handleSendReminder = async (type) => {
-    if (!selectedChat?.id) return;
+    if (!selectedChat) return;
+    if (!ensureWhatsappConnected()) return;
     setSendingReminderType(type);
     try {
+      const chatId = await ensureRealChatId();
+      if (!chatId) throw new Error('Could not initialize conversation.');
       // Same text the Money tab previews, so what the agent read is what goes.
-      await whatsappWebService.sendMessage(selectedChat.id, buildReminderText(type, selectedChat));
+      await whatsappWebService.sendMessage(chatId, buildReminderText(type, selectedChat));
       toast.success('Reminder sent successfully!');
-      await loadChatMessages(selectedChat.id);
+      await loadChatMessages(chatId);
     } catch (err) {
       toast.error(err.response?.data?.message || 'Could not send reminder.');
     } finally {
@@ -799,20 +1242,51 @@ export default function WhatsAppChat() {
     }
   };
 
-  const isQrConnected = session.status === 'connected';
-  const isCloudConnected = Boolean(overview?.cloud?.healthy || cloudReady);
-  const channelType = isCloudConnected && !isQrConnected 
-    ? 'Cloud API' 
-    : (isQrConnected ? 'QR Web' : (overview?.cloud?.configured || cloudApiConfigured ? 'Cloud API' : 'QR Web'));
-  const isConnected = isQrConnected || isCloudConnected;
-  const connectedNumber = isQrConnected
-    ? (session.phoneNumber ? `+${session.phoneNumber.replace(/^\+/, '')}` : '')
-    : (overview?.cloud?.displayPhoneNumber || overview?.cloud?.number || '');
+  const handleConfirmDeleteChat = async () => {
+    if (!deleteTarget?.id || deletingChat) return;
+    setDeletingChat(true);
+    try {
+      const deletedId = deleteTarget.id;
+      await whatsappWebService.deleteChat(deletedId);
+      setChats((prev) => prev.filter((c) => c.id !== deletedId));
+      if (selectedChatRef.current?.id === deletedId) {
+        setSelectedChat(null);
+        setMessages([]);
+        setChatWindow(null);
+        setHasMoreMessages(false);
+        setMobileView('list');
+      }
+      setDeleteTarget(null);
+      window.dispatchEvent(new Event('followups:updated'));
+      toast.success('Chat deleted from Live Chat.');
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Could not delete this chat.');
+    } finally {
+      setDeletingChat(false);
+    }
+  };
+
+  const handleConfirmMarkNotALead = async () => {
+    if (!notALeadTarget?.formatted_lead_id || markingNotALead) return;
+    setMarkingNotALead(true);
+    try {
+      await leadService.markNotALead(notALeadTarget.formatted_lead_id);
+      toast.success('Marked as Not a Lead. WhatsApp chat stays intact.');
+      const targetId = notALeadTarget.id;
+      setNotALeadTarget(null);
+      window.dispatchEvent(new Event('followups:updated'));
+      await Promise.all([loadChats(), loadChatMessages(targetId)]);
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Could not mark as Not a Lead.');
+    } finally {
+      setMarkingNotALead(false);
+    }
+  };
 
   return (
     <div className="flex flex-col h-full flex-1 min-h-0 bg-white dark:bg-slate-950 rounded-none sm:rounded-2xl border-0 sm:border border-slate-200 dark:border-slate-800 overflow-hidden relative shadow-xs">
-      {/* Top Banner: WhatsApp Channel Info & Master AI Status */}
-      <div className="flex items-center justify-between px-2 sm:px-5 py-1.5 sm:py-2 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 shrink-0 gap-1.5 sm:gap-2">
+      {/* Top Banner: WhatsApp Channel Info & Master AI Status (hidden on mobile once connected so chats get full height) */}
+      <div className={`${isConnected ? 'hidden md:flex' : 'flex'} items-center justify-between px-2 sm:px-5 py-1.5 sm:py-2 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 shrink-0 gap-1.5 sm:gap-2`}>
         {/* Left: WhatsApp Type & Connection Status */}
         <div className="flex items-center gap-2 sm:gap-3 min-w-0">
           {/* Provider Badge */}
@@ -896,20 +1370,21 @@ export default function WhatsAppChat() {
       {/* Main 3-Column WhatsApp Layout with Mobile View Switcher */}
       <div className="flex flex-1 min-h-0 overflow-hidden relative">
         {/* Left Column: Chat List */}
-        <div className={`w-full md:w-80 md:shrink-0 h-full flex flex-col ${mobileView === 'list' ? 'flex' : 'hidden md:flex'}`}>
+        <div className={`w-full md:w-72 xl:w-80 md:shrink-0 h-full flex flex-col ${mobileView === 'list' ? 'flex' : 'hidden md:flex'}`}>
           <ChatListPanel
             chats={chats}
             selectedChat={selectedChat}
             searchQuery={searchQuery}
             onSearchChange={(value) => {
               setSearchQuery(value);
-              loadChats(value);
+              chatLimitRef.current = CHAT_PAGE_SIZE;
+              loadChats(value, CHAT_PAGE_SIZE);
             }}
             sessionStatus={session.status}
             cloudApiConfigured={cloudApiConfigured}
             onSelectChat={(id) => {
-              loadChatMessages(id);
-              setMobileView('chat');
+              setReturnTarget(null);
+              loadChatMessages(id, { optimisticSwitch: selectedChat?.id !== id });
             }}
             onStartNewChat={(phone) => {
               setStartChatPhone(phone);
@@ -917,7 +1392,14 @@ export default function WhatsAppChat() {
               setStartChatModal(true);
             }}
             typingChats={typingChats}
+            customerTypingChats={customerTypingChats}
+            chatDrafts={chatDrafts}
             currentUserName={user?.name || ''}
+            hasMore={hasMoreChats && chats.length < 200}
+            loadingMore={loadingMoreChats}
+            onLoadMore={handleLoadMoreChats}
+            onTogglePinChat={handleTogglePinChat}
+            onToggleUnreadChat={handleToggleUnreadChat}
           />
         </div>
 
@@ -926,7 +1408,9 @@ export default function WhatsAppChat() {
           <ChatThread
             selectedChat={selectedChat}
             messages={messages}
+            loadingThread={loadingThread}
             isAiTyping={Boolean(selectedChat?.id && typingChats[selectedChat.id])}
+            customerTyping={selectedChat?.id ? (customerTypingChats[selectedChat.id] || null) : null}
             user={user}
             isSelectedIg={isSelectedIg}
             selectedIgHandle={selectedIgHandle}
@@ -951,8 +1435,10 @@ export default function WhatsAppChat() {
             onOpenQrModal={() => setIsQrModalOpen(true)}
             onOpenAttachmentPreview={() => setAttachmentPreviewOpen(true)}
             messagesEndRef={messagesEndRef}
-            onBack={() => setMobileView('list')}
-            onOpenInfo={() => setMobileView('info')}
+            onBack={() => (returnTarget ? navigate(returnTarget.to) : setMobileView('list'))}
+            backTarget={returnTarget}
+            onOpenInfo={toggleInfoPanel}
+            isInfoOpen={isInfoOpen}
             headerExtra={
               <LeadQuickControls
                 chat={selectedChat}
@@ -960,19 +1446,45 @@ export default function WhatsAppChat() {
                 onChanged={refreshChatContext}
                 onCreateLead={handleCreateLead}
                 creatingLead={creatingLead}
+                onConvertToWon={() => handleOpenCreateBooking()}
               />
             }
             hasMore={hasMoreMessages}
             loadingEarlier={loadingEarlier}
             onLoadEarlier={loadEarlierMessages}
+            replyingTo={replyingTo}
+            onSetReplyingTo={setReplyingTo}
+            onForwardMessages={(msgs) => setForwardTargets(msgs || [])}
+            onDeleteMessages={handleDeleteMessages}
+            onAddInternalNote={handleAddInternalNote}
           />
         </div>
 
-        {/* Right Column: everything about this customer, without leaving the chat */}
-        {selectedChat && (
-          <div className={`${mobileView === 'info' ? 'fixed inset-0 z-40 bg-white dark:bg-slate-900 flex flex-col' : 'hidden'} md:static md:flex md:w-80 md:shrink-0 md:h-full`}>
+        {/* Backdrop for tablet/medium slide-over drawer */}
+        {selectedChat && !isMobileScreen && !isWideScreen && isInfoOpen && (
+          <div
+            className="fixed inset-0 z-30 bg-slate-900/35 backdrop-blur-[1px]"
+            onClick={closeInfoPanel}
+          />
+        )}
+
+        {/* Right Column / Responsive Drawer: everything about this customer, without leaving the chat */}
+        {selectedChat && isInfoOpen && (
+          <div
+            style={!isWideScreen && viewportBox ? { height: `${viewportBox.height}px`, top: `${viewportBox.top}px`, bottom: 'auto' } : undefined}
+            className={
+              isMobileScreen
+                ? `fixed ${viewportBox ? 'inset-x-0' : 'inset-0'} z-40 bg-white dark:bg-slate-900 flex flex-col overflow-hidden`
+                : !isWideScreen
+                  ? `fixed ${viewportBox ? 'top-0' : 'inset-y-0'} right-0 z-40 w-80 sm:w-96 max-w-full bg-white dark:bg-slate-900 shadow-2xl flex flex-col overflow-hidden`
+                  : 'static flex w-80 shrink-0 h-full'
+            }
+          >
             <CustomerWorkspace
               chat={selectedChat}
+              messages={messages}
+              activeTab={workspaceTab}
+              onTabChange={setWorkspaceTab}
               users={teamUsers}
               onChanged={refreshChatContext}
               onPaymentRecorded={refreshChatContext}
@@ -986,18 +1498,23 @@ export default function WhatsAppChat() {
               onViewMedia={setViewingMedia}
               onCreateBooking={handleOpenCreateBooking}
               creatingBooking={loadingLeadToConvert}
+              onConvertToWon={() => handleOpenCreateBooking()}
               onCreateLead={handleCreateLead}
               creatingLead={creatingLead}
               onShareQuote={handleSendExistingLink}
               sharingQuoteId={sendingQuotationId}
               onNewQuote={() => setNewQuotePrefill({
                 tripName: selectedChat.lead_interest || '',
-                customerName: selectedChat.customer_name || '',
+                customerName: resolveChatDisplayName(selectedChat) || '',
                 // The lead's own spelling of the number, so the quote joins the
                 // same customer record as the lead instead of creating a twin.
                 phone: selectedChat.lead_phone || phoneKey(selectedChat.phone),
               })}
-              onClose={() => setMobileView('chat')}
+              onClose={closeInfoPanel}
+              onDeleteChat={(chat) => setDeleteTarget(chat)}
+              deletingChat={deletingChat}
+              onMarkNotALead={(chat) => setNotALeadTarget(chat)}
+              markingNotALead={markingNotALead}
             />
           </div>
         )}
@@ -1011,6 +1528,8 @@ export default function WhatsAppChat() {
           if (selectedChat) {
             loadChatMessages(selectedChat.id);
           }
+          loadChats();
+          setWorkspaceRefresh((n) => n + 1);
         }}
       />
 
@@ -1051,6 +1570,19 @@ export default function WhatsAppChat() {
         url={viewingMedia?.media_url}
         fileName={mediaNameOf(viewingMedia)}
         mimeType={mediaTypeOf(viewingMedia)}
+        galleryItems={
+          viewingMedia &&
+          (viewingMedia.message_type === 'image' ||
+            viewingMedia.message_type === 'video' ||
+            mediaTypeOf(viewingMedia).startsWith('image/') ||
+            mediaTypeOf(viewingMedia).startsWith('video/'))
+            ? galleryPhotos
+            : []
+        }
+        activeMediaId={viewingMedia?.id || null}
+        onSelectGalleryItem={(item) => {
+          if (item?.raw) setViewingMedia(item.raw);
+        }}
         onClose={() => setViewingMedia(null)}
       />
 
@@ -1097,6 +1629,37 @@ export default function WhatsAppChat() {
         setMessage={setStartChatMsg}
         onSubmit={handleStartChat}
         starting={startingChat}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onClose={() => !deletingChat && setDeleteTarget(null)}
+        onConfirm={handleConfirmDeleteChat}
+        loading={deletingChat}
+        title="Delete Chat?"
+        message={`Delete this conversation with "${resolveChatDisplayName(deleteTarget) || (deleteTarget?.phone ? `+${deleteTarget.phone}` : 'this contact')}" from Live Chat?\n\nIts CRM message history will be removed. Your linked Lead/Booking and phone WhatsApp history remain intact.`}
+        confirmText="Delete Chat"
+      />
+
+      <ConfirmDialog
+        open={Boolean(notALeadTarget)}
+        onClose={() => !markingNotALead && setNotALeadTarget(null)}
+        onConfirm={handleConfirmMarkNotALead}
+        loading={markingNotALead}
+        title="Mark as Not a Lead?"
+        message={`Remove "${resolveChatDisplayName(notALeadTarget) || (notALeadTarget?.phone ? `+${notALeadTarget.phone}` : 'this contact')}" from Leads & Follow-ups? Its WhatsApp conversation stays intact, and you can add it back anytime.`}
+        confirmText="Mark Not a Lead"
+      />
+
+      <ForwardMessagesModal
+        open={forwardTargets.length > 0}
+        onClose={() => setForwardTargets([])}
+        messagesToForward={forwardTargets}
+        chats={chats}
+        onForwarded={() => {
+          loadChats();
+          if (selectedChat?.id) loadChatMessages(selectedChat.id);
+        }}
       />
     </div>
   );

@@ -1460,6 +1460,23 @@ export function buildSmartItinerary({
     }
   }
 
+  const isFamilyTrip = /\b(family|kids?|child|children|toddler|baby|parents?|seniors?|elderly)\b/i.test(`${tripType} ${commandText}`);
+  const sanitizedDays = isFamilyTrip
+    ? finalDays.map((d) => ({
+        ...d,
+        title: String(d.title || "")
+          .replace(/\s*&\s*Baga Nightlife/gi, " & Sunset Beach Walk")
+          .replace(/\bNightlife\b/gi, "Family Evening")
+          .replace(/\bClubbing\b/gi, "Leisure"),
+        points: (d.points || []).map((pt) =>
+          String(pt || "")
+            .replace(/Sunset cocktail at a beach shack with acoustic music\./gi, "Relaxed sunset stroll along the beach followed by family dinner at a seaside cafe.")
+            .replace(/Experience buzzing nightlife at iconic Tito's Lane or open-air seaside club\./gi, "Enjoy a relaxed family evening at the resort pool, local souvenir market, or a beachfront family dinner.")
+            .replace(/\b(cocktails?|alcohol|pub crawl|nightclub|nightlife|bar hopping|Tito's Lane|casino)\b/gi, "family-friendly leisure")
+        ),
+      }))
+    : finalDays;
+
   // Merge inclusions
   const finalInclusions = [];
   if (roughParsed && roughParsed.inclusions && roughParsed.inclusions.length > 0) {
@@ -1522,7 +1539,7 @@ export function buildSmartItinerary({
     phone,
     email,
     title: packageTitle,
-    days: finalDays,
+    days: sanitizedDays,
     inclusions: finalInclusions,
     exclusions: finalExclusions,
     tips

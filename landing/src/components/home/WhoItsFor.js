@@ -1,62 +1,110 @@
 import React from "react";
 import Link from "next/link";
-import { ArrowUpRight } from "lucide-react";
+import { ArrowUpRight, Bus, MessageSquare, User, Users } from "lucide-react";
 import SectionHeading from "../common/SectionHeading";
 import { solutionPages } from "@/content/seoPages";
 
 /*
- * "Selected work" for a product: the four kinds of business EzzySync is set
- * up for, each a large card with its outcome headline (the solution page's
- * h1). The media is typographic, so no stock photography is needed.
+ * The four kinds of business EzzySync is set up for. Each card is a compact
+ * panel: an icon, one small product chip (decorative), a title and one line.
  */
 const CARD = {
-  "travel-agencies": { word: "Agencies", size: "text-[22cqw]", tone: "bg-accent text-ink-900", grid: "lg:col-span-7", aspect: "aspect-[4/3]" },
-  "tour-operators": { word: "DMCs", size: "text-[35cqw]", tone: "bg-ink-900 text-paper", grid: "lg:col-start-9 lg:col-span-4 lg:mt-40", aspect: "aspect-[4/5]" },
-  "travel-consultants": { word: "Solo", size: "text-[42cqw]", tone: "bg-[#e4e0d7] text-ink-900", grid: "lg:col-start-2 lg:col-span-5", aspect: "aspect-[4/5]" },
-  "small-travel-businesses": { word: "Teams", size: "text-[34cqw]", tone: "bg-paper-200 text-ink-900", grid: "lg:col-start-7 lg:col-span-6 lg:mt-24", aspect: "aspect-[4/3]" },
+  "travel-agencies": {
+    line: "Shared WhatsApp inbox, quick quotes and a daily follow-up list for package sales.",
+    icon: MessageSquare,
+    chip: ["WhatsApp inbox", "12 new inquiries"],
+    tone: "bg-accent text-ink-900",
+    sub: "text-ink-900/80",
+    chipTone: "bg-white/70 text-ink-900",
+  },
+  "tour-operators": {
+    line: "Group departures, hotel rates with cost and selling price, and trip costing.",
+    icon: Bus,
+    chip: ["Kerala group departure", "18 / 24 seats"],
+    tone: "bg-ink-900 text-paper",
+    sub: "text-paper/80",
+    chipTone: "bg-white/10 text-paper",
+  },
+  "travel-consultants": {
+    line: "Every inquiry, quote and payment in one place on the Solo Agent plan.",
+    icon: User,
+    chip: ["Quote QT-089 · Goa 4N/5D", "₹48,500"],
+    tone: "bg-[#e4e0d7] text-ink-900",
+    sub: "text-ink-900/80",
+    chipTone: "bg-white/70 text-ink-900",
+  },
+  "small-travel-businesses": {
+    line: "Lead owners, staff permissions and one shared WhatsApp number for 2 to 5 people.",
+    icon: Users,
+    chip: ["Lead owner", "Assigned · 3 staff"],
+    tone: "bg-white text-ink-900 border border-line",
+    sub: "text-ink-900/80",
+    chipTone: "bg-paper-200 text-ink-900",
+  },
 };
+
+// The four designed cards; every other solution page is a text link below.
+const featured = solutionPages.filter((p) => CARD[p.slug]);
+const more = solutionPages.filter((p) => !CARD[p.slug]);
 
 export default function WhoItsFor() {
   return (
     <section className="section-y">
       <div className="wrap">
         <SectionHeading
-          index="05"
+          index="04"
           label="Who it's for"
           title="The same CRM, set up for how you sell"
           intro="Agencies, tour operators, solo consultants and small teams each get the pipeline, quotes and permissions they need."
         />
 
-        <ul className="mt-[clamp(64px,8vw,128px)] grid-12 gap-y-16 lg:gap-y-24">
-          {solutionPages.map((p) => {
-            const c = CARD[p.slug] || { word: p.label, size: "text-[18cqw]", tone: "bg-paper-200", grid: "lg:col-span-6", aspect: "aspect-[4/3]" };
+        <p className="mt-6 text-[12px] uppercase tracking-wider text-ink-600 md:hidden">Swipe to explore →</p>
+        <ul className="mt-3 md:mt-[clamp(28px,4vw,64px)] flex overflow-x-auto snap-x snap-mandatory gap-3.5 -mx-5 px-5 pb-2 no-scrollbar md:grid md:grid-cols-2 md:overflow-visible md:mx-0 md:px-0 md:pb-0 sm:gap-4 lg:gap-6">
+          {featured.map((p) => {
+            const c = CARD[p.slug];
+            const Icon = c.icon;
             return (
-              <li key={p.slug} className={`col-span-12 md:col-span-6 ${c.grid}`}>
-                <Link href={`/solutions/${p.slug}`} data-cursor="View" className="group block">
-                  <div data-reveal="media" className={`media-frame @container ${c.aspect} ${c.tone}`}>
-                    <div data-zoom className="absolute inset-0 transition-transform duration-[900ms] ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.04]">
-                      <span
-                        aria-hidden="true"
-                        className={`absolute left-[0.04em] -bottom-[0.16em] font-display leading-none tracking-[-0.06em] whitespace-nowrap ${c.size}`}
-                      >
-                        {c.word}
-                      </span>
-                    </div>
-                    {/* Title that rises on hover */}
-                    <div className="absolute inset-x-0 bottom-0 p-6 translate-y-full group-hover:translate-y-0 group-focus-visible:translate-y-0 transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] bg-ink-900 text-paper flex items-center justify-between gap-4">
-                      <span className="text-[15px]">See how it works for {p.label.toLowerCase()}</span>
-                      <ArrowUpRight className="w-5 h-5 shrink-0" strokeWidth={1.5} aria-hidden="true" />
-                    </div>
+              <li key={p.slug} className="min-w-[82vw] sm:min-w-[58vw] md:min-w-0 snap-center shrink-0">
+                <Link
+                  href={`/solutions/${p.slug}`}
+                  data-cursor="View"
+                  className={`group h-full flex flex-col rounded-2xl p-5 sm:p-6 lg:p-8 transition-transform duration-500 hover:-translate-y-1 ${c.tone}`}
+                >
+                  <div className="flex items-start justify-between gap-4" aria-hidden="true">
+                    <span className="grid place-items-center h-10 w-10 sm:h-11 sm:w-11 shrink-0 rounded-full bg-current/10">
+                      <Icon className="w-5 h-5" strokeWidth={1.75} />
+                    </span>
+                    <span className={`min-w-0 rounded-xl px-3 py-1.5 sm:py-2 text-right text-[13px] leading-tight ${c.chipTone}`}>
+                      <span className="block truncate opacity-80">{c.chip[0]}</span>
+                      <span className="block font-medium tabular-nums">{c.chip[1]}</span>
+                    </span>
                   </div>
-                  <p className="mt-6 t-label text-ink-600">{p.label}</p>
-                  <h3 className="mt-3 font-display text-[clamp(24px,2.2vw,34px)] leading-[1.1] tracking-[-0.03em] text-ink-900 max-w-[22ch] group-hover:text-brand-700 transition-colors duration-500">
-                    {p.h1}
+                  <h3 className="mt-6 sm:mt-8 lg:mt-10 flex items-center gap-2 font-display text-[clamp(22px,2.2vw,34px)] leading-[1.1] tracking-[-0.03em]">
+                    {p.label}
+                    <ArrowUpRight className="w-5 h-5 shrink-0 transition-transform duration-500 group-hover:translate-x-1 group-hover:-translate-y-1" strokeWidth={1.5} aria-hidden="true" />
                   </h3>
+                  <p className={`mt-2 text-[15px] sm:text-[16px] leading-relaxed max-w-[46ch] ${c.sub}`}>{c.line}</p>
                 </Link>
               </li>
             );
           })}
         </ul>
+
+        {more.length > 0 && (
+          <div className="mt-[clamp(48px,6vw,96px)] pt-8 border-t border-line grid-12 gap-y-4 items-baseline">
+            <p className="col-span-12 lg:col-span-3 t-label text-ink-600">Also set up for</p>
+            <ul className="col-span-12 lg:col-span-9 flex flex-wrap gap-x-8 text-[17px] text-ink-900">
+              {more.map((p) => (
+                <li key={p.slug}>
+                  <Link href={`/solutions/${p.slug}`} className="group inline-flex items-center gap-1.5 min-h-11">
+                    <span className="link-line">{p.label}</span>
+                    <ArrowUpRight className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </div>
     </section>
   );

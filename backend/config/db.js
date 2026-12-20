@@ -221,6 +221,11 @@ async function ensureSchema() {
     );
   `);
   await query(`CREATE INDEX IF NOT EXISTS idx_bookings_tenant ON bookings(tenant_id);`);
+  await query(`
+    CREATE INDEX IF NOT EXISTS idx_bookings_tenant_departure_iso
+    ON bookings (tenant_id, LEFT(departure, 10))
+    WHERE deleted = FALSE AND departure ~ '^\\d{4}-\\d{2}-\\d{2}';
+  `);
 
   // Also recovered from 5d46fc9. Ordered after bookings because expenses
   // references both bookings and tour_batches.
@@ -435,6 +440,8 @@ async function ensureSchema() {
     // as "not false", i.e. on. Default FALSE, matching AI being opt-in.
     await query(`ALTER TABLE settings ADD COLUMN IF NOT EXISTS whatsapp_ai_auto_reply BOOLEAN DEFAULT FALSE;`);
     await query(`ALTER TABLE settings ADD COLUMN IF NOT EXISTS whatsapp_default_chat_mode TEXT DEFAULT 'human';`);
+    await query(`ALTER TABLE settings ADD COLUMN IF NOT EXISTS whatsapp_welcome_enabled BOOLEAN DEFAULT FALSE;`);
+    await query(`ALTER TABLE settings ADD COLUMN IF NOT EXISTS whatsapp_welcome_message TEXT DEFAULT '';`);
   } catch (err) {
     logger.warn({ err }, 'Note updating settings invoice customization columns');
   }
@@ -462,8 +469,36 @@ async function ensureSchema() {
   try {
     await query(`ALTER TABLE quotations ADD COLUMN IF NOT EXISTS departure_days JSONB DEFAULT '[]'::jsonb;`);
     await query(`ALTER TABLE quotations ADD COLUMN IF NOT EXISTS trip_types JSONB DEFAULT '[]'::jsonb;`);
+    await query(`ALTER TABLE quotations ADD COLUMN IF NOT EXISTS brochure_pdf_url TEXT DEFAULT '';`);
+    await query(`ALTER TABLE quotations ADD COLUMN IF NOT EXISTS brochure_pdf_name TEXT DEFAULT '';`);
+    await query(`ALTER TABLE quotations ADD COLUMN IF NOT EXISTS share_preference TEXT DEFAULT 'crm_link';`);
+    await query(`ALTER TABLE quotations ADD COLUMN IF NOT EXISTS custom_sections JSONB DEFAULT '[]'::jsonb;`);
+    await query(`ALTER TABLE quotations ADD COLUMN IF NOT EXISTS gallery_urls JSONB DEFAULT '[]'::jsonb;`);
+    await query(`ALTER TABLE quotations ADD COLUMN IF NOT EXISTS generated_pdf_ref TEXT DEFAULT '';`);
+    await query(`ALTER TABLE quotations ADD COLUMN IF NOT EXISTS generated_pdf_at TIMESTAMPTZ DEFAULT NULL;`);
   } catch (err) {
     logger.warn({ err }, 'Note adding departure_days and trip_types to quotations');
+  }
+
+  try {
+    await query(`ALTER TABLE settings ADD COLUMN IF NOT EXISTS default_itinerary_policies JSONB DEFAULT '[]'::jsonb;`);
+    await query(`ALTER TABLE settings ADD COLUMN IF NOT EXISTS auto_attach_default_policies BOOLEAN DEFAULT FALSE;`);
+  } catch (err) {
+    logger.warn({ err }, 'Note adding default policy columns to settings');
+  }
+
+  try {
+    await query(`
+      CREATE TABLE IF NOT EXISTS pdf_downloads_monthly (
+        tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        period TEXT NOT NULL,
+        used INT NOT NULL DEFAULT 0,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        PRIMARY KEY (tenant_id, period)
+      );
+    `);
+  } catch (err) {
+    logger.warn({ err }, 'Note creating pdf_downloads_monthly table');
   }
 
   // Walkthrough requests schema creation
@@ -612,6 +647,11 @@ async function ensureSchema() {
   try {
     await query(`ALTER TABLE leads ADD COLUMN IF NOT EXISTS departure_date TEXT DEFAULT '';`);
     await query(`ALTER TABLE leads ADD COLUMN IF NOT EXISTS travelers INTEGER;`);
+    await query(`
+      CREATE INDEX IF NOT EXISTS idx_leads_tenant_departure_iso
+      ON leads (tenant_id, LEFT(departure_date, 10))
+      WHERE deleted = FALSE AND departure_date ~ '^\\d{4}-\\d{2}-\\d{2}';
+    `);
   } catch (err) {
     logger.warn({ err }, 'Note adding departure_date/travelers to leads');
   }
@@ -691,6 +731,7 @@ async function ensureSchema() {
     await query(`ALTER TABLE whatsapp_chats ADD COLUMN IF NOT EXISTS needs_human BOOLEAN DEFAULT FALSE;`);
     await query(`ALTER TABLE whatsapp_chats ADD COLUMN IF NOT EXISTS handoff_reason TEXT DEFAULT NULL;`);
     await query(`ALTER TABLE whatsapp_chats ADD COLUMN IF NOT EXISTS assigned_to TEXT DEFAULT NULL;`);
+    await query(`ALTER TABLE whatsapp_chats ADD COLUMN IF NOT EXISTS welcome_sent_at TIMESTAMPTZ DEFAULT NULL;`);
     await query(`ALTER TABLE follow_up_logs ADD COLUMN IF NOT EXISTS chat_id UUID REFERENCES whatsapp_chats(id) ON DELETE SET NULL;`);
     await query(`CREATE INDEX IF NOT EXISTS idx_follow_up_logs_chat ON follow_up_logs(chat_id);`);
 

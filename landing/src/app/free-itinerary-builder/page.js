@@ -18,6 +18,11 @@ export const metadata = withSeo("/free-itinerary-builder", {
     url: "https://www.ezzysync.com/free-itinerary-builder",
     type: "website",
   },
+  twitter: {
+    card: "summary_large_image",
+    title: "Free AI Itinerary Builder for Travel Agents | EzzySync",
+    description: "Create professional day-wise travel itineraries with AI. Free branded PDF download for travel agents & tour operators with zero sign-up required.",
+  },
 });
 
 export default function FreeItineraryBuilderPage() {
@@ -96,9 +101,22 @@ export default function FreeItineraryBuilderPage() {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(faqSchema) }}
       />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify({
+            "@context": "https://schema.org",
+            "@type": "BreadcrumbList",
+            itemListElement: [
+              { "@type": "ListItem", position: 1, name: "Home", item: "https://www.ezzysync.com/" },
+              { "@type": "ListItem", position: 2, name: "Free itinerary builder", item: "https://www.ezzysync.com/free-itinerary-builder" },
+            ],
+          }),
+        }}
+      />
       <Navbar crmUrl={crmUrl} />
 
-      <main className="relative pt-8 pb-14 sm:pt-12 sm:pb-16">
+      <main id="main" tabIndex={-1} className="relative pt-8 pb-14 sm:pt-12 sm:pb-16">
         <div className="wrap relative z-10 space-y-8 sm:space-y-10">
           
           {/* Header */}

@@ -6,6 +6,11 @@ import DemoForm from "../../components/sections/DemoForm";
 import { getCrmUrl } from "@/lib/crmUrl";
 import { ClipboardList, Calendar, KeyRound } from "lucide-react";
 import { withSeo } from "@/lib/seoOverrides";
+import FAQ from "@/components/sections/FAQ";
+import { ProseSection, WorkedExample, plainText } from "@/components/seo/DeepDive";
+import { pageDepth } from "@/content/pageDepth";
+
+const depth = pageDepth["/contact"];
 
 export const metadata = withSeo("/contact", {
   title: "Contact EzzySync — Book a Free Travel CRM Walkthrough",
@@ -21,8 +26,8 @@ export const metadata = withSeo("/contact", {
     title: "Contact EzzySync — Book a Free Travel CRM Walkthrough",
     description: "Talk to EzzySync about your travel agency's booking workflow. Book a free product walkthrough — no credit card required, response within 24 hours.",
     url: "https://www.ezzysync.com/contact",
-    siteName: "EzzySync",
-    locale: "en_US",
+    siteName: "EzzySync Travel CRM",
+    locale: "en_IN",
     type: "website",
   },
   twitter: {
@@ -35,14 +40,21 @@ export const metadata = withSeo("/contact", {
 export default function ContactPage() {
   const crmUrl = getCrmUrl();
 
-  const pageJsonLd = {
-    "@context": "https://schema.org",
-    "@type": "BreadcrumbList",
-    "itemListElement": [
-      { "@type": "ListItem", "position": 1, "name": "Home", "item": "https://www.ezzysync.com/" },
-      { "@type": "ListItem", "position": 2, "name": "Contact", "item": "https://www.ezzysync.com/contact" }
-    ]
-  };
+  const pageJsonLd = [
+    {
+      "@context": "https://schema.org",
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        { "@type": "ListItem", "position": 1, "name": "Home", "item": "https://www.ezzysync.com/" },
+        { "@type": "ListItem", "position": 2, "name": "Contact", "item": "https://www.ezzysync.com/contact" }
+      ]
+    },
+    {
+      "@context": "https://schema.org",
+      "@type": "FAQPage",
+      "mainEntity": depth.faqs.map((f) => ({ "@type": "Question", "name": f.q, "acceptedAnswer": { "@type": "Answer", "text": plainText(f.a) } })),
+    },
+  ];
 
   return (
     <div className="min-h-screen bg-paper text-ink-900 font-sans">
@@ -51,10 +63,10 @@ export default function ContactPage() {
         dangerouslySetInnerHTML={{ __html: JSON.stringify(pageJsonLd) }}
       />
       <Navbar crmUrl={crmUrl} />
-      <main>
+      <main id="main" tabIndex={-1}>
         <PageHero
           code="Help desk"
-          label="Contact sales"
+          label="Talk to sales"
           title="Talk to EzzySync"
           intro="Book a free walkthrough and we'll show you how EzzySync fits your agency's booking workflow. Let's configure your isolated workspace together."
           facts={["Response within 24 hours", "1-on-1 walkthrough"]}
@@ -71,7 +83,7 @@ export default function ContactPage() {
                     <span className="t-label text-ink-600 w-6 tabular-nums">0{i + 1}</span>
                     <Icon className="w-5 h-5 text-ink-900 shrink-0" strokeWidth={1.5} aria-hidden="true" />
                     <span className="flex-1 text-[16px] text-ink-900">{text}</span>
-                    <span className="text-[13px] text-ink-600">{tag}</span>
+                    <span className="text-[14px] text-ink-600">{tag}</span>
                   </li>
                 ))}
               </ol>
@@ -79,6 +91,10 @@ export default function ContactPage() {
           }
         />
         <DemoForm />
+        <ProseSection label="(01) The walkthrough" title={depth.story.problemTitle} paragraphs={depth.story.problem} className="section-y border-t border-line" />
+        <WorkedExample example={depth.example} label="(02) Worked example" />
+        <ProseSection label="(03) Getting in touch" title={depth.story.workflowTitle} paragraphs={depth.story.workflow} className="section-y border-t border-line" />
+        <FAQ items={depth.faqs} heading="Questions" index="04" bgClass="border-t border-line" />
       </main>
       <Footer crmUrl={crmUrl} />
     </div>

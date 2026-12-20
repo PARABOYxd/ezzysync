@@ -1,28 +1,97 @@
-const leadRepository = require('../repositories/leadRepository');
+const { query } = require('../config/db');
 const whatsappTemplateRepository = require('../repositories/whatsappTemplateRepository');
 const broadcastRepository = require('../repositories/broadcastRepository');
+const settingsRepository = require('../repositories/settingsRepository');
 const whatsappSendService = require('./whatsappSendService');
+const { broadcastToTenant } = require('./websocketService');
 const logger = require('../utils/logger').child({ module: 'broadcastService' });
 
-// A single request processes recipients one at a time (see the loop below),
-// so this also bounds how long one broadcast call can run for.
+// Maximum recipients queued in a single broadcast request and QR Web rolling 24h limit.
 const MAX_RECIPIENTS = 200;
+const QR_DAILY_LIMIT = 200;
+const META_DAILY_LIMIT = 1000;
+
+const GENERIC_NAMES = new Set([
+  'new inquiry',
+  'new enquiry',
+  'whatsapp contact',
+  'guest',
+  'imported lead',
+  'unknown',
+  'customer',
+  'lead',
+]);
+
+const runningTenants = new Set();
+
+function normalizePhoneKey(phone) {
+  const digits = String(phone || '').replace(/\D/g, '');
+  if (digits.length < 7) return '';
+  return digits.length >= 10 ? digits.slice(-10) : digits;
+}
+
+function isRealCustomerName(name) {
+  const clean = String(name || '').trim();
+  if (!clean) return false;
+  if (GENERIC_NAMES.has(clean.toLowerCase())) return false;
+  if (/^\+?\d{6,16}$/.test(clean.replace(/[\s-]/g, ''))) return false;
+  return true;
+}
 
 /**
- * Sends one message to many leads.
- *
- * Always a template, never free text: most of these leads have not messaged
- * recently, so a Cloud API chat is almost always outside Meta's 24-hour
- * window - a template is the only thing Meta will actually deliver there.
- * For a QR-linked chat there is no window to work around, so the template's
- * own body is sent as plain text instead (see whatsappSendService.sendText),
- * paced by the existing per-tenant rate limiter so a burst of sends still
- * looks like a person, not a script.
- *
- * Processed one recipient at a time and never throws for a single
- * recipient's failure - the caller gets a per-recipient result list back
- * instead, so a template that only works for half the list still reaches
- * the other half.
+ * Replaces supported CRM placeholders cleanly without altering the agent's phrasing.
+ * Never reveals internal lead IDs; turns generic names like "New Inquiry" after a
+ * greeting ("Hi {{customer_name}},") into a clean greeting ("Hi,").
+ */
+function renderBroadcastBody(
+  templateBody,
+  { customerName = '', trip = '', agentName = '', companyName = '', pax = '', departureDate = '' } = {}
+) {
+  let text = String(templateBody || '');
+  const realName = isRealCustomerName(customerName) ? String(customerName).trim() : '';
+
+  if (realName) {
+    text = text.replace(/\{\{\s*(?:customer_name|name|fullname|1)\s*\}\}/gi, realName);
+  } else {
+    text = text
+      .replace(
+        /\b(Hi|Hello|Hey|Namaste|Dear)\s+\{\{\s*(?:customer_name|name|fullname|1)\s*\}\}/gi,
+        (_, greeting) => (greeting.toLowerCase() === 'dear' ? 'Dear Traveller' : greeting)
+      )
+      .replace(/\{\{\s*(?:customer_name|name|fullname|1)\s*\}\}/gi, 'there');
+  }
+
+  const cleanTrip = String(trip || '').trim() || 'your upcoming trip';
+  const cleanAgent = String(agentName || '').trim() || 'our team';
+  const cleanCompany = String(companyName || '').trim() || 'our team';
+  const cleanPax = pax ? String(pax) : '';
+  const cleanDate = String(departureDate || '').trim();
+
+  text = text
+    .replace(/\{\{\s*(?:trip|interest)\s*\}\}/gi, cleanTrip)
+    .replace(/\{\{\s*(?:agent_name|assigned_to)\s*\}\}/gi, cleanAgent)
+    .replace(/\{\{\s*company\s*\}\}/gi, cleanCompany);
+
+  if (cleanPax) {
+    text = text.replace(/\{\{\s*(?:pax|travelers)\s*\}\}/gi, cleanPax);
+  }
+  if (cleanDate) {
+    text = text.replace(/\{\{\s*(?:date|departure_date)\s*\}\}/gi, cleanDate);
+  }
+
+  return text.trim();
+}
+
+function safeEmitBroadcastUpdate(tenantId, payload) {
+  try {
+    broadcastToTenant(tenantId, { type: 'BROADCAST_UPDATED', ...payload });
+  } catch (_) {}
+}
+
+/**
+ * Queues a broadcast campaign to up to 200 unique-phone leads and returns
+ * immediately so large batches never hit the browser HTTP timeout.
+ * Never skips opted_out leads (only skips invalid or duplicate phones).
  */
 async function broadcastToLeads(tenantId, { leadIds, templateId, userId, sentBy } = {}) {
   if (!Array.isArray(leadIds) || leadIds.length === 0) {
@@ -31,7 +100,7 @@ async function broadcastToLeads(tenantId, { leadIds, templateId, userId, sentBy 
     throw err;
   }
   if (leadIds.length > MAX_RECIPIENTS) {
-    const err = new Error(`Broadcasts are capped at ${MAX_RECIPIENTS} recipients at a time - select fewer leads.`);
+    const err = new Error(`Broadcasts are capped at ${MAX_RECIPIENTS} leads at a time - select fewer leads.`);
     err.status = 400;
     throw err;
   }
@@ -48,101 +117,285 @@ async function broadcastToLeads(tenantId, { leadIds, templateId, userId, sentBy 
     throw err;
   }
 
-  const results = [];
-  for (const leadId of leadIds) {
-    const leadRow = await leadRepository.getLeadById(tenantId, leadId);
-    if (!leadRow) {
-      results.push({ leadId, sent: false, error: 'Lead not found.' });
+  const { rows: matchedLeads } = await query(
+    `SELECT id, lead_id, customer_name, phone, interest, assigned_to
+     FROM leads
+     WHERE tenant_id = $1 AND lead_id = ANY($2::text[]) AND deleted IS NOT TRUE`,
+    [tenantId, leadIds]
+  );
+
+  const byCode = new Map(matchedLeads.map((r) => [String(r.lead_id), r]));
+  const seenPhones = new Set();
+  const uniqueLeads = [];
+  let duplicatesRemoved = 0;
+  let missingPhoneSkipped = 0;
+
+  for (const code of leadIds) {
+    const row = byCode.get(String(code));
+    if (!row) continue;
+    const phoneKey = normalizePhoneKey(row.phone);
+    if (!phoneKey) {
+      missingPhoneSkipped += 1;
       continue;
     }
-    if (!leadRow.phone) {
-      results.push({ leadId, leadUuid: leadRow.id, customerName: leadRow.customer_name, sent: false, error: 'No phone number on file.' });
+    if (seenPhones.has(phoneKey)) {
+      duplicatesRemoved += 1;
       continue;
+    }
+    seenPhones.add(phoneKey);
+    uniqueLeads.push(row);
+  }
+
+  if (uniqueLeads.length === 0) {
+    const err = new Error('None of the selected leads have a valid phone number.');
+    err.status = 400;
+    throw err;
+  }
+
+  const quota = await getBroadcastQuota(tenantId);
+  if (uniqueLeads.length > quota.remainingToday) {
+    const err = new Error(
+      `Daily broadcast limit reached (${quota.usedToday}/${quota.dailyLimit} used in the last 24h). Only ${quota.remainingToday} remaining today.`
+    );
+    err.status = 400;
+    throw err;
+  }
+
+  const log = await broadcastRepository.createBroadcastLog(tenantId, {
+    templateId,
+    templateName: template.name,
+    sentBy,
+    requestedCount: uniqueLeads.length,
+    sentCount: 0,
+    failedCount: 0,
+    status: 'queued',
+    userId: userId || null,
+  });
+
+  await broadcastRepository.insertRecipients(
+    tenantId,
+    log.id,
+    uniqueLeads.map((r) => ({
+      leadId: r.id,
+      leadCode: r.lead_id,
+      customerName: r.customer_name || '',
+      phone: r.phone || '',
+      chatId: null,
+      messageId: null,
+      sent: false,
+      status: 'pending',
+    }))
+  );
+
+  enqueueTenantBroadcasts(tenantId);
+
+  return {
+    queued: true,
+    status: 'queued',
+    broadcastId: log.id,
+    totalCount: uniqueLeads.length,
+    sentCount: 0,
+    duplicatesRemoved,
+    missingPhoneSkipped,
+    remainingToday: Math.max(0, quota.remainingToday - uniqueLeads.length),
+    dailyLimit: quota.dailyLimit,
+    results: [],
+  };
+}
+
+function enqueueTenantBroadcasts(tenantId) {
+  if (!tenantId || runningTenants.has(tenantId)) return;
+  runningTenants.add(tenantId);
+  setImmediate(async () => {
+    try {
+      await processTenantBroadcasts(tenantId);
+    } catch (err) {
+      logger.error({ err, tenantId }, '[Broadcast] Background queue crashed');
+    } finally {
+      runningTenants.delete(tenantId);
+    }
+  });
+}
+
+async function processTenantBroadcasts(tenantId) {
+  const allActive = await broadcastRepository.listActiveBroadcasts();
+  const tenantJobs = allActive.filter((b) => String(b.tenant_id) === String(tenantId));
+  for (const job of tenantJobs) {
+    await runSingleBroadcastJob(tenantId, job);
+  }
+}
+
+async function runSingleBroadcastJob(tenantId, job) {
+  const broadcastId = job.id;
+  const template = job.template_id
+    ? await whatsappTemplateRepository.getTemplateById(tenantId, job.template_id)
+    : null;
+
+  if (!template) {
+    await broadcastRepository.updateBroadcastStatus(tenantId, broadcastId, { status: 'failed' });
+    safeEmitBroadcastUpdate(tenantId, { broadcastId, status: 'failed' });
+    return;
+  }
+
+  const settings = await settingsRepository.getSettings(tenantId).catch(() => null);
+  let companyName = (settings?.companyName || settings?.company_name || '').trim();
+  if (!companyName) {
+    const { rows: tRows } = await query(`SELECT name FROM tenants WHERE id = $1`, [tenantId]).catch(() => ({ rows: [] }));
+    companyName = (tRows[0]?.name || '').trim();
+  }
+
+  await broadcastRepository.updateBroadcastStatus(tenantId, broadcastId, { status: 'running' });
+  safeEmitBroadcastUpdate(tenantId, { broadcastId, status: 'running' });
+
+  const pending = await broadcastRepository.listPendingRecipients(broadcastId);
+  let sentIndex = 0;
+
+  for (const recipient of pending) {
+    const currentLog = await broadcastRepository.getBroadcastLog(tenantId, broadcastId);
+    if (!currentLog || currentLog.status === 'cancelled') {
+      break;
     }
 
     try {
       const chat = await whatsappSendService.findOrStartChat(tenantId, {
-        phone: leadRow.phone,
-        customerName: leadRow.customer_name,
+        phone: recipient.phone,
+        customerName: isRealCustomerName(recipient.customer_name) ? recipient.customer_name : '',
       });
 
       let sendResult;
       if (chat.transport === 'cloud_api') {
+        const cleanName = isRealCustomerName(recipient.customer_name) ? recipient.customer_name.trim() : 'there';
         sendResult = await whatsappSendService.sendTemplate(tenantId, {
           chat,
           template,
-          variables: { customer_name: leadRow.customer_name },
-          userId,
+          variables: {
+            customer_name: cleanName,
+            trip: recipient.lead_interest || 'your trip',
+            agent_name: recipient.lead_assigned_to || 'our team',
+          },
+          userId: job.user_id || null,
         });
       } else {
-        // Pacing delay (5-10s random) for non-official QR Web to prevent account bans
-        if (results.length > 0) {
+        if (sentIndex > 0) {
           const delayMs = Math.floor(Math.random() * 5000) + 5000;
           await new Promise((resolve) => setTimeout(resolve, delayMs));
         }
 
-        // Personalize message body with customer name
-        const personalizedText = (template.body || '')
-          .replace(/\{\{\s*customer_name\s*\}\}|\{\{1\}\}/gi, leadRow.customer_name || 'there');
+        const recheck = await broadcastRepository.getBroadcastLog(tenantId, broadcastId);
+        if (!recheck || recheck.status === 'cancelled') {
+          break;
+        }
+
+        const personalizedText = renderBroadcastBody(template.body, {
+          customerName: recipient.customer_name,
+          trip: recipient.lead_interest,
+          agentName: recipient.lead_assigned_to,
+          companyName,
+          pax: recipient.lead_travelers,
+          departureDate: recipient.lead_departure_date,
+        });
 
         sendResult = await whatsappSendService.sendText(tenantId, {
           chat,
-          userId,
+          userId: job.user_id || null,
           messageText: personalizedText,
         });
       }
-      results.push({
-        leadId, leadUuid: leadRow.id, customerName: leadRow.customer_name, phone: leadRow.phone, sent: true,
-        chatId: chat.id, messageId: sendResult?.messageId || null,
+
+      await broadcastRepository.updateRecipientResult(recipient.id, {
+        status: 'sent',
+        sent: true,
+        chatId: chat.id,
+        messageId: sendResult?.messageId || null,
+        error: null,
       });
+      sentIndex += 1;
     } catch (err) {
-      logger.warn({ err, tenantId, leadId }, '[Broadcast] Could not message this lead');
-      results.push({ leadId, leadUuid: leadRow.id, customerName: leadRow.customer_name, phone: leadRow.phone, sent: false, error: err.message });
+      logger.warn({ err, tenantId, recipientId: recipient.id }, '[Broadcast] Could not message this recipient');
+      await broadcastRepository.updateRecipientResult(recipient.id, {
+        status: 'failed',
+        sent: false,
+        error: err.message || 'Send failed',
+      });
+    }
+
+    const updatedLog = await broadcastRepository.syncBroadcastCounts(broadcastId);
+    if (sentIndex % 3 === 0 || sentIndex === 1) {
+      safeEmitBroadcastUpdate(tenantId, {
+        broadcastId,
+        status: updatedLog?.status || 'running',
+        sentCount: updatedLog?.sent_count || 0,
+        failedCount: updatedLog?.failed_count || 0,
+        requestedCount: updatedLog?.requested_count || 0,
+      });
     }
   }
 
-  // Best-effort: a logging failure should never undo sends that already
-  // went out, so this can never throw back into the caller.
-  try {
-    const log = await broadcastRepository.createBroadcastLog(tenantId, {
-      templateId,
-      templateName: template.name,
-      sentBy,
-      requestedCount: leadIds.length,
-      sentCount: results.filter((r) => r.sent).length,
+  const finalCheck = await broadcastRepository.getBroadcastLog(tenantId, broadcastId);
+  if (finalCheck && finalCheck.status !== 'cancelled') {
+    await broadcastRepository.syncBroadcastCounts(broadcastId);
+    const doneLog = await broadcastRepository.updateBroadcastStatus(tenantId, broadcastId, { status: 'completed' });
+    safeEmitBroadcastUpdate(tenantId, {
+      broadcastId,
+      status: 'completed',
+      sentCount: doneLog?.sent_count || 0,
+      failedCount: doneLog?.failed_count || 0,
+      requestedCount: doneLog?.requested_count || 0,
     });
-    await broadcastRepository.insertRecipients(
-      tenantId,
-      log.id,
-      results.map((r) => ({ ...r, leadId: r.leadUuid || null }))
-    );
-    results.broadcastId = log.id;
-  } catch (err) {
-    logger.warn({ err, tenantId }, '[Broadcast] Could not persist broadcast history');
   }
+}
 
-  return results;
+async function cancelBroadcast(tenantId, broadcastId) {
+  const log = await broadcastRepository.cancelBroadcast(tenantId, broadcastId);
+  if (!log) return null;
+  safeEmitBroadcastUpdate(tenantId, {
+    broadcastId,
+    status: 'cancelled',
+    sentCount: log.sent_count,
+    failedCount: log.failed_count,
+    requestedCount: log.requested_count,
+  });
+  return log;
+}
+
+async function resumePendingBroadcasts() {
+  const active = await broadcastRepository.listActiveBroadcasts();
+  const tenantIds = new Set(active.map((b) => String(b.tenant_id)));
+  for (const tenantId of tenantIds) {
+    enqueueTenantBroadcasts(tenantId);
+  }
+  return tenantIds.size;
 }
 
 async function getBroadcastQuota(tenantId) {
-  const { query } = require('../config/db');
   const { rows } = await query(
-    `SELECT COALESCE(SUM(sent_count), 0)::int AS sent_today
-     FROM broadcast_logs
+    `SELECT
+       COALESCE(COUNT(*) FILTER (WHERE status = 'sent' OR (status IS NULL AND sent = TRUE)), 0)::int AS sent_today,
+       COALESCE(COUNT(*) FILTER (WHERE status = 'pending'), 0)::int AS pending_today
+     FROM broadcast_recipients
      WHERE tenant_id = $1 AND created_at >= NOW() - INTERVAL '24 hours'`,
     [tenantId]
   );
   const sentToday = rows[0]?.sent_today || 0;
+  const pendingToday = rows[0]?.pending_today || 0;
+  const usedToday = sentToday + pendingToday;
 
-  const settingsRepo = require('../repositories/settingsRepository');
-  const settings = await settingsRepo.getSettings(tenantId);
-  const isMetaConnected = Boolean(settings?.whatsappPhoneNumberId && settings?.whatsappAccessToken);
+  const settings = await settingsRepository.getSettings(tenantId);
+  const isMetaConnected = Boolean(
+    (settings?.whatsappPhoneNumberId || settings?.whatsapp_phone_number_id) &&
+    (settings?.whatsappAccessToken || settings?.whatsapp_access_token)
+  );
+  const dailyLimit = isMetaConnected ? META_DAILY_LIMIT : QR_DAILY_LIMIT;
 
   return {
     sentToday,
-    metaLimit: 1000,
+    pendingToday,
+    usedToday,
+    dailyLimit,
+    remainingToday: Math.max(0, dailyLimit - usedToday),
+    metaLimit: META_DAILY_LIMIT,
+    qrSafetyLimit: QR_DAILY_LIMIT,
     metaConnected: isMetaConnected,
-    qrSafetyLimit: 100,
   };
 }
 
@@ -154,4 +407,17 @@ async function getBroadcastDetail(tenantId, broadcastId) {
   return broadcastRepository.getBroadcastDetail(tenantId, broadcastId);
 }
 
-module.exports = { broadcastToLeads, getBroadcastQuota, listBroadcasts, getBroadcastDetail, MAX_RECIPIENTS };
+module.exports = {
+  broadcastToLeads,
+  cancelBroadcast,
+  resumePendingBroadcasts,
+  getBroadcastQuota,
+  listBroadcasts,
+  getBroadcastDetail,
+  renderBroadcastBody,
+  isRealCustomerName,
+  normalizePhoneKey,
+  MAX_RECIPIENTS,
+  QR_DAILY_LIMIT,
+  META_DAILY_LIMIT,
+};

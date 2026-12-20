@@ -27,6 +27,7 @@ import {
   X,
 } from "lucide-react";
 import { generateFreeItinerary } from "@/lib/api";
+import { trackEvent } from "@/components/common/SiteAnalytics";
 import {
   buildSmartItinerary,
   parseMarkdownToStructuredItinerary,
@@ -57,6 +58,7 @@ export default function FreeItineraryTool({ crmUrl }) {
   const [mobileTab, setMobileTab] = useState("generator");
 
   const [loading, setLoading] = useState(false);
+  const [loadingSeconds, setLoadingSeconds] = useState(0);
   const [copied, setCopied] = useState(false);
 
   // Pre-seed with rich realistic itinerary so right-side preview is immediately alive and editable
@@ -137,6 +139,8 @@ export default function FreeItineraryTool({ crmUrl }) {
 
     setLoading(true);
     setCopied(false);
+    setLoadingSeconds(0);
+    const timer = setInterval(() => setLoadingSeconds((s) => s + 1), 1000);
 
     let structuredData = null;
 
@@ -196,7 +200,12 @@ export default function FreeItineraryTool({ crmUrl }) {
       }));
     }
 
+    clearInterval(timer);
     setItinerary(structuredData);
+    if (structuredData?.days?.length > 0 && structuredData.days.length !== days) {
+      setDays(structuredData.days.length);
+    }
+    trackEvent("itinerary_generated", { destination: effectiveDest, days: structuredData?.days?.length || days });
     setLoading(false);
     // On mobile, automatically show the preview tab upon generation
     setMobileTab("preview");
@@ -480,13 +489,13 @@ export default function FreeItineraryTool({ crmUrl }) {
                 LEFT PANE: AI TOOL & TRIP INPUTS
                 ===================================================== */}
             <div
-              className={`lg:col-span-5 xl:col-span-4 lg:sticky lg:top-24 space-y-4 ${
+              className={`lg:col-span-5 xl:col-span-4 lg:sticky lg:top-20 space-y-4 ${
                 mobileTab === "generator" ? "block" : "hidden lg:block"
               }`}
             >
               <div
                 id="generator-card"
-                className="bg-white rounded-3xl border border-slate-200/90 p-5 sm:p-6 shadow-xl shadow-slate-200/40 relative overflow-hidden"
+                className="bg-white rounded-3xl border border-slate-200/90 p-5 sm:p-6 shadow-xl shadow-slate-200/40 relative overflow-x-hidden lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto"
               >
                 {/* Subtle top decoration */}
                 <div className="absolute top-0 right-0 w-48 h-48 bg-gradient-to-bl from-brand-500/10 via-amber-500/5 to-transparent rounded-bl-full pointer-events-none" />
@@ -689,10 +698,17 @@ export default function FreeItineraryTool({ crmUrl }) {
                   </div>
 
                   <div className="w-56 h-2 bg-slate-100 rounded-full overflow-hidden border border-slate-200">
-                    <div className="h-full bg-gradient-to-r from-brand-500 via-amber-500 to-brand-600 rounded-full animate-pulse w-full" />
+                    <div
+                      className="h-full bg-gradient-to-r from-brand-500 via-amber-500 to-brand-600 rounded-full transition-all duration-700"
+                      style={{ width: `${Math.min(94, 20 + loadingSeconds * 9)}%` }}
+                    />
                   </div>
-                  <span className="text-[11px] font-bold text-slate-400 uppercase tracking-widest">
-                    Updating preview fields in real-time
+                  <span className="text-[11px] font-bold text-slate-500 uppercase tracking-widest">
+                    {loadingSeconds < 3
+                      ? "Checking route & travel distance..."
+                      : loadingSeconds < 6
+                      ? "Planning day-wise sightseeing stops..."
+                      : "Finalizing inclusions, tips & timings..."}
                   </span>
                 </div>
               )}
@@ -1291,10 +1307,10 @@ export default function FreeItineraryTool({ crmUrl }) {
                 EzzySync Travel CRM
               </span>
               <h3 className="text-xl sm:text-2xl font-black text-white">
-                Want to send WhatsApp Itineraries & GST Invoices in 1 Click?
+                Want to send WhatsApp Itineraries &amp; Branded Invoices in 1 Click?
               </h3>
               <p className="text-xs sm:text-sm text-brand-100 leading-relaxed">
-                Connect your official WhatsApp via Meta Cloud API, auto-capture inquiries, generate day-wise itineraries, and manage tour operations.
+                Connect your WhatsApp (QR Web or Cloud API), auto-capture inquiries, generate day-wise itineraries, and manage tour operations.
               </p>
             </div>
 

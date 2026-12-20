@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { useSearchParams, useNavigate } from 'react-router-dom';
+import { useSearchParams, useNavigate, useLocation } from 'react-router-dom';
+import { buildWhatsAppChatNav } from '../utils/whatsappMessageFormatters';
 import { Plus } from 'lucide-react';
 import BookingFilters from '../components/booking/BookingFilters.jsx';
 import BookingTable from '../components/booking/BookingTable.jsx';
@@ -14,15 +15,38 @@ import { useToast } from '../hooks/useToast.jsx';
 import { usePermission } from '../hooks/usePermission.js';
 
 export default function Bookings() {
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
+  const location = useLocation();
   const [bookings, setBookings] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [filters, setFilters] = useState({
-    search: searchParams.get('search') || '', status: '', trip: '', teamMember: '',
-    departureFrom: '', departureTo: '', createdFrom: '', createdTo: '',
-    sort: 'newest', page: 1, limit: 10,
+  const [filters, setFilters] = useState(() => {
+    const legacyDep = searchParams.get('departureDate') || '';
+    return {
+      search: searchParams.get('search') || '',
+      status: searchParams.get('status') || '',
+      trip: searchParams.get('trip') || '',
+      teamMember: searchParams.get('teamMember') || '',
+      departureFrom: searchParams.get('departureFrom') || legacyDep,
+      departureTo: searchParams.get('departureTo') || legacyDep,
+      createdFrom: searchParams.get('createdFrom') || '',
+      createdTo: searchParams.get('createdTo') || '',
+      sort: searchParams.get('sort') || 'newest',
+      page: Math.max(1, Number.parseInt(searchParams.get('page'), 10) || 1),
+      limit: Math.max(10, Number.parseInt(searchParams.get('limit'), 10) || 10),
+    };
   });
+
+  useEffect(() => {
+    const next = new URLSearchParams();
+    Object.entries(filters).forEach(([k, v]) => {
+      if (k === 'limit' && v === 10) return;
+      if (k === 'page' && v === 1) return;
+      if (k === 'sort' && v === 'newest') return;
+      if (v !== '' && v !== null && v !== undefined) next.set(k, String(v));
+    });
+    setSearchParams(next, { replace: true });
+  }, [filters, setSearchParams]);
 
   const [pagination, setPagination] = useState({
     totalCount: 0,
@@ -74,6 +98,7 @@ export default function Bookings() {
       await bookingService.deleteBooking(deleteTarget.bookingId);
       toast.success('Booking deleted.');
       setDeleteTarget(null);
+      window.dispatchEvent(new Event('followups:updated'));
       load();
     } catch {
       toast.error('Could not delete booking.');
@@ -106,7 +131,20 @@ export default function Bookings() {
       toast.error('This booking has no phone number on file.');
       return;
     }
-    navigate(`/whatsapp-chat?phone=${encodeURIComponent(b.phone.replace(/[^\d]/g, ''))}&openItinerary=1`);
+    const { to, state } = buildWhatsAppChatNav(b.phone, location, {
+      openItinerary: true,
+      returnLabel: 'Bookings',
+    });
+    navigate(to, { state });
+  };
+
+  const handleOpenChat = (b) => {
+    if (!b.phone) {
+      toast.error('This booking has no phone number on file.');
+      return;
+    }
+    const { to, state } = buildWhatsAppChatNav(b.phone, location, { returnLabel: 'Bookings' });
+    navigate(to, { state });
   };
 
   const canCreate = usePermission('bookings', 'create');
@@ -144,6 +182,7 @@ export default function Bookings() {
         onSendInvoice={handleSendInvoice}
         onSendWhatsApp={handleSendWhatsApp}
         onShareItinerary={handleShareItinerary}
+        onOpenChat={handleOpenChat}
       />
 
       {/* Pagination Controls */}

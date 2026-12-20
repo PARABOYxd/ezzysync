@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { useToast } from '../../hooks/useToast.jsx';
-import { connectGoogle, getGmailStatus, disconnectGmail } from '../../services/googleService';
+import { connectGoogle, getCachedGmailStatus, getGmailStatus, disconnectGmail } from '../../services/googleService';
 import Input from '../ui/Input.jsx';
 import Textarea from '../ui/Textarea.jsx';
 import Button from '../ui/Button.jsx';
 import ImageUploadField from '../ui/ImageUploadField.jsx';
+import CustomSectionsEditor from '../quotation/CustomSectionsEditor.jsx';
 
 const FIELDS = [
   { key: 'companyName', label: 'Company Name', placeholder: 'e.g. TravelGo Holidays Pvt Ltd', hint: 'Appears on invoices & emails', required: true },
@@ -21,15 +22,17 @@ export default function GeneralTab({
 }) {
   const toast = useToast();
 
-  // Gmail linkage is read once on mount and after any change, so the panel
-  // reflects the server rather than whatever the page assumed at load.
-  const [gmailStatus, setGmailStatus] = useState(null);
+  // Gmail linkage is seeded from tenant cache and revalidated against the
+  // server on mount and after any change.
+  const [gmailStatus, setGmailStatus] = useState(() => getCachedGmailStatus());
   const [gmailBusy, setGmailBusy] = useState(false);
 
   const refreshGmailStatus = () => {
-    getGmailStatus()
+    getGmailStatus({ forceRefresh: true })
       .then(setGmailStatus)
-      .catch(() => setGmailStatus(null));
+      .catch(() => {
+        if (!getCachedGmailStatus()) setGmailStatus(null);
+      });
   };
 
   useEffect(() => {
@@ -137,7 +140,29 @@ export default function GeneralTab({
           value={settings.invoiceFooter || ''}
           onChange={(e) => setSettings({ ...settings, invoiceFooter: e.target.value })}
         />
-        <div className="flex justify-end pt-2 max-w-3xl">
+      </div>
+
+      {/* Default Itinerary Policies Template (1-Time Setup) */}
+      <div className="card space-y-4 max-w-3xl">
+        <CustomSectionsEditor
+          bordered={false}
+          heading="Default Itinerary Policies Template (1-Time Setup)"
+          subheading="Save common Cancellation Policy, Payment / Bank / UPI Details, or Terms once — load in 1 click or auto-attach on every new itinerary."
+          sections={Array.isArray(settings.defaultItineraryPolicies) ? settings.defaultItineraryPolicies : []}
+          onChange={(sections) => setSettings({ ...settings, defaultItineraryPolicies: sections })}
+        />
+
+        <label className="flex items-center gap-2.5 pt-2 border-t border-slate-100 text-xs text-slate-700 font-medium cursor-pointer select-none">
+          <input
+            type="checkbox"
+            checked={Boolean(settings.autoAttachDefaultPolicies)}
+            onChange={(e) => setSettings({ ...settings, autoAttachDefaultPolicies: e.target.checked })}
+            className="rounded border-slate-300 text-brand-600 focus:ring-brand-500"
+          />
+          <span>Auto-attach these default policies whenever I create a new itinerary</span>
+        </label>
+
+        <div className="flex justify-end pt-2">
           <Button type="submit" disabled={saving} className="w-full sm:w-auto px-8 text-sm">
             {saving ? 'Saving Changes…' : 'Save Customizations'}
           </Button>

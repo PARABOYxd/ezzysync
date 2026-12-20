@@ -3,6 +3,7 @@ const { v4: uuidv4 } = require('uuid');
 const leadRepository = require('../repositories/leadRepository');
 const customerRepository = require('../repositories/customerRepository');
 const { LEAD_STAGES, LEAD_SOURCES, rowToLead } = require('../models/leadSchema');
+const { canonicalPhone } = require('../utils/sqlSearch');
 const logger = require('../utils/logger');
 
 /**
@@ -94,7 +95,14 @@ const IMPORT_FIELDS = [
     headings: ['Pax', 'No of Pax', 'Persons', 'Members'],
     examples: ['4', '2'],
     hint: 'How many people are travelling.',
-    aliases: ['travelers', 'travellers', 'pax', 'persons', 'people', 'members', 'guests', 'noofpax', 'headcount', 'adults'],
+    aliases: ['travelers', 'travellers', 'pax', 'persons', 'people', 'members', 'guests', 'noofpax', 'noofmembers', 'numberoftravellers', 'numberoftravelers', 'headcount', 'adults'],
+  },
+  {
+    key: 'budget', label: 'Budget', required: false,
+    headings: ['Budget', 'Package Budget', 'Price'],
+    examples: ['25000', '₹40,000'],
+    hint: 'Estimated trip budget or price expectation.',
+    aliases: ['budget', 'estimatedbudget', 'packagebudget', 'tripbudget', 'pricerange', 'price', 'cost', 'amount'],
   },
   {
     key: 'notes', label: 'Notes', required: false,
@@ -356,13 +364,18 @@ function normalizeRow(row, mapping, defaults) {
   const email = pick(row, mapping, 'email');
   const travelers = pick(row, mapping, 'travelers').replace(/\D/g, '');
   const createdAt = normalizeDate(pick(row, mapping, 'createdAt'));
+  const budget = mapping.budget !== undefined ? pick(row, mapping, 'budget').slice(0, 120) : '';
+  const customFields = mapping.customFields !== undefined && row[mapping.customFields] && typeof row[mapping.customFields] === 'object'
+    ? row[mapping.customFields]
+    : {};
+  const sourceRecordId = mapping.sourceRecordId !== undefined ? pick(row, mapping, 'sourceRecordId').slice(0, 200) : '';
 
   return {
     ok: true,
     phoneKey: key,
     lead: {
       customerName: name.slice(0, 200),
-      phone: phone.trim(),
+      phone: canonicalPhone(phone),
       email: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : '',
       interest: pick(row, mapping, 'interest').slice(0, 500),
       source: normalizeChoice(pick(row, mapping, 'source'), LEAD_SOURCES, defaults.source || 'Excel Import'),
@@ -371,6 +384,10 @@ function normalizeRow(row, mapping, defaults) {
       notes: pick(row, mapping, 'notes').slice(0, 2000),
       departureDate: normalizeDate(pick(row, mapping, 'departureDate')),
       travelers: travelers ? Number(travelers) : null,
+      budget,
+      customFields,
+      leadSheetId: defaults.leadSheetId || null,
+      sourceRecordId,
       // An old enquiry keeps its own date, so the pipeline's age stays honest.
       createdAt: createdAt ? new Date(`${createdAt}T00:00:00Z`).toISOString() : null,
     },
@@ -445,11 +462,19 @@ async function importLeads(tenantId, { rows, mapping, defaults = {}, duplicateAc
     }
   }
 
-  const existing = new Set(await leadRepository.listPhoneKeys(tenantId));
+  const [existingPhones, activeByPhone, existingByRecord] = await Promise.all([
+    leadRepository.listPhoneKeys(tenantId),
+    duplicateAction === 'update' ? leadRepository.listActiveByPhoneKey(tenantId) : Promise.resolve(new Map()),
+    duplicateAction === 'update' && defaults.leadSheetId
+      ? leadRepository.listBySheetId(tenantId, defaults.leadSheetId)
+      : Promise.resolve(new Map()),
+  ]);
+  const existing = new Set(existingPhones);
   const seen = new Set();
 
   const pending = [];
-  const summary = { imported: 0, skippedDuplicates: 0, skippedInvalid: 0, issues: [] };
+  const toUpdate = [];
+  const summary = { total: rows.length, imported: 0, updated: 0, skippedDuplicates: 0, skippedInvalid: 0, issues: [] };
 
   rows.forEach((row, i) => {
     const outcome = normalizeRow(row, mapping, defaults);
@@ -470,6 +495,14 @@ async function importLeads(tenantId, { rows, mapping, defaults = {}, duplicateAc
     }
     seen.add(outcome.phoneKey);
 
+    const matchedRecord = (outcome.lead.sourceRecordId && existingByRecord.get(outcome.lead.sourceRecordId))
+      || activeByPhone.get(outcome.phoneKey);
+
+    if (duplicateAction === 'update' && matchedRecord) {
+      toUpdate.push({ existing: matchedRecord, patch: outcome.lead });
+      return;
+    }
+
     if (existing.has(outcome.phoneKey) && duplicateAction !== 'import') {
       summary.skippedDuplicates += 1;
       if (summary.issues.length < 50) summary.issues.push({ row: sheetRow, reason: 'A lead with this phone already exists' });
@@ -479,7 +512,14 @@ async function importLeads(tenantId, { rows, mapping, defaults = {}, duplicateAc
     pending.push({ ...outcome.lead, leadId: importLeadId(pending.length) });
   });
 
-  if (pending.length === 0) return { ...summary, leads: [] };
+  const updatedLeads = [];
+  for (const item of toUpdate) {
+    const updatedRow = await leadRepository.updateImportedLead(tenantId, item.existing.id, item.patch);
+    if (updatedRow) updatedLeads.push(updatedRow);
+  }
+  summary.updated = updatedLeads.length;
+
+  if (pending.length === 0) return { ...summary, leads: updatedLeads.map(rowToLead) };
 
   // Chunked rather than one giant statement: a 2000-row INSERT would push
   // past Postgres' parameter limit, and a failure would lose the whole file.
@@ -516,7 +556,7 @@ async function importLeads(tenantId, { rows, mapping, defaults = {}, duplicateAc
   }
 
   summary.imported = inserted.length;
-  return { ...summary, leads: inserted.map(rowToLead) };
+  return { ...summary, leads: [...inserted, ...updatedLeads].map(rowToLead) };
 }
 
 /* --------------------------------------------------------------- template */

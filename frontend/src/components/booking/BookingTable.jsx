@@ -1,14 +1,14 @@
 import React from 'react';
-import { Eye, Pencil, Trash2, FileText, MessageCircle, Edit2, Compass } from 'lucide-react';
+import { Eye, Trash2, FileText, Send, Edit2, Compass, MessageSquare } from 'lucide-react';
 import { formatCurrency, formatDate, formatRelativeDate, daysUntil, dueLabel } from '../../utils/formatters';
-import { TravelStatusBadge, FollowUpStatusBadge } from '../common/StatusBadge.jsx';
+import { TravelStatusBadge } from '../common/StatusBadge.jsx';
 import { SkeletonTableRows } from '../common/Skeleton.jsx';
 import { Table, Thead, Tbody, Tr, Th, Td } from '../common/Table.jsx';
 import EmptyState from '../common/EmptyState.jsx';
 
 import { usePermission } from '../../hooks/usePermission.js';
 
-export default function BookingTable({ bookings, loading, onView, onEdit, onDelete, onSendInvoice, onSendWhatsApp, onShareItinerary }) {
+export default function BookingTable({ bookings, loading, onView, onEdit, onDelete, onSendInvoice, onSendWhatsApp, onShareItinerary, onOpenChat }) {
   const canEdit = usePermission('bookings', 'update');
   const canDelete = usePermission('bookings', 'delete');
   const canDownload = usePermission('invoices', 'download');
@@ -29,47 +29,73 @@ export default function BookingTable({ bookings, loading, onView, onEdit, onDele
       <div className="hidden md:block">
         <Table>
           <Thead>
-            <Th>Customer</Th>
-            <Th>Trip</Th>
-            <Th>Departure</Th>
-            <Th>Pax</Th>
-            <Th>Pending (₹)</Th>
-            <Th>Follow-up</Th>
-            <Th>Booked On</Th>
-            <Th>Status</Th>
-            <Th className="text-right">Actions</Th>
+            <Th className="px-2.5 py-2.5">Customer</Th>
+            <Th className="px-2.5 py-2.5">Trip &amp; Pax</Th>
+            <Th className="px-2.5 py-2.5">Departure</Th>
+            <Th className="px-2.5 py-2.5">Pending</Th>
+            <Th className="px-2.5 py-2.5">Follow-up</Th>
+            <Th className="px-2.5 py-2.5">Status</Th>
+            <Th className="px-2.5 py-2.5 text-right">Actions</Th>
           </Thead>
           <Tbody>
-            {loading && <SkeletonTableRows rows={6} cols={9} />}
+            {loading && <SkeletonTableRows rows={6} cols={7} />}
             {!loading && bookings.map((b) => (
               <Tr key={b.bookingId}>
-                <Td>
-                  <p className="font-medium text-slate-700 dark:text-zinc-200">{b.customerName}</p>
+                <Td className="px-2.5 py-2.5 max-w-[165px]">
                   <button
-                    onClick={() => (canEdit ? onEdit(b) : onView(b))}
-                    className="text-xs text-brand-600 dark:text-brand-400 hover:underline cursor-pointer"
-                    title={canEdit ? `Edit ${b.customerName}'s booking` : `View ${b.customerName}'s booking`}
+                    type="button"
+                    onClick={() => onView(b)}
+                    className="font-medium text-slate-700 dark:text-zinc-200 hover:text-brand-600 dark:hover:text-brand-400 hover:underline text-left cursor-pointer block truncate max-w-full"
+                    title={`View ${b.customerName}'s booking`}
                   >
-                    {b.phone || '-'}
+                    {b.customerName}
                   </button>
+                  <div className="flex items-center gap-1.5 text-[11px] text-slate-400 truncate">
+                    {b.phone ? (
+                      <a
+                        href={`tel:${b.phone}`}
+                        className="text-brand-600 dark:text-brand-400 hover:underline"
+                        title={`Call ${b.phone}`}
+                      >
+                        {b.phone}
+                      </a>
+                    ) : (
+                      <span>-</span>
+                    )}
+                    <span>·</span>
+                    <span>{formatRelativeDate(b.bookingTimestamp)}</span>
+                  </div>
                 </Td>
-                <Td className="text-slate-500 dark:text-zinc-400">{b.trip}</Td>
-                <Td className="text-slate-500 dark:text-zinc-400">{formatDate(b.departure)}</Td>
-                <Td className="text-slate-500 dark:text-zinc-400">{b.members}</Td>
-                <Td className="text-slate-500 dark:text-zinc-400">{formatCurrency(b.remaining)}</Td>
-                <Td>{getFollowUpDisplay(b.nextFollowUpDate)}</Td>
-                <Td className="text-slate-500 dark:text-zinc-400 text-xs">{formatRelativeDate(b.bookingTimestamp)}</Td>
-                <Td><TravelStatusBadge status={b.travelStatus} /></Td>
-                <Td>
-                  <div className="flex justify-end gap-1">
+                <Td className="px-2.5 py-2.5 text-slate-500 dark:text-zinc-400 max-w-[160px]">
+                  <span className="block truncate font-medium text-slate-700 dark:text-zinc-200" title={b.trip}>
+                    {b.trip}
+                  </span>
+                  <span className="text-[11px] text-slate-400">{b.members || 1} pax</span>
+                </Td>
+                <Td className="px-2.5 py-2.5 text-slate-500 dark:text-zinc-400 text-xs">{formatDate(b.departure)}</Td>
+                <Td className="px-2.5 py-2.5 text-slate-700 dark:text-zinc-200 font-semibold text-xs">{formatCurrency(b.remaining)}</Td>
+                <Td className="px-2.5 py-2.5">{getFollowUpDisplay(b.nextFollowUpDate)}</Td>
+                <Td className="px-2.5 py-2.5"><TravelStatusBadge status={b.travelStatus} /></Td>
+                <Td className="px-2.5 py-2.5">
+                  <div className="flex justify-end gap-0.5">
                     <button onClick={() => onView(b)} className="btn-icon text-slate-400 dark:text-zinc-500 hover:text-slate-700 dark:hover:text-zinc-300" title="View Booking"><Eye size={14} /></button>
+                    {b.phone && onOpenChat && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenChat(b)}
+                        className="btn-icon text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40"
+                        title="Open WhatsApp Chat"
+                      >
+                        <MessageSquare size={14} />
+                      </button>
+                    )}
                     {canEdit && (
                       <button onClick={() => onEdit(b)} className="btn-icon text-slate-400 dark:text-zinc-500 hover:text-slate-700 dark:hover:text-zinc-300" title="Edit Booking">
                         <Edit2 size={14} />
                       </button>
                     )}
-                    {canDownload && <button onClick={() => onSendInvoice(b)} className="btn-icon text-slate-400 dark:text-zinc-500 hover:text-slate-700 dark:hover:text-zinc-300" title="Send Invoice"><FileText size={14} /></button>}
-                    <button onClick={() => onSendWhatsApp(b)} className="btn-icon text-slate-400 dark:text-zinc-500 hover:text-slate-700 dark:hover:text-zinc-300" title="Send Invoice on WhatsApp"><MessageCircle size={14} /></button>
+                    {canDownload && <button onClick={() => onSendInvoice(b)} className="btn-icon text-slate-400 dark:text-zinc-500 hover:text-slate-700 dark:hover:text-zinc-300" title="Email Invoice"><FileText size={14} /></button>}
+                    <button onClick={() => onSendWhatsApp(b)} className="btn-icon text-slate-400 dark:text-zinc-500 hover:text-slate-700 dark:hover:text-zinc-300" title="Send Invoice PDF on WhatsApp"><Send size={14} /></button>
                     {onShareItinerary && <button onClick={() => onShareItinerary(b)} className="btn-icon text-slate-400 dark:text-zinc-500 hover:text-slate-700 dark:hover:text-zinc-300" title="Share Itinerary on WhatsApp"><Compass size={14} /></button>}
                     {canDelete && (
                       <button onClick={() => onDelete(b)} className="btn-icon text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30" title="Delete Booking">
@@ -96,9 +122,13 @@ export default function BookingTable({ bookings, loading, onView, onEdit, onDele
           <div key={b.bookingId} className="p-3.5 space-y-2 hover:bg-slate-50/50 dark:hover:bg-zinc-800/30 transition">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
-                <h4 className="font-bold text-sm text-slate-800 dark:text-zinc-100 truncate">
+                <button
+                  type="button"
+                  onClick={() => onView(b)}
+                  className="font-bold text-sm text-slate-800 dark:text-zinc-100 hover:text-brand-600 dark:hover:text-brand-400 truncate block text-left cursor-pointer"
+                >
                   {b.customerName}
-                </h4>
+                </button>
                 {b.phone && (
                   <a href={`tel:${b.phone}`} className="text-xs font-semibold text-brand-600 dark:text-brand-400 hover:underline block">
                     {b.phone}
@@ -120,15 +150,37 @@ export default function BookingTable({ bookings, loading, onView, onEdit, onDele
               <span>{b.members} Traveler{b.members > 1 ? 's' : ''}</span>
             </div>
 
-            {/* Actions Toolbar */}
-            <div className="flex items-center justify-between pt-2 border-t border-slate-50 dark:border-zinc-800/60">
-              <div className="text-[10px] text-slate-400">
-                {b.nextFollowUpDate && <span>Follow-up: {getFollowUpDisplay(b.nextFollowUpDate)}</span>}
+            {/* Actions Toolbar — Delete isolated on the left so mobile taps never hit it accidentally */}
+            <div className="flex items-center justify-between pt-2 border-t border-slate-50 dark:border-zinc-800/60 gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                {canDelete && (
+                  <button
+                    onClick={() => onDelete(b)}
+                    className="p-1.5 rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 transition min-h-[36px] min-w-[36px] flex items-center justify-center shrink-0 cursor-pointer"
+                    title="Delete Booking"
+                    aria-label="Delete Booking"
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                )}
+                {b.nextFollowUpDate && (
+                  <span className="text-[10px] text-slate-400 truncate">Follow-up: {getFollowUpDisplay(b.nextFollowUpDate)}</span>
+                )}
               </div>
-              <div className="flex items-center gap-1">
+              <div className="flex items-center gap-1.5 shrink-0">
                 <button onClick={() => onView(b)} className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-zinc-800 transition min-h-[36px] min-w-[36px] flex items-center justify-center cursor-pointer" title="View">
                   <Eye size={15} />
                 </button>
+                {b.phone && onOpenChat && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenChat(b)}
+                    className="p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 transition min-h-[36px] min-w-[36px] flex items-center justify-center cursor-pointer"
+                    title="Open WhatsApp Chat"
+                  >
+                    <MessageSquare size={15} />
+                  </button>
+                )}
                 {canEdit && (
                   <button onClick={() => onEdit(b)} className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-zinc-800 transition min-h-[36px] min-w-[36px] flex items-center justify-center cursor-pointer" title="Edit">
                     <Edit2 size={15} />
@@ -139,14 +191,9 @@ export default function BookingTable({ bookings, loading, onView, onEdit, onDele
                     <FileText size={15} />
                   </button>
                 )}
-                <button onClick={() => onSendWhatsApp(b)} className="p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 transition min-h-[36px] min-w-[36px] flex items-center justify-center cursor-pointer" title="WhatsApp">
-                  <MessageCircle size={15} />
+                <button onClick={() => onSendWhatsApp(b)} className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-zinc-800 transition min-h-[36px] min-w-[36px] flex items-center justify-center cursor-pointer" title="Send Invoice PDF on WhatsApp">
+                  <Send size={15} />
                 </button>
-                {canDelete && (
-                  <button onClick={() => onDelete(b)} className="p-1.5 rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 transition min-h-[36px] min-w-[36px] flex items-center justify-center cursor-pointer" title="Delete">
-                    <Trash2 size={15} />
-                  </button>
-                )}
               </div>
             </div>
           </div>

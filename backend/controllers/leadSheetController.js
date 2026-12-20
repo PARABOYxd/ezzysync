@@ -14,10 +14,19 @@ async function list(req, res, next) {
   }
 }
 
-/** Reads the pasted sheet and answers with its columns and the mapping we would use. */
+/** Reads spreadsheet title and worksheet tabs from a private Google Sheet. */
+async function inspect(req, res, next) {
+  try {
+    res.json(await leadSheetService.inspectSpreadsheet(req.user.tenantId, req.body?.sheetUrl));
+  } catch (err) {
+    next(err);
+  }
+}
+
+/** Reads the selected worksheet and answers with its columns, sample rows, and suggested mapping. */
 async function preview(req, res, next) {
   try {
-    res.json(await leadSheetService.previewSheet(req.user.tenantId, req.body?.sheetUrl));
+    res.json(await leadSheetService.previewSheet(req.user.tenantId, req.body));
   } catch (err) {
     next(err);
   }
@@ -27,6 +36,17 @@ async function create(req, res, next) {
   try {
     const sheet = await leadSheetService.createSheet(req.user.tenantId, req.body, req.user.email);
     await auditService.logAction(req, 'CREATE_LEAD_SHEET', { id: sheet.id, name: sheet.name });
+
+    let importResult = null;
+    if (req.body?.importNow) {
+      importResult = await leadSheetService.syncSheet(sheet.id);
+      const fresh = await leadSheetRepository.findById(req.user.tenantId, sheet.id);
+      return res.status(201).json({
+        sheet: fresh ? leadSheetService.toPublic(fresh) : sheet,
+        result: importResult,
+      });
+    }
+
     res.status(201).json({ sheet });
   } catch (err) {
     next(err);
@@ -82,4 +102,4 @@ async function remove(req, res, next) {
   }
 }
 
-module.exports = { list, preview, create, update, setPaused, syncNow, remove };
+module.exports = { list, inspect, preview, create, update, setPaused, syncNow, remove };

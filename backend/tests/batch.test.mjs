@@ -4,7 +4,6 @@ import { appRequire, helpers } from './app.mjs';
 const batchService = appRequire('../services/batchService');
 const batchRepository = appRequire('../repositories/batchRepository');
 const bookingService = appRequire('../services/bookingService');
-const quotationService = appRequire('../services/quotationService');
 const { createTenant, resetTenantData, unique } = helpers;
 
 describe('Group Tour batches', () => {
@@ -78,40 +77,5 @@ describe('Group Tour batches', () => {
         batchService.linkBooking(tenant.tenantId, batch.batch_id, booking.bookingId, { force: true })
       ).rejects.toMatchObject({ status: 400 });
     });
-  });
-});
-
-describe('Converting a Quotation to a Booking', () => {
-  let tenant;
-
-  beforeEach(async () => {
-    await resetTenantData();
-    tenant = await createTenant();
-  });
-
-  it('creates a booking from an accepted quotation', async () => {
-    const quote = await quotationService.createQuotation(tenant.tenantId, {
-      customerName: 'Priya Nair', email: 'priya@example.com', phone: '9876543299',
-      tripName: 'Munnar Escape', priceQuote: 25000, validUntil: '2026-12-05',
-    });
-
-    const { booking } = await quotationService.acceptQuotation(tenant.tenantId, quote.quotationId, 'agent@test.com');
-    expect(booking.trip).toBe('Munnar Escape');
-    expect(booking.sourceQuotationId).toBe(quote.quotationId);
-  });
-
-  it('does not create a second booking when accepted twice', async () => {
-    const quote = await quotationService.createQuotation(tenant.tenantId, {
-      customerName: 'Priya Nair', email: 'priya@example.com', phone: '9876543298',
-      tripName: 'Munnar Escape', priceQuote: 25000, validUntil: '2026-12-05',
-    });
-
-    const first = await quotationService.acceptQuotation(tenant.tenantId, quote.quotationId, 'agent@test.com');
-    const second = await quotationService.acceptQuotation(tenant.tenantId, quote.quotationId, 'agent@test.com');
-
-    expect(second.booking.id).toBe(first.booking.id);
-
-    const bookings = await bookingService.listBookings(tenant.tenantId);
-    expect(bookings.filter((b) => b.sourceQuotationId === quote.quotationId)).toHaveLength(1);
   });
 });

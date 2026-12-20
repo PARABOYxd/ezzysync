@@ -60,14 +60,14 @@ describe('Bookings', () => {
       expect(pending.paymentStatus).toBe('Pending');
     });
 
-    it('KNOWN GAP: accepts paid greater than the total with no rejection', async () => {
-      const booking = await bookingService.createBooking(
-        tenant.tenantId,
-        bookingData({ members: 1, pricePerPerson: 1000, paid: 999999 }),
-        'agent@test.com'
-      );
-      expect(booking.remaining).toBe(0);
-      expect(booking.paymentStatus).toBe('Paid');
+    it('rejects paid greater than the total booking amount', async () => {
+      await expect(
+        bookingService.createBooking(
+          tenant.tenantId,
+          bookingData({ members: 1, pricePerPerson: 1000, paid: 999999 }),
+          'agent@test.com'
+        )
+      ).rejects.toMatchObject({ status: 400 });
     });
 
     it('is isolated per tenant', async () => {
@@ -419,12 +419,13 @@ describe('Bookings', () => {
 
     it('collapses bookings sharing a batch into one upcoming-departure entry', async () => {
       const batchRepository = appRequire('../repositories/batchRepository');
+      const futureDate = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
       const batch = await batchRepository.insertBatch(tenant.tenantId, unique('BATCH'), {
-        name: 'Goa Group', tripName: 'Goa', departureDate: '2026-12-15', totalCapacity: 20, pricePerPerson: 4000,
+        name: 'Goa Group', tripName: 'Goa', departureDate: futureDate, totalCapacity: 20, pricePerPerson: 4000,
       }, 'agent');
 
-      await bookingService.createBooking(tenant.tenantId, bookingData({ departure: '2026-12-15', batchId: batch.id }), 'agent@test.com');
-      await bookingService.createBooking(tenant.tenantId, bookingData({ departure: '2026-12-15', batchId: batch.id }), 'agent@test.com');
+      await bookingService.createBooking(tenant.tenantId, bookingData({ departure: futureDate, batchId: batch.id }), 'agent@test.com');
+      await bookingService.createBooking(tenant.tenantId, bookingData({ departure: futureDate, batchId: batch.id }), 'agent@test.com');
 
       const { upcomingDepartures } = await bookingService.dashboardStats(tenant.tenantId);
       const batchEntries = upcomingDepartures.filter((e) => e.type === 'batch' && e.batch.batchId === batch.batch_id);

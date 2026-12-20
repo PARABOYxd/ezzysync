@@ -85,4 +85,35 @@ describe('Customers', () => {
       expect(profile.media).toEqual([]);
     });
   });
+
+  describe('duplicates and merge', () => {
+    it('detects customers sharing an email across different phones and merges them cleanly', async () => {
+      const leadService = appRequire('../services/leadService');
+      const l1 = await leadService.createLead(tenant.tenantId, {
+        customerName: 'Payal Primary',
+        email: 'jainpayal0201@example.com',
+        phone: '9876500201',
+      }, 'agent');
+      const l2 = await leadService.createLead(tenant.tenantId, {
+        customerName: 'Payal Secondary',
+        email: 'jainpayal0201@example.com',
+        phone: '9876500202',
+      }, 'agent');
+
+      const groups = await customerService.listDuplicates(tenant.tenantId);
+      expect(groups.length).toBe(1);
+      expect(groups[0].customers.map((c) => c.id)).toEqual(expect.arrayContaining([l1.customerId, l2.customerId]));
+
+      const merged = await customerService.mergeCustomers(tenant.tenantId, {
+        primaryId: l1.customerId,
+        duplicateIds: [l2.customerId],
+      });
+      expect(merged.mergedCount).toBe(1);
+      expect(merged.movedCounts.leads).toBe(1);
+      expect(await customerService.listDuplicates(tenant.tenantId)).toEqual([]);
+
+      const profile = await customerService.getProfile(tenant.tenantId, l1.customerId);
+      expect(profile.leads.length).toBe(2);
+    });
+  });
 });

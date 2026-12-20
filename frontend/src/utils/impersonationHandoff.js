@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { API_BASE_URL } from '../services/api.js';
+import { clearAllTenantCaches } from './tenantCache.js';
 
 /**
  * Opens an agency session handed over by the admin panel:
@@ -41,6 +42,7 @@ export default async function consumeImpersonationHandoff() {
       }));
     }
 
+    clearAllTenantCaches();
     localStorage.setItem('hf_token', token);
     localStorage.setItem('hf_user', JSON.stringify(data.user));
     // Must go, or a 401 would silently refresh into the previous account.

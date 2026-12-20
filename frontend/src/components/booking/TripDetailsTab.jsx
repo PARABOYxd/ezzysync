@@ -6,6 +6,8 @@ import {
 import Input from '../ui/Input.jsx';
 import Select from '../ui/Select.jsx';
 import FormRow from '../ui/FormRow.jsx';
+import RoomAvailabilityStrip from '../hotel/RoomAvailabilityStrip.jsx';
+import { MEAL_PLAN_OPTIONS, nextDayIso } from '../../services/hotelService';
 import { quotationRef } from '../../utils/quotationRef';
 
 const TRAVEL_STATUSES = ['Confirming', 'Booked', 'Completed', 'Cancelled', 'Refunded'];
@@ -31,6 +33,10 @@ export default function TripDetailsTab({
   hotels,
   batches,
   teamMembers,
+  bookingId = null,
+  onStayAvailabilityChange = null,
+  largeGroupConfirmed = false,
+  setLargeGroupConfirmed,
 }) {
   // A batch groups bookings that share one fixed departure - linking one
   // pins trip/departure to the batch's values so the roster can't drift out
@@ -89,6 +95,8 @@ export default function TripDetailsTab({
         {
           hotelId: '',
           roomCategory: '',
+          roomUnit: '',
+          roomsCount: 1,
           mealPlan: 'CP',
           hotelCheckIn: '',
           hotelCheckOut: '',
@@ -102,7 +110,13 @@ export default function TripDetailsTab({
   const removeHotelStay = (index) => {
     setForm((prev) => {
       const next = (prev.hotelsStay || []).filter((_, i) => i !== index);
-      return { ...prev, hotelsStay: next.length > 0 ? next : [{ hotelId: '', roomCategory: '', mealPlan: 'CP', hotelCheckIn: '', hotelCheckOut: '', hotelBookingStatus: 'Pending', hotelConfirmationNo: '' }] };
+      return {
+        ...prev,
+        hotelsStay: next.length > 0 ? next : [{
+          hotelId: '', roomCategory: '', roomUnit: '', roomsCount: 1,
+          mealPlan: 'CP', hotelCheckIn: '', hotelCheckOut: '', hotelBookingStatus: 'Pending', hotelConfirmationNo: '',
+        }],
+      };
     });
   };
 
@@ -113,6 +127,15 @@ export default function TripDetailsTab({
         const updated = { ...item, [field]: value };
         if (field === 'hotelId') {
           updated.roomCategory = '';
+          updated.roomUnit = '';
+        } else if (field === 'roomCategory') {
+          updated.roomUnit = '';
+        } else if (field === 'hotelCheckIn' && value) {
+          const cleanIn = String(value).slice(0, 10);
+          const cleanOut = String(updated.hotelCheckOut || '').slice(0, 10);
+          if (!cleanOut || cleanOut <= cleanIn) {
+            updated.hotelCheckOut = nextDayIso(cleanIn);
+          }
         }
         return updated;
       });
@@ -204,18 +227,43 @@ export default function TripDetailsTab({
           )}
         </div>
 
-        <Input
-          label="No of Travelers"
-          icon={Users}
-          type="number"
-          min={1}
-          error={errors.members}
-          required={isBookedOrBeyond}
-          hint="Total count of passengers"
-          placeholder="e.g. 4"
-          value={form.members}
-          onChange={set('members')}
-        />
+        <div className="w-full space-y-1.5">
+          <Input
+            label="No of Travelers"
+            icon={Users}
+            type="number"
+            min={1}
+            max={500}
+            error={errors.members}
+            required={isBookedOrBeyond}
+            hint="Total count of passengers"
+            placeholder="e.g. 4"
+            value={form.members}
+            onKeyDown={(e) => {
+              if (e.key === '-' || e.key === 'e' || e.key === 'E') e.preventDefault();
+            }}
+            onChange={set('members')}
+          />
+          {Number(form.members || 0) > 20 && (
+            <div className="rounded-lg border border-amber-200 dark:border-amber-900/50 bg-amber-50/80 dark:bg-amber-950/30 px-2.5 py-2 text-[11px] text-amber-800 dark:text-amber-300 space-y-1.5">
+              <p className="font-semibold">⚠️ Large group ({form.members} travelers) — please verify count.</p>
+              {Number(form.members || 0) > 50 && setLargeGroupConfirmed && (
+                <label className="flex items-center gap-2 cursor-pointer font-medium">
+                  <input
+                    type="checkbox"
+                    checked={largeGroupConfirmed}
+                    onChange={(e) => {
+                      setLargeGroupConfirmed(e.target.checked);
+                      if (e.target.checked && errors.members) setErrors((prev) => ({ ...prev, members: '' }));
+                    }}
+                    className="rounded text-amber-600 focus:ring-amber-500/20 border-amber-400"
+                  />
+                  <span>Confirm {form.members} travelers is intentional</span>
+                </label>
+              )}
+            </div>
+          )}
+        </div>
       </FormRow>
 
       {/* Row 2: Pickup Location & Departure Date */}
@@ -317,103 +365,176 @@ export default function TripDetailsTab({
             </button>
           </div>
         ) : (
-          form.hotelsStay.map((stay, idx) => (
-            <div key={idx} className="p-3.5 bg-slate-50/70 rounded-2xl border border-slate-200/70 space-y-3 relative">
-              <div className="flex items-center justify-between border-b border-slate-200/60 pb-2">
-                <span className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
-                  <span>🏨 Stay #{idx + 1}</span>
-                  {stay.hotelConfirmationNo && (
-                    <span className="text-[10px] font-mono font-semibold text-teal-700 bg-teal-50 px-1.5 py-0.5 rounded border border-teal-100">
-                      {stay.hotelConfirmationNo}
-                    </span>
+          form.hotelsStay.map((stay, idx) => {
+            const selectedHotel = hotels.find((h) => h.id === stay.hotelId);
+            const roomDef = (selectedHotel?.rooms_and_rates || []).find(
+              (r) => r.roomType === stay.roomCategory
+            );
+            const unitLabels = Array.isArray(roomDef?.unitLabels) ? roomDef.unitLabels : [];
+
+            return (
+              <div key={idx} className="p-3.5 bg-slate-50/70 rounded-2xl border border-slate-200/70 space-y-3 relative">
+                <div className="flex items-center justify-between border-b border-slate-200/60 pb-2">
+                  <span className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                    <span>🏨 Stay #{idx + 1}</span>
+                    {stay.hotelConfirmationNo && (
+                      <span className="text-[10px] font-mono font-semibold text-teal-700 bg-teal-50 px-1.5 py-0.5 rounded border border-teal-100">
+                        {stay.hotelConfirmationNo}
+                      </span>
+                    )}
+                  </span>
+                  {form.hotelsStay.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => removeHotelStay(idx)}
+                      className="text-rose-500 hover:text-rose-700 p-1 rounded-lg hover:bg-rose-50 transition"
+                      title="Remove this hotel stay"
+                    >
+                      <Trash2 size={13} />
+                    </button>
                   )}
-                </span>
-                {form.hotelsStay.length > 1 && (
-                  <button
-                    type="button"
-                    onClick={() => removeHotelStay(idx)}
-                    className="text-rose-500 hover:text-rose-700 p-1 rounded-lg hover:bg-rose-50 transition"
-                    title="Remove this hotel stay"
-                  >
-                    <Trash2 size={13} />
-                  </button>
-                )}
+                </div>
+
+                <FormRow>
+                  <div className="w-full">
+                    <Select
+                      label="Hotel / Property"
+                      icon={Home}
+                      value={stay.hotelId || ''}
+                      onChange={(e) => updateHotelStay(idx, 'hotelId', e.target.value)}
+                      options={[
+                        { value: '', label: '-- No hotel linked --' },
+                        ...hotels.map((h) => ({
+                          value: h.id,
+                          label: `${h.property_type === 'own' ? '[Own] ' : ''}${h.name}${h.city ? ` - ${h.city}` : ''}`,
+                        })),
+                      ]}
+                    />
+                  </div>
+                  <div className="w-full">
+                    <Select
+                      label="Room Category"
+                      disabled={!stay.hotelId}
+                      hint={stay.hotelId ? 'Room type for this stay' : 'Select a hotel first'}
+                      value={stay.roomCategory || ''}
+                      onChange={(e) => updateHotelStay(idx, 'roomCategory', e.target.value)}
+                      options={[
+                        { value: '', label: 'Select room type' },
+                        ...(selectedHotel?.rooms_and_rates || [])
+                          .filter((r) => r.roomType)
+                          .map((r) => ({ value: r.roomType, label: `${r.roomType} (₹${Number(r.sellingPrice || 0).toLocaleString('en-IN')}/n)` })),
+                      ]}
+                    />
+                  </div>
+                </FormRow>
+
+                <FormRow>
+                  <div className="grid grid-cols-2 gap-2">
+                    <Input
+                      label="No. of Rooms"
+                      type="number"
+                      min={1}
+                      max={50}
+                      value={stay.roomsCount || 1}
+                      onChange={(e) => updateHotelStay(idx, 'roomsCount', Math.max(1, Number.parseInt(e.target.value || 1, 10) || 1))}
+                    />
+                    {unitLabels.length > 0 ? (
+                      <Select
+                        label="Room No. (Opt)"
+                        value={stay.roomUnit || ''}
+                        onChange={(e) => updateHotelStay(idx, 'roomUnit', e.target.value)}
+                        options={[
+                          { value: '', label: 'Auto (Pool)' },
+                          ...unitLabels.map((u) => ({ value: u, label: `Room ${u}` })),
+                        ]}
+                      />
+                    ) : (
+                      <Select
+                        label="Booking Status"
+                        value={stay.hotelBookingStatus || 'Pending'}
+                        onChange={(e) => updateHotelStay(idx, 'hotelBookingStatus', e.target.value)}
+                        options={['Pending', 'Confirmed', 'Cancelled']}
+                      />
+                    )}
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {unitLabels.length > 0 && (
+                      <Select
+                        label="Booking Status"
+                        value={stay.hotelBookingStatus || 'Pending'}
+                        onChange={(e) => updateHotelStay(idx, 'hotelBookingStatus', e.target.value)}
+                        options={['Pending', 'Confirmed', 'Cancelled']}
+                      />
+                    )}
+                    <div className={unitLabels.length > 0 ? '' : 'col-span-2'}>
+                      <Input
+                        label="Confirmation / Voucher No"
+                        placeholder="e.g. Hotel's booking reference"
+                        value={stay.hotelConfirmationNo || ''}
+                        onChange={(e) => updateHotelStay(idx, 'hotelConfirmationNo', e.target.value)}
+                      />
+                    </div>
+                  </div>
+                </FormRow>
+
+                <FormRow>
+                  <Select
+                    label="Meal Plan"
+                    value={stay.mealPlan || 'CP'}
+                    onChange={(e) => updateHotelStay(idx, 'mealPlan', e.target.value)}
+                    options={MEAL_PLAN_OPTIONS}
+                  />
+                  <div className="grid grid-cols-2 gap-2">
+                    <Input
+                      label="Check-In Date"
+                      type="date"
+                      value={stay.hotelCheckIn?.slice(0, 10) || ''}
+                      onChange={(e) => updateHotelStay(idx, 'hotelCheckIn', e.target.value)}
+                    />
+                    <Input
+                      label="Check-Out Date"
+                      type="date"
+                      min={nextDayIso(stay.hotelCheckIn) || stay.hotelCheckIn?.slice(0, 10) || undefined}
+                      value={stay.hotelCheckOut?.slice(0, 10) || ''}
+                      onChange={(e) => updateHotelStay(idx, 'hotelCheckOut', e.target.value)}
+                    />
+                  </div>
+                </FormRow>
+
+                {stay.hotelId && stay.hotelBookingStatus !== 'Cancelled' && (() => {
+                  const sIn = String(stay.hotelCheckIn || '').slice(0, 10);
+                  const sOut = String(stay.hotelCheckOut || '').slice(0, 10);
+                  if (sIn && sOut && sOut <= sIn) {
+                    return (
+                      <p className="text-[11px] font-medium text-rose-600 dark:text-rose-400 px-1">
+                        Check-Out date must be after Check-In date (at least 1 night).
+                      </p>
+                    );
+                  }
+                  if (!sIn || !sOut) {
+                    return (
+                      <p className="text-[11px] text-amber-600 dark:text-amber-400 px-1">
+                        Select Check-In and Check-Out dates to sync room availability &amp; hotel calendar.
+                      </p>
+                    );
+                  }
+                  return null;
+                })()}
+
+                <RoomAvailabilityStrip
+                  hotel={selectedHotel}
+                  roomCategory={stay.roomCategory}
+                  roomUnit={stay.roomUnit}
+                  checkIn={stay.hotelCheckIn}
+                  checkOut={stay.hotelCheckOut}
+                  roomsCount={stay.roomsCount || 1}
+                  excludeBookingId={bookingId}
+                  onAvailabilityChange={(info) => onStayAvailabilityChange?.(idx, info)}
+                  onApplyCost={(cost) => setForm((prev) => ({ ...prev, vendorHotelCost: cost }))}
+                />
               </div>
-
-              <FormRow>
-                <div className="w-full">
-                  <Select
-                    label="Hotel / Property"
-                    icon={Home}
-                    value={stay.hotelId || ''}
-                    onChange={(e) => updateHotelStay(idx, 'hotelId', e.target.value)}
-                    options={[
-                      { value: '', label: '-- No hotel linked --' },
-                      ...hotels.map((h) => ({ value: h.id, label: `${h.name}${h.city ? ` - ${h.city}` : ''}` })),
-                    ]}
-                  />
-                </div>
-                <div className="w-full">
-                  <Select
-                    label="Room Category"
-                    disabled={!stay.hotelId}
-                    hint={stay.hotelId ? 'Room type for this stay' : 'Select a hotel first'}
-                    value={stay.roomCategory || ''}
-                    onChange={(e) => updateHotelStay(idx, 'roomCategory', e.target.value)}
-                    options={[
-                      { value: '', label: 'Select room type' },
-                      ...(hotels.find((h) => h.id === stay.hotelId)?.rooms_and_rates || [])
-                        .filter((r) => r.roomType)
-                        .map((r) => ({ value: r.roomType, label: r.roomType })),
-                    ]}
-                  />
-                </div>
-              </FormRow>
-
-              <FormRow>
-                <Select
-                  label="Booking Status"
-                  value={stay.hotelBookingStatus || 'Pending'}
-                  onChange={(e) => updateHotelStay(idx, 'hotelBookingStatus', e.target.value)}
-                  options={['Pending', 'Confirmed', 'Cancelled']}
-                />
-                <Input
-                  label="Confirmation / Voucher No"
-                  placeholder="e.g. Hotel's booking reference"
-                  value={stay.hotelConfirmationNo || ''}
-                  onChange={(e) => updateHotelStay(idx, 'hotelConfirmationNo', e.target.value)}
-                />
-              </FormRow>
-
-              <FormRow>
-                <Select
-                  label="Meal Plan"
-                  value={stay.mealPlan || 'CP'}
-                  onChange={(e) => updateHotelStay(idx, 'mealPlan', e.target.value)}
-                  options={[
-                    { value: 'EP', label: 'EP (European Plan - Room Only)' },
-                    { value: 'CP', label: 'CP (Continental Plan - Breakfast Included)' },
-                    { value: 'MAP', label: 'MAP (Modified American - Breakfast + Dinner)' },
-                    { value: 'AP', label: 'AP (American Plan - All Meals Included)' },
-                  ]}
-                />
-                <div className="grid grid-cols-2 gap-2">
-                  <Input
-                    label="Check-In Date"
-                    type="date"
-                    value={stay.hotelCheckIn?.slice(0, 10) || ''}
-                    onChange={(e) => updateHotelStay(idx, 'hotelCheckIn', e.target.value)}
-                  />
-                  <Input
-                    label="Check-Out Date"
-                    type="date"
-                    value={stay.hotelCheckOut?.slice(0, 10) || ''}
-                    onChange={(e) => updateHotelStay(idx, 'hotelCheckOut', e.target.value)}
-                  />
-                </div>
-              </FormRow>
-            </div>
-          ))
+            );
+          })
         )}
       </div>
 

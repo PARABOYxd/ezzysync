@@ -2,7 +2,13 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
+    <script>
+      if (/iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) {
+        var vp = document.querySelector('meta[name="viewport"]');
+        if (vp && vp.content.indexOf('maximum-scale') === -1) vp.content += ', maximum-scale=1.0';
+      }
+    </script>
     <meta name="theme-color" content="#f97316" />
     <meta name="description" content="EzzySync CRM — manage leads, itineraries, invoices, and WhatsApp updates for your travel agency." />
     <meta name="robots" content="index, follow" />
@@ -10,6 +16,9 @@
     <link rel="shortcut icon" type="image/jpeg" href="/icon-192.png" />
     <link rel="icon" type="image/jpeg" href="/icon-192.png" />
     <link rel="apple-touch-icon" href="/icon-192.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" />
     <meta property="og:title" content="EzzySync CRM" />
     <meta property="og:image" content="https://www.ezzysync.com/icon-512.png" />
     <meta property="og:description" content="Manage leads, itineraries, invoices, and WhatsApp updates for your travel agency." />
@@ -18,7 +27,7 @@
     <meta name="twitter:card" content="summary" />
     <meta name="keywords" content="EzzySync, EzzySync CRM, Travel CRM, Travel Agency Software, Tour Operator CRM, WhatsApp Travel CRM, Itinerary Builder, EzzySync Login" />
     <meta name="author" content="EzzySync" />
-    <title>Sign in — EzzySync Travel CRM</title>
+    <title>EzzySync Travel CRM</title>
   </head>
   <body class="bg-slate-50">
     <div id="root"></div>

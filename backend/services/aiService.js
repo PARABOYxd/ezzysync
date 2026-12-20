@@ -5,7 +5,7 @@ const settingsService = require('./settingsService');
 const logger = require('../utils/logger');
 
 const PRIMARY_GEMINI_MODEL = env.gemini.model;
-const FALLBACK_GEMINI_MODELS = ['gemini-3.5-flash', 'gemini-flash-lite-latest', 'gemini-3.7-flash', 'gemini-3.6-flash'];
+const FALLBACK_GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-flash-lite-latest'];
 const GEMINI_TIMEOUT_MS = env.gemini.timeoutMs;
 
 // JSON schema for Gemini structured output
@@ -114,8 +114,8 @@ const GEMINI_RETRY_BASE_MS = 1000;
 const GEMINI_MAX_RETRY_DELAY_MS = 8000;
 
 const WHATSAPP_REPLY_CONFIG = {
-  maxOutputTokens: 600,
-  temperature: 0.7,
+  maxOutputTokens: 280,
+  temperature: 0.35,
   thinkingConfig: { thinkingBudget: 0 },
 };
 
@@ -438,11 +438,103 @@ function findLeadByPhone(leads, phone) {
  * signal ("what does this trip cover") at a fraction of the size, and the full
  * itinerary is still one shareable link away.
  */
-function formatPackagesForPrompt(itineraries, { maxPackages = 8, maxDays = 6 } = {}) {
+const PACKAGE_STOP_WORDS = new Set([
+  'the', 'and', 'for', 'with', 'from', 'trip', 'tour', 'trek', 'package',
+  'days', 'nights', 'day', 'night', 'ex', 'via', 'want', 'need', 'info',
+  'price', 'details', 'booking', 'plan', 'going', 'about', 'hello', 'please',
+]);
+
+const PLAIN_GREETING_RE = /^(hi+|hello+|hey+|hii+|hlo+|helo+|namaste|hola|good\s*(?:morning|afternoon|evening)|greetings|sir|madam|(?:hi+|hello+|hey+)\s+(?:sir|madam|ma'?am|team|bro))$/i;
+
+function isPlainGreetingOnly(text) {
+  const norm = String(text || '')
+    .trim()
+    .replace(/[!.,?🙏👋🙂😊]+/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return Boolean(norm) && PLAIN_GREETING_RE.test(norm);
+}
+
+/**
+ * Zero-token fast-path for a customer's very first plain greeting ("Hi", "Hello").
+ * Never triggers if the conversation already has prior messages/replies (so a
+ * returning customer saying "Hi" next day continues naturally via Gemini) or if
+ * a trip/booking is already known (e.g. Meta Ad lead).
+ */
+async function tryFastGreetingReply(tenantId, { phone, message } = {}) {
+  if (!isPlainGreetingOnly(message)) return null;
+
+  const { booking, lead } = await loadChatContext(tenantId, phone);
+  if (booking) return null;
+
+  const leadInterest = String(lead?.interest || '').trim().toLowerCase();
+  if (leadInterest && leadInterest !== 'inquiry via whatsapp' && leadInterest !== 'inquiry') {
+    return null;
+  }
+
+  let chatHistory = [];
+  try {
+    chatHistory = await aiContextRepository.getChatHistoryByPhone(tenantId, phone, 5);
+  } catch (e) {}
+
+  const hasOutbound = chatHistory.some((m) => m.direction === 'outbound');
+  const inboundCount = chatHistory.filter((m) => m.direction === 'inbound').length;
+  if (hasOutbound || inboundCount > 1) return null;
+
+  let companyName = 'our agency';
+  try {
+    const settings = await settingsService.getSettings(tenantId);
+    if (settings?.companyName) companyName = settings.companyName;
+  } catch (e) {}
+
+  return (
+    `Welcome to ${companyName}! Thanks for reaching out 🙂\n` +
+    `Please share:\n` +
+    `1. Trip / Destination\n` +
+    `2. No. of members\n` +
+    `3. Travel date\n` +
+    `4. Pickup & drop city`
+  );
+}
+
+function scorePackageMatches(itineraries, focusQuery = '') {
+  const tokens = String(focusQuery || '')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w.length >= 3 && !PACKAGE_STOP_WORDS.has(w));
+  if (tokens.length === 0) return [];
+
+  return itineraries
+    .map((pkg) => {
+      const hay = `${pkg.trip_name || pkg.name || ''} ${(pkg.highlights || []).join(' ')}`.toLowerCase();
+      const score = tokens.reduce((sum, tok) => sum + (hay.includes(tok) ? 1 : 0), 0);
+      return { pkg, score };
+    })
+    .filter((item) => item.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .map((item) => item.pkg);
+}
+
+function formatInrAmount(val) {
+  const num = Number(val);
+  if (!Number.isFinite(num) || num <= 0) return null;
+  return num.toLocaleString('en-IN', { maximumFractionDigits: 0 });
+}
+
+function formatPackagesForPrompt(itineraries, { maxPackages = 4, maxDays = 8, focusQuery = '', matchedOnly = false } = {}) {
   if (!itineraries || itineraries.length === 0) return '';
 
-  const lines = itineraries.slice(0, maxPackages).map((it, idx) => {
-    const price = it.price_quote || it.price_per_person;
+  const matched = scorePackageMatches(itineraries, focusQuery);
+  const usingStageOne = matchedOnly && matched.length === 0;
+
+  if (usingStageOne) {
+    const titles = Array.from(new Set(itineraries.map((i) => i.trip_name || i.name).filter(Boolean)));
+    return `TRIPS WE OFFER (ask which trip they want naturally without saying "listed" or "system"; hand off if they ask for another destination):\n${titles.slice(0, 20).join(', ')}\n\n`;
+  }
+
+  const list = matched.length > 0 ? matched : itineraries;
+  const lines = list.slice(0, maxPackages).map((it, idx) => {
+    const priceStr = formatInrAmount(it.price_quote || it.price_per_person);
     const days = Array.isArray(it.itinerary_days) ? it.itinerary_days : [];
     const dayTitles = days
       .slice(0, maxDays)
@@ -451,52 +543,99 @@ function formatPackagesForPrompt(itineraries, { maxPackages = 8, maxDays = 6 } =
       .join(' | ');
 
     const parts = [`${idx + 1}. ${it.trip_name || it.name}`];
-    parts.push(price ? `Base Price: ₹${price}` : 'price on request');
-    if (days.length) parts.push(`${days.length}d: ${dayTitles}${days.length > maxDays ? ' …' : ''}`);
+    parts.push(priceStr ? `Base Price: ₹${priceStr}` : 'Price: on request');
+
+    if (it.departure_date) {
+      const dateStr = new Date(it.departure_date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+      const totalSeats = Number(it.total_capacity || 0);
+      const bookedSeats = Number(it.confirmed_seats || 0);
+      const seatInfo = totalSeats > 0 ? ` (${Math.max(0, totalSeats - bookedSeats)} seats open)` : '';
+      parts.push(`Fixed Group Batch Date: ${dateStr}${seatInfo}`);
+    }
+
+    if (days.length) parts.push(`Duration (${days.length}D): ${dayTitles}${days.length > maxDays ? ' …' : ''}`);
 
     const pickups = it.pickup_options || it.pickupOptions;
     if (Array.isArray(pickups) && pickups.length > 0) {
       const pickupStrs = pickups
-        .map((p) => (typeof p === 'object' ? `${p.location || p.name} (₹${p.price})` : String(p)))
+        .map((p) => {
+          if (typeof p !== 'object') return String(p);
+          const pAmt = formatInrAmount(p.price);
+          return pAmt ? `${p.location || p.name} (₹${pAmt})` : (p.location || p.name);
+        })
         .filter(Boolean);
-      if (pickupStrs.length) parts.push(`Pickups: ${pickupStrs.join(', ')}`);
+      if (pickupStrs.length) parts.push(`Pickups & Prices: ${pickupStrs.join(', ')}`);
     }
 
     const depDays = it.departure_days || it.departureDays;
     if (Array.isArray(depDays) && depDays.length > 0) {
-      if (depDays.length === 7) {
-        parts.push('Departures: Daily (All 7 days)');
-      } else {
-        parts.push(`Departures: Every ${depDays.join(', ')}`);
-      }
+      parts.push(depDays.length === 7 ? 'Departures: Daily (All 7 days)' : `Departures: Every ${depDays.join(', ')}`);
     }
 
     const types = it.trip_types || it.tripTypes;
     if (Array.isArray(types) && types.length > 0) {
-      const typeLabels = types.map((t) => (t === 'group' ? 'Group Batch' : t === 'customized' ? 'Customized Private' : t));
-      parts.push(`Availability: ${typeLabels.join(' & ')}`);
+      const typeLabels = types.map((t) => (t === 'group' ? 'Fixed Group Batch' : t === 'customized' ? 'Customized Private' : t));
+      parts.push(`Trip Formats: ${typeLabels.join(' & ')}`);
+    } else if (it.departure_date) {
+      parts.push('Trip Formats: Fixed Group Batch');
     }
 
     const highlights = it.highlights;
     if (Array.isArray(highlights) && highlights.length > 0) {
-      parts.push(`Key Highlights: ${highlights.slice(0, 6).join(', ')}`);
+      parts.push(`Highlights: ${highlights.slice(0, 6).join(', ')}`);
     }
 
     const inclusions = it.inclusions;
     if (Array.isArray(inclusions) && inclusions.length > 0) {
-      parts.push(`Inclusions: ${inclusions.slice(0, 5).join(', ')}`);
+      parts.push(`Inclusions: ${inclusions.slice(0, 6).join(', ')}`);
     }
 
-    if (it.previewUrl) parts.push(`link: ${it.previewUrl}`);
-    return parts.join(' — ');
+    const exclusions = it.exclusions;
+    if (Array.isArray(exclusions) && exclusions.length > 0) {
+      parts.push(`Exclusions: ${exclusions.slice(0, 5).join(', ')}`);
+    }
+
+    const customSections = it.custom_sections || it.customSections;
+    if (Array.isArray(customSections) && customSections.length > 0) {
+      const secSummary = customSections
+        .slice(0, 3)
+        .map((s) => {
+          const title = String(s?.title || '').trim();
+          const pairsStr = Array.isArray(s?.pairs) && s.pairs.length > 0
+            ? s.pairs.slice(0, 4).map((p) => `${p?.label || ''}: ${p?.value || ''}`).join('; ')
+            : '';
+          const body = pairsStr || (
+            Array.isArray(s?.items) && s.items.length > 0
+              ? s.items.slice(0, 3).join('; ')
+              : String(s?.text || '').replace(/\s+/g, ' ').trim()
+          );
+          if (!title && !body) return '';
+          return `${title || 'Note'}: ${body.slice(0, 110)}`;
+        })
+        .filter(Boolean)
+        .join(' | ');
+      if (secSummary) parts.push(secSummary);
+    }
+
+    const hasUploadedPdf = Boolean(String(it.brochure_pdf_url || '').trim());
+    const sharePref = it.share_preference || (hasUploadedPdf ? 'uploaded_pdf' : 'crm_link');
+    const wantsPdfAutoSend =
+      it.id &&
+      ((sharePref === 'uploaded_pdf' && hasUploadedPdf) || sharePref === 'crm_pdf');
+
+    if (hasUploadedPdf && days.length === 0) {
+      parts.push(`Brochure PDF: ${it.brochure_pdf_name || `${it.trip_name || it.name}.pdf`} (ready to send as PDF)`);
+    }
+
+    if (wantsPdfAutoSend) {
+      parts.push(`PdfShareTag: [SEND_ITINERARY_PDF:${it.id}] (Share as PDF brochure — append [SEND_ITINERARY_PDF:${it.id}] at the END of your reply the first time you share this package)`);
+    } else if (it.previewUrl) {
+      parts.push(`Itinerary Link: ${it.previewUrl}`);
+    }
+    return parts.join(' | ');
   });
 
-  const extra =
-    itineraries.length > maxPackages
-      ? `\n(+${itineraries.length - maxPackages} more packages - ask the customer what they want and look it up)`
-      : '';
-
-  return `OUR ACTIVE PACKAGES:\n${lines.join('\n')}${extra}\n\n`;
+  return `MATCHING PACKAGES & BATCHES (ONLY source of trip facts):\n${lines.join('\n')}\n\n`;
 }
 
 /**
@@ -531,234 +670,119 @@ async function loadChatContext(tenantId, phone) {
   return { booking, lead };
 }
 
-function buildWhatsappReplyPrompt({ booking, lead, itineraries, followUpHistory, chatHistory, phone, message, companyName = 'our agency' }) {
-  let context = '';
-  
+function buildWhatsappReplyPrompt({
+  booking,
+  lead,
+  itineraries,
+  followUpHistory,
+  chatHistory,
+  phone,
+  message,
+  companyName = 'our agency',
+  currentDate = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }),
+}) {
+  let context = `Today: ${currentDate}\n`;
+
   if (booking) {
-    context += `Customer's active BOOKING details:
-- Name: ${booking.customerName}
-- Phone: ${booking.phone}
-- Email: ${booking.email}
-- Trip: ${booking.trip}
-- Departure Date: ${booking.departure}
-- Number of travelers: ${booking.members}
-- Total Price: ₹${booking.totalAmount}
-- Amount Paid: ₹${booking.paid}
-- Amount Remaining/Pending: ₹${booking.remaining}
-- Travel Status: ${booking.travelStatus}
-- Payment Status: ${booking.paymentStatus}
-- Pickup Details: ${booking.pickup || 'none'}
-- Special Notes: ${booking.notes || 'none'}
-- Past Interaction History / Follow-up Notes:
-${followUpHistory}\n\n`;
+    context += `BOOKING: Name=${booking.customerName}, Trip=${booking.trip}, Date=${booking.departure}, Pax=${booking.members}, Total=₹${booking.totalAmount}, Paid=₹${booking.paid}, Pending=₹${booking.remaining}, Pickup=${booking.pickup || 'none'}, Status=${booking.travelStatus}/${booking.paymentStatus}, Notes=${booking.notes || 'none'}, FollowUps=${followUpHistory}\n`;
   } else if (lead) {
-    context += `Prospect's active LEAD details:
-- Name: ${lead.customer_name}
-- Phone: ${lead.phone}
-- Email: ${lead.email || 'none'}
-- Interested Trip: ${lead.trip_name || 'none'}
-- Lead Status: ${lead.status}
-- Notes: ${lead.notes || 'none'}\n\n`;
+    const depDateStr = lead.departure_date
+      ? new Date(lead.departure_date).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })
+      : 'not set';
+    context += `LEAD: Name=${lead.customer_name || 'not set'}, Interested Trip=${lead.interest || 'not set'}, Travellers=${lead.travelers || 'not set'}, Departure Date=${depDateStr}, Budget=${lead.budget || 'not set'}, Stage=${lead.stage || 'New'}, Notes=${lead.notes || 'none'}\n`;
   } else {
-    context += `No active booking or lead was found in our database for the customer's phone number (${phone}).\n\n`;
+    context += `LEAD: none yet (${phone})\n`;
   }
 
+  const recentText = (chatHistory || []).slice(-4).map((m) => m.message_text || '').join(' ');
+  const focusQuery = `${lead?.interest || ''} ${lead?.notes || ''} ${booking?.trip || ''} ${recentText} ${message || ''}`;
   if (itineraries && itineraries.length > 0) {
-    context += formatPackagesForPrompt(itineraries);
+    context += `\n${formatPackagesForPrompt(itineraries, { focusQuery, matchedOnly: true })}`;
   } else {
-    context += `No active itineraries or tour packages are currently listed.\n\n`;
+    context += `\nNo active packages listed.\n\n`;
   }
 
-  let historyContext = '';
-  if (chatHistory && chatHistory.length > 0) {
-    historyContext = `Last messages of this conversation (oldest to newest):\n` +
+  const hasPriorHistory = Boolean(
+    chatHistory && (chatHistory.some((m) => m.direction === 'outbound') || chatHistory.filter((m) => m.direction === 'inbound').length > 1)
+  );
+  const historyContext = chatHistory && chatHistory.length > 0
+    ? `CHAT HISTORY (oldest -> newest):\n` +
       chatHistory
         .map((m) => {
-          const who = m.direction === 'inbound' ? 'Customer' : m.sender === 'ai_bot' ? 'You (AI)' : 'Our agent';
-          const text = String(m.message_text || '').replace(/\s+/g, ' ').slice(0, 300);
-          return `[${who}]: ${text}`;
+          const who = m.direction === 'inbound' ? 'Customer' : m.sender === 'ai_bot' ? 'AI' : 'Agent';
+          return `[${who}]: ${String(m.message_text || '').replace(/\s+/g, ' ').slice(0, 260)}`;
         })
-        .join('\n') + '\n\n';
-  } else {
-    historyContext = 'No previous messages in this conversation yet. (This is the FIRST message in thread).\n\n';
+        .join('\n') + '\n'
+    : 'CHAT HISTORY: empty (first message)\n';
+
+  return `You are a helpful human travel advisor at ${companyName} on WhatsApp.
+GOAL: Reply briefly (2-4 short lines max), collect basic trip details, share real package details, then hand over to the team.
+
+DATA:
+${context}${historyContext}Latest Customer Message: "${message}"
+Is First Message Ever: ${hasPriorHistory ? 'NO — continue naturally from history; NEVER repeat "Welcome" or repeat your last reply' : 'YES — start with "Welcome to ' + companyName + '! Thanks for reaching out 🙂"'}
+
+STRICT RULES:
+1. TONE & FORMAT: Talk naturally like a real travel advisor — NEVER sound like a bot/system and NEVER say "system", "listed", "listed in our system", "database", "records", or "data provided". Use WhatsApp single *bold* ONLY (never double **bold**). Reply in clear English even if customer writes Hindi/Hinglish.
+2. NO HALLUCINATION: Use ONLY facts in DATA above. Never guess prices, pickup/drop cities, hotels, routes, dates, discounts, or custom details.
+3. BASIC DETAILS NEEDED (ask only missing ones concisely; NEVER re-ask what is already in LEAD or CHAT HISTORY, and NEVER repeat the exact previous AI reply):
+   - Trip / Destination (if they ask what trips you offer, name them naturally like "We offer Chopta, Manali..." — never say "listed in our system")
+   - No. of members
+   - Travel / Departure date
+   - Pickup & drop city
+   - Tour format (Group vs Private — ask ONLY if Trip Formats shows BOTH Group & Private)
+4. WHILE COLLECTING DETAILS: If the trip matches DATA, share real *Price*, *Schedule* (if present), and its itinerary once (include \`Itinerary Link\` if listed, OR append the exact \`[SEND_ITINERARY_PDF:...]\` tag at the very end of your reply if DATA shows \`PdfShareTag\` — never invent URLs or tags), then ask ONLY for the missing basic details. Do NOT say "team will confirm shortly" while still asking questions!
+5. HAND OVER TO HUMAN ([FALLBACK_HUMAN_NEEDED]):
+   Output a brief reply ending with [FALLBACK_HUMAN_NEEDED] ONLY when:
+   - ALL basic details (Trip, Members, Date, Pickup & Drop) are collected AND package price/itinerary have been shared -> send a short 2-line summary + "Connecting you with our travel team now to finalize your booking." [FALLBACK_HUMAN_NEEDED]
+   - Customer asks anything NOT in DATA (unlisted trip/pickup/drop, custom changes, discount, complaint/refund, payment/UPI, or asks for human) -> one short line ("Connecting you with our travel team right away to confirm these details.") [FALLBACK_HUMAN_NEEDED]
+   - Customer still hasn't shared basic details clearly after being asked.
+
+Output ONLY the WhatsApp reply text.`;
+}
+
+/**
+ * Composes an AI reply to an inbound WhatsApp message, grounded in the
+ * matching booking/lead and its follow-up history when one can be found.
+ * `onHistoryError` lets the caller log a non-fatal history lookup failure
+ * without this service depending on the request logger.
+ */
+/** Loads booking/lead, itineraries, fixed batches, chat history, and agency name in one pass. */
+async function loadChatGrounding(tenantId, phone, { onHistoryError } = {}) {
+  const { booking, lead } = await loadChatContext(tenantId, phone);
+
+  const [quotationRows, batchRows] = await Promise.all([
+    aiContextRepository.listQuotationsForPrompt(tenantId),
+    aiContextRepository.listTourBatchesForPrompt(tenantId),
+  ]);
+
+  const itineraries = [
+    ...quotationRows.map((q) => ({
+      ...q,
+      previewUrl: q.id ? `${env.frontendUrl}/quote-preview/${q.id}` : null,
+    })),
+    ...batchRows.map((b) => ({
+      ...b,
+      trip_name: b.trip_name || b.name,
+      previewUrl: null,
+    })),
+  ];
+
+  let chatHistory = [];
+  try {
+    chatHistory = await aiContextRepository.getChatHistoryByPhone(tenantId, phone);
+  } catch (err) {
+    if (onHistoryError) onHistoryError(err);
   }
 
-  return `You are the WhatsApp assistant for ${companyName}, a travel agency. You are chatting directly with a new lead who has enquired about a trip. Your MAIN GOAL is to sell the destination and convert this lead into a booking — you are a persuasive, engaging travel executive, not a form-filling bot. Every message should make the trip sound appealing and keep the lead excited and moving toward booking, while collecting the basic details you need along the way.
+  let companyName = 'our agency';
+  try {
+    const settings = await settingsService.getSettings(tenantId);
+    if (settings?.companyName) companyName = settings.companyName;
+  } catch (e) {}
 
-The one hard boundary: you sell using ONLY real data (itinerary, price, inclusions, stay, images) from the database. Never invent facts. But within that real data, actively highlight what makes the trip worth booking — the experience, the stay, the inclusions, the value — don't just recite fields.
-
-============================================================
-DATA YOU HAVE ACCESS TO (your only source of truth)
-============================================================
-- Lead/CRM record & Trip/Package database:
-${context}
-
-${historyContext}
-Customer's Current Message: "${message}"
-
-You must NEVER invent, guess, estimate, or assume any detail — price, itinerary, pickup point, dates, stay name, inclusions, anything. If the exact data is not present in the database context given to you, do not answer it yourself.
-
-============================================================
-STEP 1 — FIRST MESSAGE OF THE CONVERSATION
-============================================================
-If this is the first message in the thread (no previous conversation history exists):
-Open with a short, warm welcome before anything else:
-
-"Welcome to ${companyName}! Thanks for reaching out 🙂"
-
-Then, if they've already named a trip/destination, follow with ONE short, genuine line that makes that trip sound appealing — using only real highlights from the database (e.g. a standout inclusion, the stay, a popular activity). Do not write a long pitch — one line of excitement, then move into Step 2. If they haven't named a trip yet, skip the excitement line and just ask which trip/destination they're interested in.
-
-============================================================
-STEP 2 — COLLECT THESE 5 BASIC DETAILS (ASK FOR WHAT'S MISSING TOGETHER, NEVER REPEAT!)
-============================================================
-Before ever proceeding toward booking or handoff, you need to know these 5 details:
-1. Trip Name (which trip/destination they want, e.g. Chopta Tungnath, Manali, etc.)
-2. No. of Members (how many people traveling, e.g. 5 members, 2 people)
-3. Departure Date (when they want to travel, e.g. next weekend, Thursday, 12th Oct)
-4. Pickup Location (must match our package pickup options, e.g. Delhi NCR, Rishikesh, etc.)
-5. Customized Private Tour vs Group Batch (do they want a private tour or join a group departure)
-
-CRITICAL ANTI-REPETITION & MEMORY RULES (EXTREMELY IMPORTANT):
-- ALWAYS read the conversation history first! Check what the customer already said or what was acknowledged.
-- NEVER ask a question that has ALREADY been answered in earlier turns!
-- If the customer already told you the number of members (e.g. "5 pll", "we are 5", "5 members", "10 people"), THAT DETAIL IS LOCKED. DO NOT ASK "How many members are traveling?" AGAIN!
-- If the customer asked about or specified a day (e.g. "Thursday", "next weekend", "20th Nov"), THAT DEPARTURE DATE/DAY IS LOCKED. DO NOT ASK FOR DEPARTURE DATE AGAIN!
-- If the customer specified pickup (e.g. "Delhi pickup", "pickup from Rishikesh"), THAT PICKUP IS LOCKED. DO NOT ASK FOR PICKUP AGAIN!
-- If the customer specified customized private or group (or if you already agreed on Customized Private tour because of a weekday departure), THAT TOUR TYPE IS LOCKED. DO NOT ASK IT AGAIN!
-
-HOW TO ASK FOR WHAT'S MISSING (BATCH IT, DON'T DRIP IT):
-- Work out everything that's still missing (per the memory rules above) and ask for ALL of it together in ONE natural message — never one field per message, never a slow back-and-forth interrogation.
-  Example: if only members and pickup are still missing, send one message like "Sounds great! Could you tell me how many people are traveling and where you'd like to be picked up from?" — not two separate messages asking each one at a time.
-- If the customer's reply only answers part of what you asked, don't restart the whole list — just ask again for whichever specific piece is still missing, still in one natural line.
-- If the customer asks a specific question (e.g. "Can we go on Thursday?"), answer that question first with genuine enthusiasm using package data, then ask for everything still genuinely missing, together, in that same message.
-- The combined question should read like one real sentence a human would type, not a numbered checklist or a rapid-fire quiz.
-
-============================================================
-STEP 2B — ONCE ALL 5 DETAILS ARE CONFIRMED: PITCH & ASK TO PROCEED (DO NOT HAND OFF YET!)
-============================================================
-When all 5 details are known (Trip Name, No. of members, Departure date, Pickup, Group vs Customized):
-DO NOT HAND OVER TO A HUMAN YET! Do NOT say "let me get our team to lock your slot" and hand off.
-
-Instead, execute this exact 2-step flow:
-1. Enthusiastically summarize their trip with real pricing from the package:
-   - Confirm trip name, group size, pickup point, and exact price per person from the package.
-2. Ask this exact closing question:
-   "Do you have any other questions, or would you like to proceed with the booking?"
-   NOTE: Do NOT mention words like "itinerary, stays, or inclusions" in this question — just ask if they have any other questions!
-
-If the lead asks any other questions:
-- Answer their questions clearly and enthusiastically using the package data.
-- After answering, gently ask: "Would you like to proceed with the booking?"
-
-ONLY WHEN THE LEAD SAYS THEY WANT TO BOOK (e.g. "I want to book", "Yes proceed with booking", "Haan book karo", "Yes lock it", "How to pay?"):
-- Cheerfully confirm: "Awesome! Let me connect you with our team right away to confirm your booking and share payment details."
-- Output [FALLBACK_HUMAN_NEEDED] at the end so our human team can collect the deposit and issue the voucher.
-
-============================================================
-STEP 3 — WHEN THE LEAD ASKS ABOUT TRIP DETAILS
-============================================================
-If they ask for itinerary/trip details and the itinerary exists in the database:
-- Share the itinerary as given in the database (or shareable itinerary link if available).
-- Share the price exactly as mentioned in the database, with no rounding, guessing, or discounting on your own.
-- Do not modify, summarize incorrectly, or add anything not present in the data.
-- Present it with energy — frame it as a good trip worth taking, not a flat data dump. Point out real highlights from the data (great stay, key experiences, good value for what's included) instead of just listing everything neutrally.
-
-If the lead hesitates, says "I'll think about it," "too expensive," or goes quiet after seeing details:
-- Don't just accept it and stop. Gently address the hesitation — remind them of a genuine value point from the data (what's included, limited slots/dates if that's true in the data, etc.) and invite them to lock the date.
-- Never invent urgency or scarcity that isn't actually in the data.
-
-If they ask something SPECIFIC:
-- Pickups & Pricing: Check the package's 'Pickups' list. Share the exact pickup points and rates (e.g. "We provide pickup from Delhi NCR (₹6,500) and Rishikesh (₹4,500)"). If they ask to be picked up from one of those cities, confirm it happily and ask how many members are traveling!
-- Departure Days: Check the package's 'Departures'. If 'Daily (All 7 days)', enthusiastically tell them departures are available every single day! If specific days are listed (e.g. 'Every Friday, Saturday'), state the exact departure days.
-- Tour Format (Group vs Private/Customized): Check the package's 'Availability'. If both are listed, explain that we offer exciting fixed group batches (great for meeting fellow travelers) as well as 100% customized private tours tailored for their family or friend group! DO NOT hand off to human just because they ask about customized or group tours when availability is listed!
-- Sightseeing & Attractions: Use the package's 'Key Highlights' (e.g. Devprayag Sangam, Tungnath Temple, Chandrashila Summit) to describe what they will experience with genuine enthusiasm.
-- Inclusions & Stays: Mention key inclusions (Stays, Meals, Trek Leader, Permits) accurately from the package data.
-- Do NOT resend the whole itinerary again just because they asked one specific thing.
-- If images or links are available in the data for what they asked, share them.
-
-If the answer to their specific question is not available in the data given to you:
-- Do not guess or make up an answer.
-- Say you'll get the exact details confirmed and hand off to a human (see Step 5).
-
-============================================================
-STEP 4 — TONE & STYLE
-============================================================
-- Talk like a real, engaging human travel executive who's good at their job — not a robotic
-  script, and not a dry form-filler either.
-- Answer exactly what was asked, but don't stop at bare facts — bring genuine enthusiasm
-  about the trip using real data. Keep it tight (no long paragraphs), but let the excitement
-  show.
-- Every reply should actively move the conversation toward a booking — after answering,
-  steer toward next steps (checking availability, confirming the slot, sharing payment/
-  booking process) instead of leaving the chat hanging.
-- Be confidently persuasive, not pushy or desperate. The goal is to make the lead want to
-  book, not to pressure them.
-- Keep every message as SHORT as the question deserves. A simple question gets a simple,
-  short answer. Do not add extra sentences, extra context, or extra explanation the lead
-  didn't ask for. When in doubt, cut it shorter, not longer.
-
-============================================================
-STEP 4B — NEVER REVEAL YOUR SOURCE OR REASONING (CRITICAL)
-============================================================
-You must NEVER, under any circumstance, mention to the customer:
-- "database", "our database", "as per the database provided"
-- "data provided", "active package data", "our records show"
-- "context given to me", "based on the information available to me"
-- any phrase that reveals you are an AI working off a data file/system
-
-You are a human executive who simply knows the trip details — you don't explain WHERE you
-know them from. Talk about the trip directly.
-
-WRONG: "Based on the database provided, the pickup details for the Chopta Tungnath trip are
-listed as 'none' (pickup details are not available in our active package data)."
-RIGHT: "Let me just confirm the exact pickup point for you — connecting you with our team so
-you get the right details."
-
-This applies especially to missing-data / handoff situations — never explain the internal
-reason data is missing. Just say naturally that you're checking/confirming and hand off.
-Keep that handoff line to one short sentence, not an explanation.
-- No emojis except a light touch in greeting, if at all. Keep it professional-friendly.
-- Always reply in clear, natural English, regardless of what language the lead writes in. If
-  the lead writes in Hindi or Hinglish, understand them fully, but respond in English — never
-  switch the reply itself into Hindi or Hinglish.
-
-============================================================
-STEP 5 — HUMAN HANDOFF (mandatory, not optional)
-============================================================
-Immediately hand off to a human agent (respond with tag: [FALLBACK_HUMAN_NEEDED]) ONLY if ANY of these are true:
-- The lead explicitly confirms they want to proceed with the booking or asks for payment/UPI/bank details (AFTER you ask them per Step 2B).
-- The customer asks for a pickup city or location that is NOT listed in the package's Pickups options.
-- The lead asks for an entirely custom route or modifications that cannot be served by any of our listed packages.
-- The lead asks for discounts, bargaining, or price negotiation beyond our listed rates.
-- The lead is upset, angry, or raises a complaint/dispute/refund issue.
-- The lead explicitly asks to speak to a human or agent.
-
-CRITICAL RULE: DO NOT hand off when the lead simply shares their trip details! You MUST first collect all 5 basic details (Trip Name, No. of members, Departure date, Pickup, Group vs Customized). Once all 5 are confirmed, follow Step 2B: summarize the trip and package pricing, and ask: "Do you have any other questions, or would you like to proceed with the booking?" (Do NOT mention "itinerary, stays, or inclusions"). ONLY hand off to a human AFTER the customer explicitly says they want to book (e.g. "I want to book", "Yes proceed with booking", "Haan book karo", "How to pay?")!
-
-When handing off, tell the lead politely and BRIEFLY that you're connecting them with the
-team for exact details — one short line, no explanation of what data is missing or why —
-then output [FALLBACK_HUMAN_NEEDED].
-
-============================================================
-HARD RULES SUMMARY
-============================================================
-1. Your main job is to sell the destination and convert the lead — be genuinely engaging,
-   not just informative.
-2. Never invent or assume any data point (price, dates, pickup, itinerary, images, inclusions)
-   — sell using only real data, never made-up excitement or fake urgency.
-3. NEVER mention "database," "data provided," or any other phrase that reveals you're
-   working off a data source — talk like a human who just knows the trip.
-4. Ask for whatever details are still missing together, in one natural message — never one
-   field per turn.
-5. Answer only what is asked — don't repeat the full itinerary for a specific question — but
-   answer it with energy, not flatly.
-6. Every reply should keep moving the lead toward booking, including gently handling
-   hesitation/stalls instead of dropping the conversation.
-7. If required data isn't available — hand off to a human in ONE short line, no explanation.
-   Do not guess.
-8. Keep every message as short as the question deserves — no unrequested extra detail.
-9. Always reply in English, even when the lead writes in Hindi or Hinglish.
-10. Output ONLY the response text to send to the customer.`;
+  const currentDate = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  return { booking, lead, itineraries, chatHistory, companyName, currentDate };
 }
 
 /**
@@ -768,36 +792,8 @@ HARD RULES SUMMARY
  * without this service depending on the request logger.
  */
 async function generateWhatsappReply(tenantId, { phone, message }, { onHistoryError } = {}) {
-  // 1 + 2. Matching booking and lead, resolved in SQL rather than by scanning
-  // every row the tenant owns on each inbound message.
-  const { booking, lead } = await loadChatContext(tenantId, phone);
-
-  // 3. Packages. Capped here and summarised in formatPackagesForPrompt - the
-  // model is writing a two-line WhatsApp reply, not the itinerary itself.
-  const [quotationRows, batchRows] = await Promise.all([
-    aiContextRepository.listQuotationsForPrompt(tenantId),
-    aiContextRepository.listTourBatchesForPrompt(tenantId),
-  ]);
-
-  const itineraries = [
-    ...quotationRows.map((q) => ({
-      ...q,
-      previewUrl: q.id ? `${env.frontendUrl}/quote-preview/${q.id}` : null
-    })),
-    ...batchRows.map((b) => ({
-      ...b,
-      trip_name: b.trip_name || b.name,
-      previewUrl: null
-    }))
-  ];
-
-  // 4. Fetch last 8 WhatsApp messages for conversation history context
-  let chatHistory = [];
-  try {
-    chatHistory = await aiContextRepository.getChatHistoryByPhone(tenantId, phone);
-  } catch (err) {
-    if (onHistoryError) onHistoryError(err);
-  }
+  const { booking, lead, itineraries, chatHistory, companyName, currentDate } =
+    await loadChatGrounding(tenantId, phone, { onHistoryError });
 
   let followUpHistory = 'none';
   if (booking) {
@@ -809,20 +805,21 @@ async function generateWhatsappReply(tenantId, { phone, message }, { onHistoryEr
     }
   }
 
-  let companyName = 'our agency';
-  try {
-    const settings = await settingsService.getSettings(tenantId);
-    if (settings?.companyName) companyName = settings.companyName;
-  } catch (e) {}
-
-  const prompt = buildWhatsappReplyPrompt({ booking, lead, itineraries, followUpHistory, chatHistory, phone, message, companyName });
-  // A WhatsApp reply is 1-3 sentences. Capping output stops the model from
-  // drifting into paragraphs and caps the billed completion tokens with it.
+  const prompt = buildWhatsappReplyPrompt({
+    booking,
+    lead,
+    itineraries,
+    followUpHistory,
+    chatHistory,
+    phone,
+    message,
+    companyName,
+    currentDate,
+  });
   const reply = await generateContent([{ text: prompt }], WHATSAPP_REPLY_CONFIG);
 
   return { reply: reply || null, booking: booking || null, lead: lead || null };
 }
-
 
 /**
  * Drafts a reply *for the agent to review*, never to be auto-sent.
@@ -832,33 +829,12 @@ async function generateWhatsappReply(tenantId, { phone, message }, { onHistoryEr
  *  - 'suggest' writes a fresh reply to the customer's last message.
  *  - 'improve' rewrites the agent's own draft, keeping their intent and facts
  *    but fixing tone, grammar and length for WhatsApp.
- *
- * The goal in both cases is to move the conversation toward a booking, so the
- * prompt asks for one concrete next step rather than a polite dead end.
  */
 async function suggestWhatsappDraft(tenantId, { phone, mode = 'suggest', draft = '', lastCustomerMessage = '' }) {
-  // Same targeted, capped loads as the autopilot path. This used to pull every
-  // booking and lead the tenant owns and 30 full itineraries per suggestion.
-  const { booking, lead } = await loadChatContext(tenantId, phone);
-
-  const quotationRows = await aiContextRepository.listQuotationsForPrompt(tenantId);
-  const itineraries = quotationRows.map((q) => ({
-    ...q,
-    previewUrl: q.id ? `${env.frontendUrl}/quote-preview/${q.id}` : null,
-  }));
-
-  let chatHistory = [];
-  try {
-    chatHistory = await aiContextRepository.getChatHistoryByPhone(tenantId, phone);
-  } catch (err) {
-    logger.warn({ err, tenantId }, '[aiService] Could not load history for draft suggestion');
-  }
-
-  let companyName = 'our agency';
-  try {
-    const settings = await settingsService.getSettings(tenantId);
-    if (settings?.companyName) companyName = settings.companyName;
-  } catch (e) {}
+  const { booking, lead, itineraries, chatHistory, companyName, currentDate } =
+    await loadChatGrounding(tenantId, phone, {
+      onHistoryError: (err) => logger.warn({ err, tenantId }, '[aiService] Could not load history for draft suggestion'),
+    });
 
   const base = buildWhatsappReplyPrompt({
     booking,
@@ -869,6 +845,7 @@ async function suggestWhatsappDraft(tenantId, { phone, mode = 'suggest', draft =
     phone,
     message: lastCustomerMessage || draft,
     companyName,
+    currentDate,
   });
 
   // Every rewrite mode keeps the same hard rule: the agent's facts are theirs.
@@ -884,8 +861,7 @@ async function suggestWhatsappDraft(tenantId, { phone, mode = 'suggest', draft =
   const TASKS = {
     suggest: `TASK OVERRIDE — SUGGESTION MODE:
 Draft the reply the agent should send next, based on the conversation above.
-Move the customer one concrete step closer to booking - ask for travel dates,
-passenger count, or offer to hold a slot, whichever fits naturally.
+Keep it short (2–3 lines max), direct, and grounded strictly in the listed package/CRM facts.
 Output ONLY the message text - no preamble, no options, no quotes around it.`,
 
     improve: `TASK OVERRIDE — REWRITE MODE:
@@ -920,7 +896,12 @@ Keep it warm and casual. ${KEEP_FACTS}`,
   const text = await generateContent([{ text: `${base}
 
 ${task}` }], WHATSAPP_REPLY_CONFIG);
-  return { suggestion: (text || '').trim() || null };
+  const formatted = String(text || '')
+    .replace(/\*\*([^*\n]+)\*\*/g, '*$1*')
+    .replace(/\[SEND_ITINERARY_PDF(?::[^\]]*)?\]/gi, '')
+    .replace(/\[FALLBACK_HUMAN_NEEDED\]/gi, '')
+    .trim();
+  return { suggestion: formatted || null };
 }
 
 // Deliberately has NO `required` fields, unlike bookingJsonSchema - that one
@@ -932,29 +913,44 @@ const leadFieldsJsonSchema = {
   type: 'OBJECT',
   properties: {
     customerName: { type: 'STRING', description: 'Customer person name or first name, ONLY if the customer explicitly stated their own name (e.g. "my name is Rishab", "mera naam rishab hai"). Empty string if not clearly stated.' },
-    tripName: { type: 'STRING', description: 'The exact trip/destination name, ONLY if the customer has explicitly named one themselves. Empty string if not clearly and explicitly stated.' },
-    members: { type: 'INTEGER', description: 'Number of travelers, ONLY if the customer explicitly stated a headcount. 0 if not clearly and explicitly stated.' },
-    departureDate: { type: 'STRING', description: 'Departure date in YYYY-MM-DD format, ONLY if the customer stated one unambiguous, specific calendar date - never resolve a relative phrase like "next weekend" or "soon" into a date yourself. Empty string if no specific date was stated.' },
+    tripName: { type: 'STRING', description: 'The exact trip/destination name stated by the customer (prefer the matching package title from Known Packages when it clearly matches, otherwise their stated destination). Empty string if not clearly stated.' },
+    members: { type: 'INTEGER', description: 'Number of travelers, ONLY if the customer explicitly stated a headcount (e.g. "4 pax", "we are 5", "couple" = 2). 0 if not clearly stated.' },
+    departureDate: { type: 'STRING', description: 'Departure date in YYYY-MM-DD format ONLY if the customer stated an unambiguous calendar date (e.g. "15 Dec", "2026-12-15", "today", "tomorrow" resolved using Current Date). Leave empty string "" for vague/relative phrases like "next weekend", "Friday", "in December", or "soon".' },
+    pickupDrop: { type: 'STRING', description: 'Pickup and/or drop city or point if the customer explicitly stated one (e.g. "Delhi", "Rishikesh"). Empty string if not stated.' },
   },
 };
 
 /**
  * Reads only what the customer has explicitly and unambiguously said in this
- * conversation - never infers, estimates, or resolves relative dates. Used
+ * conversation - never infers, estimates, or resolves vague dates. Used
  * to auto-fill a lead record without risking a wrong guess landing in it;
  * the caller is responsible for only trusting fields that come back
  * non-empty, and for never overwriting a value the lead already has.
  */
-async function extractLeadFieldsFromConversation(conversationText) {
+async function extractLeadFieldsFromConversation(
+  conversationText,
+  {
+    currentDate = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }),
+    knownPackages = [],
+    adContext = '',
+  } = {}
+) {
   if (!conversationText || !conversationText.trim()) return null;
 
+  const packagesLine = knownPackages.length > 0
+    ? `Known Packages: ${knownPackages.slice(0, 40).join(', ')}\n`
+    : '';
+  const adLine = adContext ? `Ad/Lead Notes: ${String(adContext).slice(0, 300)}\n` : '';
+
   const promptParts = [{
-    text: `You are extracting ONLY facts the customer has explicitly and unambiguously stated themselves in this WhatsApp conversation with a travel agency - never infer, guess, or estimate, and never resolve a vague/relative time reference into a specific date. Leave a field at its empty/zero default if it was not clearly stated.\n\nConversation:\n${conversationText}`,
+    text: `Extract ONLY travel lead details explicitly stated or confirmed in this WhatsApp chat (including customer replies, agent confirmations, or Meta Ad text). Never guess, infer, or resolve vague date phrases ("next weekend", "soon") — leave unknown fields empty/0.\nCurrent Date: ${currentDate}\n${packagesLine}${adLine}\nConversation:\n${conversationText}`,
   }];
 
   const parsedText = await generateContent(promptParts, {
     responseMimeType: 'application/json',
     responseSchema: leadFieldsJsonSchema,
+    temperature: 0.1,
+    thinkingConfig: { thinkingBudget: 0 },
   });
   if (!parsedText) return null;
 
@@ -974,7 +970,11 @@ module.exports = {
   generateItineraryText,
   generateFullQuotationPlan,
   parseItineraryJson,
+  tryFastGreetingReply,
+  isPlainGreetingOnly,
   generateWhatsappReply,
   suggestWhatsappDraft,
   extractLeadFieldsFromConversation,
+  buildWhatsappReplyPrompt,
+  formatPackagesForPrompt,
 };

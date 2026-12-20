@@ -5,6 +5,38 @@ const planRepository = require('../repositories/planRepository');
 /** AI actions a trial tenant gets for the month - the Solo allowance. */
 const TRIAL_AI_ACTIONS = 500;
 
+const BROCHURE_PDF_LIMITS = {
+  FREE: 5,
+  TRIAL: 10,
+  SOLO: 20,
+  PRO: 100,
+};
+
+const PDF_DOWNLOAD_LIMITS = {
+  FREE: 0,
+  TRIAL: 10,
+  SOLO: 50,
+  PRO: 200,
+};
+
+function getMaxBrochurePdfsForPlan(planId) {
+  const key = String(planId || 'FREE').toUpperCase().trim();
+  if (key === 'SUSPENDED' || key === 'PAUSED' || key === 'EXPIRED') return 0;
+  if (BROCHURE_PDF_LIMITS[key] !== undefined) return BROCHURE_PDF_LIMITS[key];
+  if (key.startsWith('SOLO')) return BROCHURE_PDF_LIMITS.SOLO;
+  if (key.startsWith('FREE')) return BROCHURE_PDF_LIMITS.FREE;
+  return 100;
+}
+
+function getMaxPdfDownloadsForPlan(planId) {
+  const key = String(planId || 'FREE').toUpperCase().trim();
+  if (key === 'SUSPENDED' || key === 'PAUSED' || key === 'EXPIRED') return 0;
+  if (PDF_DOWNLOAD_LIMITS[key] !== undefined) return PDF_DOWNLOAD_LIMITS[key];
+  if (key.startsWith('SOLO')) return PDF_DOWNLOAD_LIMITS.SOLO;
+  if (key.startsWith('FREE')) return PDF_DOWNLOAD_LIMITS.FREE;
+  return 200;
+}
+
 async function getTenantPlanLimits(tenantId) {
   // 1. Fetch tenant created_at, plan_id, and lifecycle flags
   const { rows } = await query(
@@ -20,6 +52,8 @@ async function getTenantPlanLimits(tenantId) {
       name: 'Account Suspended',
       maxBookings: 0,
       maxTeamMembers: 0,
+      maxBrochurePdfs: 0,
+      maxPdfDownloads: 0,
       canDownloadInvoice: false,
       canSendWhatsapp: false,
       canConnectGmail: false,
@@ -40,6 +74,8 @@ async function getTenantPlanLimits(tenantId) {
       name: 'Subscription Paused',
       maxBookings: 0,
       maxTeamMembers: 0,
+      maxBrochurePdfs: 0,
+      maxPdfDownloads: 0,
       canDownloadInvoice: false,
       canSendWhatsapp: false,
       canConnectGmail: false,
@@ -75,6 +111,8 @@ async function getTenantPlanLimits(tenantId) {
       name: `Pro Trial (${trialDaysLeft}d left)`,
       maxBookings: -1,
       maxTeamMembers: 5,
+      maxBrochurePdfs: getMaxBrochurePdfsForPlan('TRIAL'),
+      maxPdfDownloads: getMaxPdfDownloadsForPlan('TRIAL'),
       canDownloadInvoice: true,
       canSendWhatsapp: true,
       canConnectGmail: true,
@@ -98,6 +136,8 @@ async function getTenantPlanLimits(tenantId) {
       name: 'Trial Expired',
       maxBookings: 0,
       maxTeamMembers: 0,
+      maxBrochurePdfs: 0,
+      maxPdfDownloads: 0,
       canDownloadInvoice: false,
       canSendWhatsapp: false,
       canConnectGmail: false,
@@ -122,6 +162,8 @@ async function getTenantPlanLimits(tenantId) {
       name: plan ? 'Subscription Expired' : 'Trial Expired',
       maxBookings: 0,
       maxTeamMembers: 0,
+      maxBrochurePdfs: 0,
+      maxPdfDownloads: 0,
       canDownloadInvoice: false,
       canSendWhatsapp: false,
       canConnectGmail: false,
@@ -143,6 +185,8 @@ async function getTenantPlanLimits(tenantId) {
     name: plan.name,
     maxBookings: plan.max_bookings,
     maxTeamMembers: plan.max_team_members,
+    maxBrochurePdfs: getMaxBrochurePdfsForPlan(plan.id),
+    maxPdfDownloads: getMaxPdfDownloadsForPlan(plan.id),
     canDownloadInvoice: plan.can_download_invoice,
     canSendWhatsapp: plan.can_send_whatsapp,
     canConnectGmail: plan.can_connect_gmail,
@@ -183,11 +227,20 @@ async function checkUsageLimit(tenantId, resource) {
     const count = await planRepository.countTeamMembers(tenantId);
     return count < limit;
   }
+
+  if (resource === 'brochurePdfs') {
+    const limit = limits.maxBrochurePdfs;
+    if (limit === -1) return true;
+    const count = await planRepository.countBrochurePdfs(tenantId);
+    return count < limit;
+  }
   
   return true;
 }
 
 module.exports = {
+  getMaxBrochurePdfsForPlan,
+  getMaxPdfDownloadsForPlan,
   getTenantPlanLimits,
   checkFeatureAccess,
   checkUsageLimit,

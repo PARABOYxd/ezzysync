@@ -8,11 +8,19 @@ const { shouldScopeToSelf } = require('../config/permissions');
 async function list(req, res, next) {
   try {
     const { page, limit } = pageParams(req.query);
-    const { stage, priority, search, sort, createdFrom, createdTo, departureDate, tripName } = req.query;
+    const {
+      stage, priority, search, sort,
+      createdFrom, createdTo,
+      departureDate, departureFrom, departureTo,
+      tripName, missingTrip, missingDate, departureWindow,
+    } = req.query;
     const assignedTo = shouldScopeToSelf(req.user, 'leads') ? req.user.name : req.query.assignedTo;
 
     const result = await leadService.listLeadsPaged(req.user.tenantId, {
-      page, limit, stage, priority, assignedTo, search, sort, createdFrom, createdTo, departureDate, tripName,
+      page, limit, stage, priority, assignedTo, search, sort,
+      createdFrom, createdTo,
+      departureDate, departureFrom, departureTo,
+      tripName, missingTrip, missingDate, departureWindow,
     });
 
     res.json({
@@ -90,6 +98,35 @@ async function remove(req, res, next) {
     await leadService.softDeleteLead(req.user.tenantId, req.params.id, req.user.name || req.user.email);
     await auditService.logAction(req, 'DELETE_LEAD_ENTRY', { leadId: req.params.id });
     res.json({ message: 'Lead deleted.' });
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function markNotALead(req, res, next) {
+  try {
+    const lead = await leadService.markAsNotALead(req.user.tenantId, req.params.id, req.user.name || req.user.email);
+    await auditService.logAction(req, 'MARK_NOT_A_LEAD', { leadId: req.params.id });
+    res.json({ lead, message: 'Marked as Not a Lead.' });
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function listNotALeads(req, res, next) {
+  try {
+    const leads = await leadService.listNotALeads(req.user.tenantId);
+    res.json({ leads });
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function restoreLead(req, res, next) {
+  try {
+    const lead = await leadService.restoreFromNotALead(req.user.tenantId, req.params.id);
+    await auditService.logAction(req, 'RESTORE_NOT_A_LEAD', { leadId: req.params.id });
+    res.json({ lead, message: 'Lead restored.' });
   } catch (err) {
     next(err);
   }
@@ -176,18 +213,57 @@ async function bulkImport(req, res, next) {
   }
 }
 
+const leadRepository = require('../repositories/leadRepository');
+
+async function getBroadcastCandidates(req, res, next) {
+  try {
+    const {
+      stage, priority, search, sort,
+      createdFrom, createdTo,
+      departureDate, departureFrom, departureTo,
+      tripName, missingTrip, missingDate, departureWindow, cap,
+    } = req.query;
+    const assignedTo = shouldScopeToSelf(req.user, 'leads') ? req.user.name : req.query.assignedTo;
+    const data = await leadRepository.listBroadcastCandidates(
+      req.user.tenantId,
+      {
+        stage, priority, assignedTo, search, sort,
+        createdFrom, createdTo, departureDate, departureFrom, departureTo,
+        tripName, missingTrip, missingDate, departureWindow,
+      },
+      { cap: cap || 200 }
+    );
+    res.json(data);
+  } catch (err) {
+    next(err);
+  }
+}
+
 async function broadcast(req, res, next) {
   try {
     const { leadIds, templateId } = req.body;
-    const results = await broadcastService.broadcastToLeads(req.user.tenantId, {
+    const result = await broadcastService.broadcastToLeads(req.user.tenantId, {
       leadIds,
       templateId,
       userId: req.user.userId || req.user.id,
       sentBy: req.user.name || req.user.email,
     });
-    const sentCount = results.filter((r) => r.sent).length;
-    await auditService.logAction(req, 'BROADCAST_TO_LEADS', { requested: leadIds?.length || 0, sent: sentCount, templateId });
-    res.json({ results, sentCount, totalCount: results.length, broadcastId: results.broadcastId || null });
+    await auditService.logAction(req, 'BROADCAST_TO_LEADS', {
+      requested: result.totalCount,
+      broadcastId: result.broadcastId,
+      templateId,
+    });
+    res.status(202).json(result);
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function cancelBroadcast(req, res, next) {
+  try {
+    const log = await broadcastService.cancelBroadcast(req.user.tenantId, req.params.broadcastId);
+    if (!log) return res.status(404).json({ message: 'Active broadcast not found.' });
+    res.json({ log });
   } catch (err) {
     next(err);
   }
@@ -222,7 +298,10 @@ async function getBroadcastDetail(req, res, next) {
 }
 
 module.exports = {
-  list, pipeline, getOne, create, update, updateStage, remove, convert,
+  list, pipeline, getOne, create, update, updateStage, remove,
+  markNotALead, listNotALeads, restoreLead,
+  convert,
   listFollowUps, createFollowUp, listPool, claimLead, bulkImport, broadcast,
+  cancelBroadcast, getBroadcastCandidates,
   listBroadcasts, getBroadcastDetail, getBroadcastQuota,
 };
