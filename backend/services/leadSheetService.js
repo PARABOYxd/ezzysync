@@ -523,10 +523,8 @@ async function syncSheet(sheetId, { fetchRows } = {}) {
 async function announceNewLeads(tenantId, anyUnassigned) {
   if (!anyUnassigned) return;
   try {
-    const leadService = require('./leadService');
-    const websocketService = require('./websocketService');
-    const pool = await leadService.getLeadPool(tenantId);
-    websocketService.broadcastToTenant(tenantId, { type: 'LEAD_POOL_UPDATED', count: pool.length });
+    const leadTransferService = require('./leadTransferService');
+    await leadTransferService.broadcastPoolUpdated(tenantId);
   } catch (err) {
     logger.debug({ err }, 'Could not announce new sheet leads');
   }

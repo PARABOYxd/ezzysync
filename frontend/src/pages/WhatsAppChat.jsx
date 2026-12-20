@@ -21,6 +21,7 @@ import { buildReminderText, phoneKey } from '../components/whatsapp/workspace/he
 import ItineraryShareModal from '../components/whatsapp/ItineraryShareModal.jsx';
 import StartChatModal from '../components/whatsapp/StartChatModal.jsx';
 import ConvertLeadDrawer from '../components/lead/ConvertLeadDrawer.jsx';
+import LeadTransferModal from '../components/lead/LeadTransferModal.jsx';
 import QuotationFormModal from '../components/quotation/QuotationFormModal.jsx';
 import { getUsers } from '../services/userService';
 import { mergeLatestPage, prependOlderPage, threadKey } from '../utils/chatThreadMerge';
@@ -225,6 +226,7 @@ export default function WhatsAppChat() {
   const [sendingVoucherType, setSendingVoucherType] = useState(null);
   const [sendingReminderType, setSendingReminderType] = useState(null);
   const [convertLeadOpen, setConvertLeadOpen] = useState(false);
+  const [transferLeadTarget, setTransferLeadTarget] = useState(null);
   const [leadToConvert, setLeadToConvert] = useState(null);
   const [loadingLeadToConvert, setLoadingLeadToConvert] = useState(false);
   const [creatingLead, setCreatingLead] = useState(false);
@@ -1501,6 +1503,7 @@ export default function WhatsAppChat() {
                 onCreateLead={handleCreateLead}
                 creatingLead={creatingLead}
                 onConvertToWon={() => handleOpenCreateBooking()}
+                onTransferLead={() => setTransferLeadTarget(selectedChat)}
               />
             }
             hasMore={hasMoreMessages}
@@ -1554,6 +1557,7 @@ export default function WhatsAppChat() {
               onCreateBooking={handleOpenCreateBooking}
               creatingBooking={loadingLeadToConvert}
               onConvertToWon={() => handleOpenCreateBooking()}
+              onTransferLead={() => setTransferLeadTarget(selectedChat)}
               onCreateLead={handleCreateLead}
               creatingLead={creatingLead}
               onShareQuote={handleSendExistingLink}
@@ -1583,6 +1587,17 @@ export default function WhatsAppChat() {
           if (selectedChat) {
             loadChatMessages(selectedChat.id);
           }
+          loadChats();
+          setWorkspaceRefresh((n) => n + 1);
+        }}
+      />
+
+      <LeadTransferModal
+        open={!!transferLeadTarget}
+        lead={transferLeadTarget}
+        onClose={() => setTransferLeadTarget(null)}
+        onTransferred={() => {
+          refreshChatContext();
           loadChats();
           setWorkspaceRefresh((n) => n + 1);
         }}

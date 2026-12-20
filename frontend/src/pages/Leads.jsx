@@ -13,6 +13,7 @@ import ImportLeadsDrawer from '../components/lead/ImportLeadsDrawer.jsx';
 import BroadcastLeadsDrawer from '../components/lead/BroadcastLeadsDrawer.jsx';
 import BroadcastHistoryDrawer from '../components/lead/BroadcastHistoryDrawer.jsx';
 import NotALeadDrawer from '../components/lead/NotALeadDrawer.jsx';
+import LeadTransferModal from '../components/lead/LeadTransferModal.jsx';
 import Pagination from '../components/common/Pagination.jsx';
 import { LeadPriorityBadge } from '../components/common/StatusBadge.jsx';
 import * as leadService from '../services/leadService';
@@ -88,6 +89,7 @@ export default function Leads() {
   const [editingLead, setEditingLead] = useState(null);
   const [savedNewDraft, setSavedNewDraft] = useState(null);
   const [viewingLead, setViewingLead] = useState(null);
+  const [transferTarget, setTransferTarget] = useState(null);
   const [convertingLead, setConvertingLead] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
@@ -303,6 +305,7 @@ export default function Leads() {
   useEffect(() => {
     const handlePoolClaimed = () => loadRef.current?.();
     window.addEventListener('lead-pool:claimed', handlePoolClaimed);
+    window.addEventListener('lead-transfers:updated', handlePoolClaimed);
 
     const wsUrl = resolveWebSocketUrl();
     const socket = new WebSocket(wsUrl);
@@ -329,6 +332,7 @@ export default function Leads() {
 
     return () => {
       window.removeEventListener('lead-pool:claimed', handlePoolClaimed);
+      window.removeEventListener('lead-transfers:updated', handlePoolClaimed);
       socket.close();
     };
   }, [user?.tenantId]);
@@ -581,6 +585,7 @@ export default function Leads() {
             onEdit={(l) => { setEditingLead(l); setFormOpen(true); }}
             onDelete={setDeleteTarget}
             onNotALead={setNotALeadTarget}
+            onTransfer={setTransferTarget}
             onOpenChat={handleOpenChat}
             onStageChange={handleQuickStageChange}
           />
@@ -697,11 +702,21 @@ export default function Leads() {
         onClose={() => setViewingLead(null)}
         onRefresh={load}
         onNotALead={setNotALeadTarget}
+        onTransfer={(l) => {
+          setViewingLead(null);
+          setTransferTarget(l);
+        }}
         onEdit={(l) => {
           setViewingLead(null);
           setEditingLead(l);
           setFormOpen(true);
         }}
+      />
+      <LeadTransferModal
+        open={!!transferTarget}
+        lead={transferTarget}
+        onClose={() => setTransferTarget(null)}
+        onTransferred={load}
       />
       <ConvertLeadDrawer 
         open={!!convertingLead} 

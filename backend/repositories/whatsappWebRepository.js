@@ -445,11 +445,17 @@ async function listChats(tenantId, search, user = null, { limit = 100, offset = 
            b.trip AS booking_trip, b.departure AS booking_departure, b.members AS booking_members,
            b.travel_status AS booking_travel_status, b.payment_status AS booking_payment_status,
            b.pickup AS booking_pickup,
-           lm.last_message_direction
+           lm.last_message_direction,
+           lt.id AS pending_transfer_id,
+           lt.from_user_name AS pending_transfer_from_name,
+           lt.to_user_name AS pending_transfer_to_name,
+           lt.reason AS pending_transfer_reason,
+           lt.declined_by_target AS pending_transfer_declined_by_target
     FROM whatsapp_chats c
     LEFT JOIN whatsapp_saved_contacts sc ON sc.tenant_id = c.tenant_id AND sc.phone_key = c.phone_key
     LEFT JOIN whatsapp_non_leads nl ON nl.tenant_id = c.tenant_id AND nl.phone_key = c.phone_key
     LEFT JOIN leads l ON l.id = c.lead_id AND l.deleted = FALSE
+    LEFT JOIN lead_transfers lt ON lt.tenant_id = c.tenant_id AND lt.lead_uuid = l.id AND lt.status = 'pending'
     LEFT JOIN LATERAL (
       SELECT m.direction AS last_message_direction
         FROM whatsapp_messages m
@@ -633,11 +639,17 @@ async function getChatWithContext(tenantId, chatId) {
             b.vehicle_type AS booking_vehicle_type, b.driver_name AS booking_driver_name,
             b.driver_phone AS booking_driver_phone, b.vehicle_number AS booking_vehicle_number,
             b.transports AS booking_transports, b.hotels_stay AS booking_hotels_stay,
-            b.pickup AS booking_pickup
+            b.pickup AS booking_pickup,
+            lt.id AS pending_transfer_id,
+            lt.from_user_name AS pending_transfer_from_name,
+            lt.to_user_name AS pending_transfer_to_name,
+            lt.reason AS pending_transfer_reason,
+            lt.declined_by_target AS pending_transfer_declined_by_target
      FROM whatsapp_chats c
      LEFT JOIN whatsapp_saved_contacts sc ON sc.tenant_id = c.tenant_id AND sc.phone_key = c.phone_key
      LEFT JOIN whatsapp_non_leads nl ON nl.tenant_id = c.tenant_id AND nl.phone_key = c.phone_key
      LEFT JOIN leads l ON l.id = c.lead_id
+     LEFT JOIN lead_transfers lt ON lt.tenant_id = c.tenant_id AND lt.lead_uuid = l.id AND lt.status = 'pending'
      LEFT JOIN LATERAL (
        SELECT b1.*
          FROM bookings b1
@@ -1265,7 +1277,22 @@ async function createLeadFromWhatsapp(tenantId, {
          RETURNING id`,
         [tenantId, leadCode, customerName, formattedPhone, assignedTo || null, source, interest, notes]
       );
-      return { id: rows[0]?.id || null, leadCode };
+      const createdId = rows[0]?.id || null;
+      if (!assignedTo && createdId) {
+        Promise.resolve()
+          .then(() => {
+            const websocketService = require('../services/websocketService');
+            const leadTransferService = require('../services/leadTransferService');
+            websocketService.broadcastToTenant(tenantId, {
+              type: 'LEAD_CREATED',
+              leadId: createdId,
+              leadCode,
+            });
+            return leadTransferService.broadcastPoolUpdated(tenantId);
+          })
+          .catch(() => {});
+      }
+      return { id: createdId, leadCode };
     } catch (err) {
       if (err.code === '23505') {
         await query(`

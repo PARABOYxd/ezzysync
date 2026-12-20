@@ -46,6 +46,7 @@ router.post('/import', requirePermission('leads', 'create'), importCtrl.run);
 router.get('/', requirePermission('leads', 'read'), ctrl.list);
 router.get('/export/csv', requirePermission('leads', 'read'), ctrl.exportCSV);
 router.get('/pool', requirePermission('leads', 'read'), ctrl.listPool);
+router.get('/transfer-candidates', requirePermission('leads', 'read'), ctrl.listTransferCandidates);
 router.get('/not-a-lead', requirePermission('leads', 'read'), ctrl.listNotALeads);
 router.get('/pipeline', requirePermission('leads', 'read'), ctrl.pipeline);
 router.post('/bulk-import', requirePermission('leads', 'create'), ctrl.bulkImport);
@@ -63,6 +64,10 @@ router.post('/:id/not-a-lead', requirePermission('leads', 'update'), ctrl.markNo
 router.post('/:id/restore-lead', requirePermission('leads', 'update'), ctrl.restoreLead);
 router.post('/:id/convert', requirePermission('leads', 'update'), ctrl.convert);
 router.post('/:id/claim', requirePermission('leads', 'update'), ctrl.claimLead);
+router.post('/:id/transfer', requirePermission('leads', 'update'), ctrl.requestTransfer);
+router.post('/:id/transfer/accept', requirePermission('leads', 'update'), ctrl.acceptTransfer);
+router.post('/:id/transfer/decline', requirePermission('leads', 'update'), ctrl.declineTransfer);
+router.post('/:id/transfer/cancel', requirePermission('leads', 'update'), ctrl.cancelTransfer);
 router.delete('/:id', requirePermission('leads', 'delete'), ctrl.remove);
 
 router.get('/:id/follow-ups', ctrl.listFollowUps);
