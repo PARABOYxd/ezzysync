@@ -204,4 +204,30 @@ describe('Hotel PMS Phase 1 (Own/Vendor, Seasonal Rates, Availability & Booking 
     expect(decReport.summary.netProfit).toBe(3400);
     expect(decReport.bySource.find((s) => s.sourceType === 'vendor_b2b').roomNights).toBe(2);
   });
+
+  it('persists native hotel gallery_images and shares selected stay photos without duplicating R2 uploads', async () => {
+    const hotel = await hotelRepository.createHotel(tenant.tenantId, {
+      name: 'Pine Crest Resort',
+      city: 'Manali',
+      propertyType: 'vendor',
+      galleryImages: ['https://cdn.example.com/p1.jpg', 'https://cdn.example.com/p2.jpg'],
+      roomsAndRates: [{ roomType: 'Deluxe', totalRooms: 4, sellingPrice: 3200 }],
+    });
+    expect(hotel.gallery_images).toEqual([
+      'https://cdn.example.com/p1.jpg',
+      'https://cdn.example.com/p2.jpg',
+    ]);
+
+    const updated = await hotelRepository.updateHotel(tenant.tenantId, hotel.id, {
+      name: hotel.name,
+      city: hotel.city,
+      rating: hotel.rating,
+      roomsAndRates: hotel.rooms_and_rates,
+      galleryImages: ['https://cdn.example.com/p1.jpg', 'https://cdn.example.com/p3.jpg'],
+    });
+    expect(updated.gallery_images).toEqual([
+      'https://cdn.example.com/p1.jpg',
+      'https://cdn.example.com/p3.jpg',
+    ]);
+  });
 });

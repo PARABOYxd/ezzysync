@@ -1187,6 +1187,22 @@ export default function WhatsAppChat() {
     }
   };
 
+  const handleSendStayPhotos = async ({ hotelId, photoUrls, caption }) => {
+    if (!selectedChat) return;
+    if (!ensureWhatsappConnected()) return;
+    try {
+      const chatId = await ensureRealChatId();
+      if (!chatId) throw new Error('Could not initialize conversation.');
+      await whatsappWebService.sendStayPhotos(chatId, { hotelId, photoUrls, caption });
+      toast.success(`Sent ${photoUrls.length} stay photo${photoUrls.length > 1 ? 's' : ''} to WhatsApp!`);
+      setItineraryModalOpen(false);
+      await loadChatMessages(chatId);
+      loadChats({ silent: true });
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Could not send stay photos.');
+    }
+  };
+
   const handleInsertExistingLink = (q, pricing = null) => {
     const msg = buildItineraryQuoteMessage(q, pricing, false);
     setInputText((prev) => (prev.trim() ? `${prev}\n\n${msg}` : msg));
@@ -1687,6 +1703,7 @@ export default function WhatsAppChat() {
           setItineraryForm={setItineraryForm}
           sendingItinerary={sendingItinerary}
           onSendItinerary={handleSendItinerary}
+          onSendStayPhotos={handleSendStayPhotos}
         />
       )}
 
