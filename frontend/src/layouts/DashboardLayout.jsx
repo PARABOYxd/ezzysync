@@ -7,9 +7,13 @@ import NotificationBell from '../components/layout/NotificationBell.jsx';
 import LeadPoolButton from '../components/layout/LeadPoolButton.jsx';
 import InstallAppButton from '../components/layout/InstallAppButton.jsx';
 import ThemeToggle from '../components/layout/ThemeToggle.jsx';
-import ProductTour from '../components/common/ProductTour.jsx';
 import { Plus, Lock, Check, Crown, Sparkles, X, Compass, Bot } from 'lucide-react';
-import LeadFormDrawer from '../components/lead/LeadFormDrawer.jsx';
+import MountWhenOpened from '../components/common/MountWhenOpened.jsx';
+import lazyPage from '../utils/lazyPage.js';
+
+// Loaded after first paint: neither is needed to show the page.
+const ProductTour = lazyPage(() => import('../components/common/ProductTour.jsx'));
+const LeadFormDrawer = lazyPage(() => import('../components/lead/LeadFormDrawer.jsx'));
 import { useAuth } from '../hooks/useAuth.jsx';
 import { useToast } from '../hooks/useToast.jsx';
 import { openRazorpayCheckout } from '../services/paymentService';
@@ -199,7 +203,9 @@ export default function DashboardLayout() {
           </Suspense>
         </main>
       </div>
-      <LeadFormDrawer open={addOpen} onClose={() => setAddOpen(false)} />
+      <MountWhenOpened open={addOpen}>
+        <LeadFormDrawer open={addOpen} onClose={() => setAddOpen(false)} />
+      </MountWhenOpened>
 
       {/* Trial Expired Upgrade Modal (Dismissible, opens on Upgrade button click) */}
       {paywallOpen && (
@@ -328,7 +334,9 @@ export default function DashboardLayout() {
       )}
 
       {/* Interactive App Onboarding & Product Tour */}
-      <ProductTour />
+      <Suspense fallback={null}>
+        <ProductTour />
+      </Suspense>
     </div>
   );
 }
