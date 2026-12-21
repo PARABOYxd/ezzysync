@@ -53,7 +53,7 @@ export default function TermsPage() {
           <p>Every new account starts with a {TRIAL_LABEL}. After that we offer three plans:</p>
           <ul>
             <li><strong>Starter</strong> — {PLAN_PRICE_MONTHLY.STARTER} + GST, for up to 3 team logins with every feature and unlimited leads and bookings.</li>
-            <li><strong>Growth</strong> — {PLAN_PRICE_MONTHLY.GROWTH} + GST, for up to 10 team logins with higher AI Credit, broadcast and storage limits.</li>
+            <li><strong>Growth</strong> — {PLAN_PRICE_MONTHLY.GROWTH} + GST, for up to 10 team logins with higher AI Credit and storage limits.</li>
             <li><strong>Enterprise</strong> — custom pricing, agreed separately with our team.</li>
           </ul>
           <p>

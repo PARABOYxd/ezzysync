@@ -50,7 +50,8 @@ const HOME_FAQ_QUESTIONS = [
   "Can multiple team members use EzzySync?",
   "Can I connect my WhatsApp Business number?",
   "Can I create quotations and itineraries?",
-  "How does the trial work?",
+  "How much does EzzySync travel CRM cost?",
+  "How does the free trial work?",
   "Can I cancel anytime?",
 ];
 const homeFaqs = faqData.filter((item) => HOME_FAQ_QUESTIONS.includes(item.q));
@@ -89,7 +90,12 @@ export default function Home() {
         "Branded quotations and invoices with agency GSTIN",
         "Lead management and follow-up pipeline",
         "Hotel and driver service vouchers",
-        "Advance and balance payment ledger"
+        "Advance and balance payment ledger",
+        "WhatsApp AI Auto-Reply (Autopilot)",
+        "Bulk WhatsApp broadcasts with safe daily limits",
+        "AI day-wise itinerary generator",
+        "Meta Lead Ads, Google Sheets and Instagram lead sync",
+        "Group tours, hotels and supplier costing"
       ],
       "description": "Travel CRM software for tour operators and travel agents in India. Capture WhatsApp leads, generate day-wise itineraries, issue branded quotations, and track bookings.",
       "offers": {

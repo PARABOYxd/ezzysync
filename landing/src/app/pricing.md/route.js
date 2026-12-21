@@ -1,4 +1,4 @@
-import { PLANS, TRIAL_LABEL, TRIAL_AI_CREDITS, PRICE_GST_NOTE, AI_ACTION_NOTE, AI_WALLET_PACKS } from "@/data/plans";
+import { PLANS, TRIAL_LABEL, TRIAL_AI_CREDITS, PRICE_GST_NOTE, AI_ACTION_NOTE, AI_WALLET_PACKS, BROADCAST_NOTE, INCLUDED_FEATURES } from "@/data/plans";
 import { SITE_URL } from "@/lib/siteLinks";
 
 /**
@@ -22,6 +22,11 @@ export function GET() {
 
 Every plan starts with a ${TRIAL_LABEL} with full Growth access and ${TRIAL_AI_CREDITS} AI Credits. No credit card. Cancel or switch plans any time.
 Prices in Indian rupees, exclusive of 18% GST. Yearly billing: 2 months free. AI Credits: ${AI_ACTION_NOTE} Full page: ${SITE_URL}/pricing
+
+## Included in every plan
+${INCLUDED_FEATURES.map((f) => `- ${f}`).join("\n")}
+
+${BROADCAST_NOTE}
 
 ${PLANS.map(planSection).join("\n\n")}
 

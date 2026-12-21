@@ -10,6 +10,7 @@ import {
   AI_WALLET_PACKS,
   TRIAL_PLAN_NAME,
   INCLUDED_FEATURES,
+  BROADCAST_NOTE,
 } from "@/data/plans";
 import { getTrialUrl } from "@/lib/crmUrl";
 
@@ -28,7 +29,7 @@ export default function Pricing({ crmUrl, index = "06", compact = false }) {
             index={index}
             label="Pricing"
             title="Travel CRM pricing: simple monthly plans"
-            intro={`Every feature is on every plan. Plans differ only in team size, AI Credits, broadcasts and storage. Start with a ${TRIAL_LABEL} of ${TRIAL_PLAN_NAME} with ${TRIAL_AI_CREDITS} AI Credits, no credit card.`}
+            intro={`Every feature is on every plan. Plans differ only in team size, AI Credits and storage. Start with a ${TRIAL_LABEL} of ${TRIAL_PLAN_NAME} with ${TRIAL_AI_CREDITS} AI Credits, no credit card.`}
           />
         )}
 
@@ -98,6 +99,7 @@ export default function Pricing({ crmUrl, index = "06", compact = false }) {
               </li>
             ))}
           </ul>
+          <p className="mt-4 text-[13.5px] text-ink-600 leading-relaxed max-w-3xl">{BROADCAST_NOTE}</p>
         </div>
 
         <div className="mt-6 rounded-[var(--radius-panel)] overflow-hidden border border-ink-900/20 bg-paper">

@@ -104,15 +104,22 @@ export const AI_CREDIT_COSTS = [
 export const AI_ACTION_NOTE =
   "A reply, draft or lead auto-fill uses 1 credit, a PDF extraction 2, and a full AI itinerary 5. Monthly credits reset on the 1st; wallet top-ups never expire.";
 
-/** Monthly WhatsApp broadcast cap per plan (protects your number from bans). */
-export const PLAN_BROADCAST_LIMIT = {
-  STARTER: 1000,
-  GROWTH: 5000,
+/**
+ * WhatsApp broadcast safety limits, the same on every plan. Mirrors
+ * QR_DAILY_LIMIT / META_DAILY_LIMIT / MAX_RECIPIENTS in
+ * backend/services/broadcastService.js (rolling 24h, 5-10s gap per message).
+ */
+export const BROADCAST_LIMITS = {
+  qrPerDay: 200,
+  cloudApiPerDay: 1000,
+  perCampaign: 200,
 };
+
+export const BROADCAST_NOTE = `Broadcasts are capped at ${BROADCAST_LIMITS.qrPerDay} messages a day on WhatsApp QR and ${BROADCAST_LIMITS.cloudApiPerDay.toLocaleString("en-IN")} a day on the official Cloud API, sent with a 5–10 second gap between messages, so your number stays safe from WhatsApp bans.`;
 
 /**
  * Every feature is available on every plan. Plans differ only in team size,
- * AI Credits, broadcast volume and storage. Rendered under the plan cards.
+ * AI Credits and storage. Rendered under the plan cards.
  */
 export const INCLUDED_FEATURES = [
   "Unlimited leads, customers and bookings",
@@ -121,7 +128,7 @@ export const INCLUDED_FEATURES = [
   "AI day-wise itineraries & PDF extraction",
   "Branded quotes, GST invoices & vouchers",
   "Payments ledger with Razorpay links",
-  "Bulk WhatsApp Broadcasts",
+  `Bulk WhatsApp Broadcasts (${BROADCAST_LIMITS.qrPerDay}/day on QR, ${BROADCAST_LIMITS.cloudApiPerDay.toLocaleString("en-IN")}/day on Cloud API)`,
   "Group Tours, Hotels & Supplier Costing",
   "Meta Lead Ads, Google Sheets & Instagram sync",
   "Roles, lead pool & lead transfer",
@@ -144,7 +151,6 @@ export const PLANS = [
     features: [
       `3 team logins (extra ${PLAN_SEATS.STARTER.extraLabel}, up to ${PLAN_SEATS.STARTER.max})`,
       `${n(PLAN_AI_CREDITS.STARTER)} AI Credits / month (≈ ${n(PLAN_AI_CREDITS.STARTER)} AI replies or ${n(PLAN_AI_CREDITS.STARTER / 5)} itineraries)`,
-      `${n(PLAN_BROADCAST_LIMIT.STARTER)} broadcast messages / month`,
       "5 GB document storage",
     ],
     cta: "trial",
@@ -160,7 +166,6 @@ export const PLANS = [
     features: [
       `10 team logins (extra ${PLAN_SEATS.GROWTH.extraLabel})`,
       `${n(PLAN_AI_CREDITS.GROWTH)} AI Credits / month (4× Starter, ≈ ${n(PLAN_AI_CREDITS.GROWTH)} AI replies or ${n(PLAN_AI_CREDITS.GROWTH / 5)} itineraries)`,
-      `${n(PLAN_BROADCAST_LIMIT.GROWTH)} broadcast messages / month`,
       "25 GB document storage",
       "Priority WhatsApp support",
     ],
@@ -177,7 +182,7 @@ export const PLANS = [
     features: [
       "Unlimited logins and custom roles",
       "Multiple branches",
-      "Custom AI Credit and broadcast limits",
+      "Custom AI Credit limits",
       "Help moving your Excel / CSV data",
       "Dedicated onboarding",
     ],
