@@ -66,6 +66,147 @@ async function getBookingById(tenantId, bookingId) {
   return rowToBooking(row);
 }
 
+/**
+ * Keeps linked Lead and WhatsApp chat context in sync when a booking is created
+ * directly (Add Booking) or updated (Edit Booking). Never overwrites a chat's
+ * existing active booking link or an unrelated already-converted lead.
+ */
+async function syncBookingWithLeadAndChat(tenantId, bookingObj, { isCreate = false, linkedLeadId = null, updates = {} } = {}) {
+  const { query } = require('../config/db');
+  const now = new Date().toISOString();
+
+  if (bookingObj.phone) {
+    await whatsappRepository.linkBookingToChatByPhone(tenantId, bookingObj.phone, bookingObj.id);
+  }
+
+  let matchedLeadRows = [];
+  if (isCreate) {
+    const digits = String(bookingObj.phone || '').replace(/\D+/g, '');
+    const last10 = digits.length > 10 ? digits.slice(-10) : digits;
+    const { rows: candidates } = await query(
+      `SELECT l.id
+       FROM leads l
+       LEFT JOIN whatsapp_chats c ON c.tenant_id = $1 AND c.lead_id = l.id AND c.booking_id = $2
+       WHERE l.tenant_id = $1
+         AND l.deleted IS NOT TRUE
+         AND (l.converted_booking_id IS NULL OR l.converted_booking_id = '' OR l.converted_booking_id = $3)
+         AND l.stage <> 'Lost'
+         AND (
+           c.id IS NOT NULL
+           OR ($4 <> '' AND l.phone = $4)
+           OR ($5 <> '' AND length($5) >= 7 AND RIGHT(regexp_replace(l.phone, '[^0-9]', '', 'g'), 10) = $5)
+         )
+       ORDER BY (c.id IS NOT NULL) DESC, l.created_at DESC
+       LIMIT 1`,
+      [tenantId, bookingObj.id, bookingObj.bookingId, bookingObj.phone || '', last10]
+    );
+    if (candidates.length > 0) {
+      const targetLeadId = candidates[0].id;
+      const isWon = ['Booked', 'Completed'].includes(bookingObj.travelStatus);
+      const { rows: synced } = await query(
+        `UPDATE leads
+         SET customer_name = COALESCE(NULLIF($3, ''), customer_name),
+             email = COALESCE(NULLIF($4, ''), email),
+             phone = COALESCE(NULLIF($5, ''), phone),
+             interest = COALESCE(NULLIF($6, ''), interest),
+             departure_date = COALESCE(NULLIF($7, ''), departure_date),
+             travelers = CASE WHEN $8 > 0 THEN $8 ELSE travelers END,
+             assigned_to = COALESCE(NULLIF($9, ''), assigned_to),
+             stage = CASE WHEN $10 THEN 'Won' ELSE stage END,
+             converted_booking_id = CASE WHEN $10 THEN COALESCE(NULLIF(converted_booking_id, ''), $11) ELSE converted_booking_id END,
+             batch_id = COALESCE($12, batch_id),
+             updated_at = $13
+         WHERE tenant_id = $1 AND id = $2
+         RETURNING id, lead_id`,
+        [
+          tenantId,
+          targetLeadId,
+          (bookingObj.customerName || '').trim(),
+          (bookingObj.email || '').trim(),
+          (bookingObj.phone || '').trim(),
+          (bookingObj.trip || '').trim(),
+          (bookingObj.departure || '').trim(),
+          Number(bookingObj.members || 0),
+          (bookingObj.teamMember || '').trim(),
+          isWon,
+          bookingObj.bookingId,
+          bookingObj.batchId || null,
+          now,
+        ]
+      );
+      matchedLeadRows = synced;
+    }
+  } else {
+    const syncTeamMember = updates.teamMember !== undefined;
+    const isWon = ['Booked', 'Completed'].includes(bookingObj.travelStatus);
+    const { rows: synced } = await query(
+      `UPDATE leads
+       SET customer_name = $3,
+           email = $4,
+           phone = $5,
+           interest = $6,
+           departure_date = $7,
+           travelers = $8,
+           assigned_to = CASE WHEN $9 THEN $10 ELSE assigned_to END,
+           stage = CASE WHEN $11 AND stage <> 'Won' THEN 'Won' ELSE stage END,
+           converted_booking_id = CASE WHEN $11 THEN COALESCE(NULLIF(converted_booking_id, ''), $2) ELSE converted_booking_id END,
+           updated_at = $12
+       WHERE tenant_id = $1 AND deleted IS NOT TRUE AND (converted_booking_id = $2 OR id = $13)
+       RETURNING id, lead_id`,
+      [
+        tenantId,
+        bookingObj.bookingId,
+        bookingObj.customerName,
+        bookingObj.email,
+        bookingObj.phone,
+        bookingObj.trip,
+        bookingObj.departure,
+        Number(bookingObj.members || 1),
+        syncTeamMember,
+        bookingObj.teamMember || '',
+        isWon,
+        now,
+        linkedLeadId || null,
+      ]
+    );
+    matchedLeadRows = synced;
+  }
+
+  const chatName = (bookingObj.customerName || '').trim();
+  const teamMember = (bookingObj.teamMember || '').trim();
+  const syncTeamOnChat = isCreate ? Boolean(teamMember) : (updates.teamMember !== undefined);
+  const linkedLeadUuid = matchedLeadRows[0]?.id || linkedLeadId || null;
+
+  await query(
+    `UPDATE whatsapp_chats
+     SET customer_name = CASE
+           WHEN $3 <> '' THEN ${isCreate ? "COALESCE(NULLIF(NULLIF(customer_name, ''), 'WhatsApp Contact'), $3)" : '$3'}
+           ELSE customer_name
+         END,
+         assigned_to = CASE
+           WHEN $4 THEN $5
+           ELSE assigned_to
+         END,
+         lead_id = COALESCE(lead_id, $6),
+         updated_at = now()
+     WHERE tenant_id = $1 AND booking_id = $2`,
+    [tenantId, bookingObj.id, chatName, syncTeamOnChat, teamMember, linkedLeadUuid]
+  );
+
+  const websocketService = require('./websocketService');
+  websocketService.broadcastToTenant(tenantId, {
+    type: 'WHATSAPP_CHATS_UPDATED',
+    bookingId: bookingObj.id,
+  });
+  for (const l of matchedLeadRows || []) {
+    websocketService.broadcastToTenant(tenantId, {
+      type: 'LEAD_UPDATED',
+      leadId: l.id,
+      leadCode: l.lead_id,
+    });
+  }
+}
+
 async function createBooking(tenantId, data, createdBy) {
   if (data.phone !== undefined) {
     data = { ...data, phone: cleanPhoneValue(data.phone) };
@@ -99,20 +240,15 @@ async function createBooking(tenantId, data, createdBy) {
     tenantId, bookingId, data, now, paid, totalAmount, remaining, travelStatus, paymentStatus, createdBy, customerId
   );
 
+  const bookingObj = rowToBooking(row);
+
   // Best-effort: links this booking into any existing WhatsApp thread with
-  // this phone number, so the chat's "Active Booking" card and voucher
-  // actions have something to show instead of staying permanently empty.
-  if (data.phone) {
-    try {
-      await whatsappRepository.linkBookingToChatByPhone(tenantId, data.phone, row.id);
-      const websocketService = require('./websocketService');
-      websocketService.broadcastToTenant(tenantId, {
-        type: 'WHATSAPP_CHATS_UPDATED',
-        bookingId: row.id,
-      });
-    } catch (err) {
-      logger.warn({ err, tenantId, bookingId }, 'Failed to link booking to a WhatsApp chat');
-    }
+  // this phone number and syncs the linked Lead + chat owner/stage/details
+  // so WhatsApp Live Chat never stays blank/New/Unassigned after Add Booking.
+  try {
+    await syncBookingWithLeadAndChat(tenantId, bookingObj, { isCreate: true });
+  } catch (err) {
+    logger.warn({ err, tenantId, bookingId }, 'Failed to link/sync booking with lead and WhatsApp chat');
   }
 
   // Log initial creation details in follow-up history
@@ -124,8 +260,6 @@ async function createBooking(tenantId, data, createdBy) {
     null,
     createdBy || 'System'
   );
-
-  const bookingObj = rowToBooking(row);
   try {
     const hotelService = require('./hotelService');
     await hotelService.syncAllocationsFromBooking(tenantId, bookingObj, createdBy);
@@ -283,51 +417,17 @@ async function updateBooking(tenantId, bookingId, updates, updatedByUser) {
     updates.trip !== undefined ||
     updates.customerName !== undefined ||
     updates.email !== undefined ||
-    updates.phone !== undefined
+    updates.phone !== undefined ||
+    updates.teamMember !== undefined ||
+    updates.travelStatus !== undefined ||
+    updates.batchId !== undefined
   ) {
     try {
-      const syncedLeads = await query(
-        `UPDATE leads
-         SET customer_name = $3,
-             email = $4,
-             phone = $5,
-             interest = $6,
-             departure_date = $7,
-             travelers = $8,
-             updated_at = $9
-         WHERE tenant_id = $1 AND deleted IS NOT TRUE AND (converted_booking_id = $2 OR id = $10)
-         RETURNING id, lead_id`,
-        [
-          tenantId,
-          updatedBooking.bookingId,
-          updatedBooking.customerName,
-          updatedBooking.email,
-          updatedBooking.phone,
-          updatedBooking.trip,
-          updatedBooking.departure,
-          Number(updatedBooking.members || 1),
-          updatedAt,
-          row.lead_id || null,
-        ]
-      );
-      if (updatedBooking.customerName && updatedBooking.customerName.trim()) {
-        await query(
-          `UPDATE whatsapp_chats SET customer_name = $1, updated_at = now() WHERE tenant_id = $2 AND booking_id = $3`,
-          [updatedBooking.customerName.trim(), tenantId, updatedBooking.id]
-        );
-      }
-      const websocketService = require('./websocketService');
-      websocketService.broadcastToTenant(tenantId, {
-        type: 'WHATSAPP_CHATS_UPDATED',
-        bookingId: updatedBooking.id,
+      await syncBookingWithLeadAndChat(tenantId, updatedBooking, {
+        isCreate: false,
+        linkedLeadId: row.lead_id || null,
+        updates,
       });
-      for (const l of syncedLeads.rows || []) {
-        websocketService.broadcastToTenant(tenantId, {
-          type: 'LEAD_UPDATED',
-          leadId: l.id,
-          leadCode: l.lead_id,
-        });
-      }
     } catch (syncErr) {
       logger.warn({ err: syncErr, bookingId: updatedBooking.bookingId }, 'Failed to sync linked lead/chat on booking update');
     }
@@ -467,8 +567,8 @@ async function getFollowUps(tenantId, bookingIdText) {
   return bookingRepository.listFollowUps(tenantId, bookingIdText);
 }
 
-async function addFollowUp(tenantId, bookingIdText, { note, activityType, nextFollowUpDate, createdBy }) {
-  return bookingRepository.insertFollowUp(tenantId, bookingIdText, note, activityType, nextFollowUpDate, createdBy);
+async function addFollowUp(tenantId, bookingIdText, { note, activityType, nextFollowUpDate, createdBy, markDone = false }) {
+  return bookingRepository.insertFollowUp(tenantId, bookingIdText, note, activityType, nextFollowUpDate, createdBy, { markDone });
 }
 
 async function getPayments(tenantId, bookingIdText) {

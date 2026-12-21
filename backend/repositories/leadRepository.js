@@ -1,13 +1,29 @@
 const { query } = require('../config/db');
 const { appendDepartureDateFilter } = require('../utils/departureFilterSql');
-const { escapeLike, buildTokenPredicate, canonicalPhone, phoneLast10 } = require('../utils/sqlSearch');
+const { escapeLike, buildTokenPredicate, buildAssignedPredicate, canonicalPhone, phoneLast10 } = require('../utils/sqlSearch');
+
+const PENDING_TRANSFER_COLS = `
+  lt.id AS pending_transfer_id,
+  lt.from_user_name AS pending_transfer_from_name,
+  lt.to_user_name AS pending_transfer_to_name,
+  lt.reason AS pending_transfer_reason,
+  lt.declined_by_target AS pending_transfer_declined_by_target,
+  lt.decline_reason AS pending_transfer_decline_reason,
+  lt.declined_by_names AS pending_transfer_declined_by_names,
+  lt.created_at AS pending_transfer_created_at
+`.trim();
 
 // Deleted leads are soft-deleted, so without the filter a "deleted" lead kept
 // opening from its own URL, and could still be edited, converted, claimed or
 // broadcast to. Nothing restores a deleted lead, so nothing needs to see one.
 async function getLeadById(tenantId, leadId) {
   const { rows } = await query(
-    `SELECT * FROM leads WHERE tenant_id = $1 AND lead_id = $2 AND deleted IS NOT TRUE`,
+    `SELECT l.*, ${PENDING_TRANSFER_COLS}
+     FROM (
+       SELECT * FROM leads WHERE tenant_id = $1 AND lead_id = $2 AND deleted IS NOT TRUE
+     ) l
+     LEFT JOIN lead_transfers lt
+       ON lt.tenant_id = l.tenant_id AND lt.lead_uuid = l.id AND lt.status = 'pending'`,
     [tenantId, leadId]
   );
   return rows[0];
@@ -18,8 +34,8 @@ async function insertLead(tenantId, leadId, data, now, createdBy, customerId) {
     `INSERT INTO leads (
        tenant_id, lead_id, customer_id, customer_name, email, phone, interest, source, stage,
        assigned_to, notes, next_follow_up_date, created_by, created_at, updated_at, deleted,
-       departure_date, travelers, budget, custom_fields, lead_sheet_id, source_record_id
-     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,FALSE,$16,$17,$18,$19::jsonb,$20,$21)
+       departure_date, travelers, budget, custom_fields, lead_sheet_id, source_record_id, batch_id
+     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,FALSE,$16,$17,$18,$19::jsonb,$20,$21,$22)
      RETURNING *`,
     [
       tenantId, leadId, customerId || null, data.customerName, data.email || '', data.phone,
@@ -29,6 +45,7 @@ async function insertLead(tenantId, leadId, data, now, createdBy, customerId) {
       data.departureDate || '', data.travelers ? Number(data.travelers) : null,
       data.budget || '', JSON.stringify(data.customFields || {}),
       data.leadSheetId || null, data.sourceRecordId || '',
+      data.batchId ? String(data.batchId).trim() : null,
     ]
   );
   return rows[0];
@@ -40,8 +57,9 @@ async function updateLead(tenantId, leadId, merged, updatedAt, customerId) {
        customer_name = $1, email = $2, phone = $3, interest = $4, source = $5, stage = $6,
        assigned_to = $7, notes = $8, next_follow_up_date = $9, updated_at = $10, deleted = $11,
        converted_booking_id = $12, customer_id = COALESCE($13, customer_id),
-       departure_date = $14, travelers = $15, budget = $16, custom_fields = $17::jsonb
-     WHERE tenant_id = $18 AND lead_id = $19
+       departure_date = $14, travelers = $15, budget = $16, custom_fields = $17::jsonb,
+       batch_id = $18
+     WHERE tenant_id = $19 AND lead_id = $20
      RETURNING *`,
     [
       merged.customerName, merged.email || '', merged.phone, merged.interest || '', merged.source || 'Manual',
@@ -49,6 +67,7 @@ async function updateLead(tenantId, leadId, merged, updatedAt, customerId) {
       updatedAt, !!merged.deleted, merged.convertedBookingId || null, customerId,
       merged.departureDate || '', merged.travelers ? Number(merged.travelers) : null,
       merged.budget || '', JSON.stringify(merged.customFields || {}),
+      merged.batchId ? String(merged.batchId).trim() : null,
       tenantId, leadId,
     ]
   );
@@ -165,9 +184,14 @@ function buildLeadFilterClause({
     whereClauses.push(`priority = $${paramIndex++}`);
     values.push(priority);
   }
-  if (assignedTo) {
-    whereClauses.push(`assigned_to ILIKE $${paramIndex++} ESCAPE '\\'`);
-    values.push(`%${escapeLike(assignedTo)}%`);
+  const assignedPredicate = buildAssignedPredicate({
+    columnExpr: 'assigned_to',
+    value: assignedTo,
+    values,
+    nextParamIndex: () => paramIndex++,
+  });
+  if (assignedPredicate) {
+    whereClauses.push(assignedPredicate);
   }
   if (createdFrom) {
     whereClauses.push(`created_at::date >= $${paramIndex++}::date`);
@@ -211,11 +235,32 @@ async function listLeadsPaged(params) {
   const offsetIndex = paramIndex++;
 
   const { rows } = await query(
-    `SELECT * FROM leads WHERE ${whereSql} ${orderSql} LIMIT $${limitIndex} OFFSET $${offsetIndex}`,
+    `SELECT l.*, ${PENDING_TRANSFER_COLS}
+     FROM (
+       SELECT * FROM leads WHERE ${whereSql} ${orderSql} LIMIT $${limitIndex} OFFSET $${offsetIndex}
+     ) l
+     LEFT JOIN lead_transfers lt
+       ON lt.tenant_id = l.tenant_id AND lt.lead_uuid = l.id AND lt.status = 'pending'`,
     values
   );
 
   return { leads: rows, totalCount };
+}
+
+/**
+ * Returns every non-deleted lead matching active filters without pagination limits
+ * for CSV export.
+ */
+async function listLeadsForExport(params) {
+  const { sort = 'newest' } = params;
+  const { whereSql, values } = buildLeadFilterClause(params);
+  const orderSql = leadOrderSql(sort);
+
+  const { rows } = await query(
+    `SELECT * FROM leads WHERE ${whereSql} ${orderSql}`,
+    values
+  );
+  return rows;
 }
 
 /**
@@ -276,12 +321,25 @@ async function listBroadcastCandidates(tenantId, params = {}, { cap = 200 } = {}
 async function listLeadsForPipeline(tenantId, assignedTo) {
   let queryStr = `SELECT * FROM leads WHERE tenant_id = $1 AND deleted = FALSE`;
   const params = [tenantId];
-  if (assignedTo) {
-    queryStr += ` AND assigned_to ILIKE $2 ESCAPE '\\'`;
-    params.push(`%${escapeLike(assignedTo)}%`);
+  let paramIndex = 2;
+  const assignedPredicate = buildAssignedPredicate({
+    columnExpr: 'assigned_to',
+    value: assignedTo,
+    values: params,
+    nextParamIndex: () => paramIndex++,
+  });
+  if (assignedPredicate) {
+    queryStr += ` AND ${assignedPredicate}`;
   }
   queryStr += ` ORDER BY created_at DESC`;
-  const { rows } = await query(queryStr, params);
+  const { rows } = await query(
+    `SELECT l.*, ${PENDING_TRANSFER_COLS}
+     FROM (${queryStr}) l
+     LEFT JOIN lead_transfers lt
+       ON lt.tenant_id = l.tenant_id AND lt.lead_uuid = l.id AND lt.status = 'pending'
+     ORDER BY l.created_at DESC`,
+    params
+  );
   return rows;
 }
 
@@ -305,7 +363,7 @@ async function listFollowUps(tenantId, leadIdText) {
   return rows;
 }
 
-async function insertFollowUp(tenantId, leadIdText, note, activityType, nextFollowUpDate, createdBy) {
+async function insertFollowUp(tenantId, leadIdText, note, activityType, nextFollowUpDate, createdBy, { markDone = false } = {}) {
   const { rows: lRows } = await query(
     `SELECT id FROM leads WHERE tenant_id = $1 AND lead_id = $2 AND deleted IS NOT TRUE`,
     [tenantId, leadIdText]
@@ -324,11 +382,12 @@ async function insertFollowUp(tenantId, leadIdText, note, activityType, nextFoll
     await followUpRepository.supersedePendingScheduledFollowUps(tenantId, { leadUuid });
   }
 
+  const isDone = Boolean(markDone && !nextFollowUpDate);
   const { rows: fRows } = await query(
-    `INSERT INTO follow_up_logs (tenant_id, lead_id, note, activity_type, next_follow_up_date, created_by)
-     VALUES ($1, $2, $3, $4, $5, $6)
+    `INSERT INTO follow_up_logs (tenant_id, lead_id, note, activity_type, next_follow_up_date, created_by, status, completed_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
      RETURNING *`,
-    [tenantId, leadUuid, note, activityType, nextFollowUpDate || null, createdBy || '']
+    [tenantId, leadUuid, note, activityType, nextFollowUpDate || null, createdBy || '', isDone ? 'done' : 'pending', isDone ? new Date().toISOString() : null]
   );
 
   if (nextFollowUpDate) {
@@ -397,6 +456,9 @@ async function insertInstagramLead(tenantId, leadId, customerName, phone, notes,
      VALUES ($1,$2,$3,$4,'Instagram DM','New',$5,$6,NOW(),NOW())`,
     [tenantId, leadId, customerName, phone, notes, igSenderId]
   );
+  Promise.resolve()
+    .then(() => require('../services/leadTransferService').broadcastPoolUpdated(tenantId))
+    .catch(() => {});
 }
 
 /** Whether any (non-deleted) lead already exists for this phone - used to
@@ -796,6 +858,7 @@ module.exports = {
   insertLead,
   updateLead,
   listLeadsPaged,
+  listLeadsForExport,
   listBroadcastCandidates,
   listLeadsForPipeline,
   updateStage,

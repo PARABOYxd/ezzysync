@@ -1,16 +1,17 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import Drawer from '../common/Drawer.jsx';
-import Input from '../ui/Input.jsx';
+import Select from '../ui/Select.jsx';
 import ProgressBar from '../ui/ProgressBar.jsx';
 import { TravelStatusBadge, PaymentStatusBadge } from '../common/StatusBadge.jsx';
+import BroadcastLeadsDrawer from '../lead/BroadcastLeadsDrawer.jsx';
+import ConvertLeadDrawer from '../lead/ConvertLeadDrawer.jsx';
 import * as batchService from '../../services/batchService';
-import * as bookingService from '../../services/bookingService';
 import * as quotationService from '../../services/quotationService';
 import { useToast } from '../../hooks/useToast.jsx';
 import { useConfirm } from '../../hooks/useConfirm.jsx';
 import { formatCurrency, formatDate } from '../../utils/formatters';
-import { Search, Link2, Unlink, Users, MapPin, Calendar, ExternalLink, Wallet, Hourglass, Target } from 'lucide-react';
+import { Link2, Unlink, Users, MapPin, Calendar, ExternalLink, Wallet, Hourglass, Target, Download, Send, TrendingUp, CheckCircle2, Loader2 } from 'lucide-react';
 
 function initials(name = '') {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -27,18 +28,21 @@ function MetaChip({ icon: Icon, children }) {
   );
 }
 
-function StatCard({ icon: Icon, label, value, tone }) {
+function StatCard({ icon: Icon, label, value, subtext = '', tone }) {
   const tones = {
     success: { bg: 'bg-[var(--success-bg)]', fg: 'text-[var(--success)]' },
     warning: { bg: 'bg-[var(--warning-bg)]', fg: 'text-[var(--warning)]' },
+    brand: { bg: 'bg-[var(--primary)]/10', fg: 'text-[var(--primary)]' },
+    danger: { bg: 'bg-[var(--danger-bg)]', fg: 'text-[var(--danger)]' },
   };
-  const t = tones[tone];
+  const t = tones[tone] || tones.brand;
   return (
-    <div className={`${t.bg} border border-[var(--border)]/60 rounded-xl p-3.5 space-y-1.5`}>
+    <div className={`${t.bg} border border-[var(--border)]/60 rounded-xl p-3 space-y-1`}>
       <div className={`flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider ${t.fg}`}>
         <Icon size={13} strokeWidth={1.75} /> {label}
       </div>
-      <p className={`text-lg font-bold tabular-nums ${t.fg}`}>{value}</p>
+      <p className={`text-base sm:text-lg font-bold tabular-nums ${t.fg}`}>{value}</p>
+      {subtext && <p className="text-[10px] text-[var(--text-secondary)] truncate">{subtext}</p>}
     </div>
   );
 }
@@ -46,10 +50,14 @@ function StatCard({ icon: Icon, label, value, tone }) {
 export default function BatchDetailDrawer({ open, onClose, batchId, onChanged }) {
   const [detail, setDetail] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState('');
-  const [searchResults, setSearchResults] = useState([]);
-  const [searching, setSearching] = useState(false);
+  const [selectedBookingId, setSelectedBookingId] = useState('');
+  const [linkingBooking, setLinkingBooking] = useState(false);
+  const [selectedLeadId, setSelectedLeadId] = useState('');
+  const [linkingLead, setLinkingLead] = useState(false);
   const [itineraryUuid, setItineraryUuid] = useState(null);
+  const [exportingCsv, setExportingCsv] = useState(false);
+  const [broadcastAudience, setBroadcastAudience] = useState(null); // 'roster' | 'pipeline' | null
+  const [convertingLead, setConvertingLead] = useState(null);
   const toast = useToast();
   const confirm = useConfirm();
 
@@ -73,44 +81,39 @@ export default function BatchDetailDrawer({ open, onClose, batchId, onChanged })
 
   useEffect(() => {
     if (open) {
-      setSearch('');
-      setSearchResults([]);
+      setSelectedBookingId('');
+      setSelectedLeadId('');
       load();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, batchId]);
 
-  useEffect(() => {
-    if (!search.trim()) {
-      setSearchResults([]);
-      return;
-    }
-    setSearching(true);
-    const t = setTimeout(() => {
-      bookingService.getBookings({ search, limit: 8 })
-        .then((data) => {
-          const linkedIds = new Set((detail?.bookings || []).map((b) => b.bookingId));
-          setSearchResults((data.bookings || []).filter((b) => !linkedIds.has(b.bookingId)));
-        })
-        .catch(() => {})
-        .finally(() => setSearching(false));
-    }, 300);
-    return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [search]);
-
-  const handleLink = async (booking, force = false) => {
+  const handleLink = async (booking, { force = false, syncTrip = false } = {}) => {
+    if (!booking?.bookingId) return;
+    setLinkingBooking(true);
     try {
-      await batchService.linkBooking(batchId, booking.bookingId, force);
+      await batchService.linkBooking(batchId, booking.bookingId, { force, syncTrip });
       toast.success(`${booking.customerName} linked to this batch.`);
-      setSearch('');
-      setSearchResults([]);
+      setSelectedBookingId('');
       load();
       onChanged?.();
     } catch (err) {
+      const code = err.response?.data?.code;
+      if (code === 'BATCH_TRIP_MISMATCH') {
+        const confirmed = await confirm({
+          title: 'Sync trip name & link booking?',
+          message: `This booking is on the same date (${formatDate(booking.departure)}) with trip "${booking.trip || 'Custom'}". Update its trip to "${detail?.batch?.tripName}" and link to this batch?`,
+          danger: false,
+          confirmText: 'Sync trip & Link',
+        });
+        if (confirmed) {
+          handleLink(booking, { force, syncTrip: true });
+        }
+        return;
+      }
       // A warning, not a hard stop - the agency decides whether losing the
       // customer is worse than overbooking the seat.
-      if (err.response?.data?.code === 'BATCH_CAPACITY_EXCEEDED') {
+      if (code === 'BATCH_CAPACITY_EXCEEDED') {
         const confirmed = await confirm({
           title: 'Batch capacity exceeded',
           message: `${err.response.data.message}\n\nLink anyway?`,
@@ -118,11 +121,51 @@ export default function BatchDetailDrawer({ open, onClose, batchId, onChanged })
           confirmText: 'Link anyway',
         });
         if (confirmed) {
-          handleLink(booking, true);
+          handleLink(booking, { force: true, syncTrip });
         }
         return;
       }
       toast.error(err.response?.data?.message || 'Could not link booking.');
+    } finally {
+      setLinkingBooking(false);
+    }
+  };
+
+  const handleLinkLead = async (lead) => {
+    if (!lead?.leadId) return;
+    setLinkingLead(true);
+    try {
+      await batchService.linkLead(batchId, lead.leadId);
+      toast.success(`${lead.customerName || 'Lead'} added to batch pipeline.`);
+      setSelectedLeadId('');
+      load();
+      onChanged?.();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Could not link lead.');
+    } finally {
+      setLinkingLead(false);
+    }
+  };
+
+  const handleExportRosterCsv = async () => {
+    if (!batchId || exportingCsv) return;
+    setExportingCsv(true);
+    try {
+      const blob = await batchService.exportRosterCsv(batchId);
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const safeDate = String(detail?.batch?.departureDate || '').slice(0, 10) || 'batch';
+      a.href = url;
+      a.download = `roster-${batchId}-${safeDate}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(url);
+      toast.success('Batch roster exported to CSV.');
+    } catch {
+      toast.error('Could not export roster CSV.');
+    } finally {
+      setExportingCsv(false);
     }
   };
 
@@ -162,7 +205,9 @@ export default function BatchDetailDrawer({ open, onClose, batchId, onChanged })
 
   if (!open) return null;
 
-  const { batch, bookings = [], leads = [], summary } = detail || {};
+  const { batch, bookings = [], leads = [], suggestedBookings = [], suggestedLeads = [], summary } = detail || {};
+  const selectedBookingCandidate = suggestedBookings.find((b) => b.bookingId === selectedBookingId) || null;
+  const selectedLeadCandidate = suggestedLeads.find((l) => l.leadId === selectedLeadId) || null;
 
   return (
     <Drawer open={open} onClose={onClose} title={batch?.tripName || 'Tour Batch'}>
@@ -183,19 +228,39 @@ export default function BatchDetailDrawer({ open, onClose, batchId, onChanged })
             <div className="flex flex-wrap gap-2">
               <MetaChip icon={MapPin}>{batch.tripName}</MetaChip>
               <MetaChip icon={Calendar}>{formatDate(batch.departureDate)}</MetaChip>
-              <MetaChip icon={Users}>{summary.confirmedSeats} / {summary.totalCapacity} seats</MetaChip>
+              <MetaChip icon={Users}>Confirmed: {summary.confirmedSeats} / {summary.totalCapacity} seats</MetaChip>
+              <MetaChip icon={Target}>Pipeline: {summary.pipelineLeadsCount ?? leads.length} leads ({summary.pipelineSeats ?? 0} pax)</MetaChip>
             </div>
             {batch.notes && <p className="text-sm text-[var(--text-secondary)]">{batch.notes}</p>}
-            {itineraryUuid && (
-              <Link
-                to={`/quote-preview/${itineraryUuid}`}
-                target="_blank"
-                className="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--primary)] hover:text-[var(--primary-hover)] transition-colors duration-150
-                  focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)] rounded-md"
+            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+              {itineraryUuid && (
+                <Link
+                  to={`/quote-preview/${itineraryUuid}`}
+                  target="_blank"
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--primary)] hover:text-[var(--primary-hover)] px-2.5 py-1.5 rounded-lg bg-[var(--primary)]/10 transition-colors"
+                >
+                  <ExternalLink size={13} strokeWidth={1.75} /> Itinerary
+                </Link>
+              )}
+              <button
+                type="button"
+                onClick={handleExportRosterCsv}
+                disabled={exportingCsv}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 rounded-lg border border-[var(--border)] text-[var(--text-primary)] hover:bg-[var(--surface-muted)] disabled:opacity-50 transition-colors cursor-pointer"
               >
-                <ExternalLink size={14} strokeWidth={1.75} /> View full itinerary
-              </Link>
-            )}
+                {exportingCsv ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />}
+                <span>Roster CSV</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setBroadcastAudience('roster')}
+                disabled={bookings.filter((b) => b.travelStatus !== 'Cancelled' && b.travelStatus !== 'Refunded').length === 0}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-40 transition-colors cursor-pointer"
+              >
+                <Send size={13} />
+                <span>Message Roster</span>
+              </button>
+            </div>
           </div>
 
           {/* Capacity bar */}
@@ -209,60 +274,53 @@ export default function BatchDetailDrawer({ open, onClose, batchId, onChanged })
             <ProgressBar value={summary.confirmedSeats} max={summary.totalCapacity} />
           </div>
 
-          {/* Payment rollup */}
-          <div className="grid grid-cols-2 gap-3">
-            <StatCard icon={Wallet} label="Total Paid" value={formatCurrency(summary.totalPaid)} tone="success" />
-            <StatCard icon={Hourglass} label="Total Pending" value={formatCurrency(summary.totalPending)} tone="warning" />
+          {/* Financials & Profit rollup */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <StatCard icon={Wallet} label="Collected" value={formatCurrency(summary.totalPaid)} tone="success" />
+            <StatCard icon={Hourglass} label="Pending" value={formatCurrency(summary.totalPending)} tone="warning" />
+            <StatCard
+              icon={TrendingUp}
+              label="Net Profit"
+              value={formatCurrency(summary.netProfit || 0)}
+              subtext={`Rev ${formatCurrency(summary.totalRevenue || 0)} · Cost ${formatCurrency(summary.totalCost || 0)}`}
+              tone={(summary.netProfit || 0) < 0 ? 'danger' : 'brand'}
+            />
           </div>
 
-          {/* Link existing booking */}
+          {/* Link existing booking (dropdown of matching trip + departure date) */}
           <div className="space-y-2 border-t border-[var(--border)] pt-4">
             <h4 className="text-xs font-semibold text-[var(--text-secondary)] uppercase tracking-wide">Link an existing booking</h4>
-            <Input
-              icon={Search}
-              placeholder="Search by name, phone or booking ID…"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              inputClassName="h-11 rounded-xl"
-            />
-            {searching && <p className="text-xs text-[var(--text-secondary)]">Searching…</p>}
-            {search.trim() && !searching && searchResults.length === 0 && (
-              <p className="text-xs text-[var(--text-secondary)]">No bookings found for "{search}".</p>
-            )}
-            {searchResults.length > 0 && (
-              <div className="border border-[var(--border)] rounded-xl divide-y divide-[var(--border)] overflow-hidden shadow-sm">
-                {searchResults.map((b) => {
-                  const sameTrip = b.trip === batch.tripName;
-                  const sameDate = (b.departure || '').slice(0, 10) === (batch.departureDate || '').slice(0, 10);
-                  const matches = sameTrip && sameDate;
-                  return (
-                    <div key={b.bookingId} className="flex items-center justify-between px-3.5 py-2.5 hover:bg-[var(--surface-muted)] transition-colors duration-150 gap-2">
-                      <div className="text-xs min-w-0">
-                        <p className="font-semibold text-[var(--text-primary)] truncate">{b.customerName}</p>
-                        <p className="text-[var(--text-secondary)] truncate">{b.phone} &middot; {b.members} pax &middot; {b.trip}</p>
-                        {!matches && (
-                          <p className="text-[var(--warning)] text-[10px] font-semibold mt-0.5">
-                            Different {!sameTrip && !sameDate ? 'trip & date' : !sameTrip ? 'trip' : 'date'} — must match this batch to link
-                          </p>
-                        )}
-                      </div>
-                      <button
-                        onClick={() => handleLink(b)}
-                        disabled={!matches}
-                        aria-label={`Link ${b.customerName} to this batch`}
-                        title={matches ? 'Link to this batch' : "Trip & departure date must match this batch's itinerary"}
-                        className="w-11 h-11 flex items-center justify-center rounded-lg bg-[var(--primary)]/10 text-[var(--primary)]
-                          hover:bg-[var(--primary)]/15 active:bg-[var(--primary)]/20 transition-colors duration-150
-                          disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-[var(--primary)]/10 shrink-0
-                          focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)]"
-                      >
-                        <Link2 size={16} strokeWidth={1.75} />
-                      </button>
-                    </div>
-                  );
-                })}
+            <div className="flex items-stretch gap-2">
+              <div className="flex-1 min-w-0">
+                <Select
+                  value={selectedBookingId}
+                  onChange={(e) => setSelectedBookingId(e.target.value)}
+                  disabled={suggestedBookings.length === 0}
+                  options={[
+                    {
+                      value: '',
+                      label:
+                        suggestedBookings.length === 0
+                          ? `No unlinked bookings for ${batch.tripName} on ${formatDate(batch.departureDate)}`
+                          : `Select booking (${suggestedBookings.length} matching)...`,
+                    },
+                    ...suggestedBookings.map((b) => ({
+                      value: b.bookingId,
+                      label: `${b.customerName} · ${b.phone} · ${b.members} pax (${b.bookingId})`,
+                    })),
+                  ]}
+                />
               </div>
-            )}
+              <button
+                type="button"
+                disabled={!selectedBookingCandidate || linkingBooking}
+                onClick={() => selectedBookingCandidate && handleLink(selectedBookingCandidate)}
+                className="inline-flex items-center gap-1.5 px-3.5 rounded-xl bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-white text-xs font-semibold disabled:opacity-40 disabled:cursor-not-allowed transition-colors shrink-0 cursor-pointer"
+              >
+                {linkingBooking ? <Loader2 size={14} className="animate-spin" /> : <Link2 size={14} />}
+                <span>Link</span>
+              </button>
+            </div>
           </div>
 
           {/* Linked bookings roster */}
@@ -311,13 +369,24 @@ export default function BatchDetailDrawer({ open, onClose, batchId, onChanged })
             )}
           </div>
 
-          {/* Linked leads roster */}
-          <div className="space-y-2 mt-6">
-            <h4 className="text-xs font-semibold text-[var(--text-secondary)] uppercase tracking-wide">
-              Lead Pipeline ({leads.length} lead{leads.length !== 1 ? 's' : ''})
-            </h4>
+          {/* Linked leads roster + Same-date lead linker */}
+          <div className="space-y-3 mt-6 border-t border-[var(--border)] pt-4">
+            <div className="flex items-center justify-between gap-2">
+              <h4 className="text-xs font-semibold text-[var(--text-secondary)] uppercase tracking-wide">
+                Lead Pipeline ({leads.length} lead{leads.length !== 1 ? 's' : ''})
+              </h4>
+              {leads.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setBroadcastAudience('pipeline')}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-[var(--primary)]/10 text-[var(--primary)] hover:bg-[var(--primary)]/20 transition-colors cursor-pointer"
+                >
+                  <Send size={12} /> Message Pipeline
+                </button>
+              )}
+            </div>
             {leads.length === 0 ? (
-              <p className="text-sm text-[var(--text-secondary)] py-6 text-center border border-dashed border-[var(--border)] rounded-xl">
+              <p className="text-sm text-[var(--text-secondary)] py-4 text-center border border-dashed border-[var(--border)] rounded-xl">
                 No active leads linked to this batch yet.
               </p>
             ) : (
@@ -331,8 +400,10 @@ export default function BatchDetailDrawer({ open, onClose, batchId, onChanged })
                       {initials(l.customerName)}
                     </div>
                     <div className="text-xs min-w-0 flex-1">
-                      <p className="font-semibold text-[var(--text-primary)] truncate">{l.customerName}</p>
-                      <p className="text-[var(--text-secondary)] truncate">{l.phone}</p>
+                      <p className="font-semibold text-[var(--text-primary)] truncate">{l.customerName || 'New Inquiry'}</p>
+                      <p className="text-[var(--text-secondary)] truncate">
+                        {l.phone}{l.travelers ? ` · ${l.travelers} pax` : ''}
+                      </p>
                       <div className="flex gap-1.5 mt-1.5">
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-slate-100 dark:bg-zinc-800 text-[var(--text-secondary)]">
                           <Target size={10} /> {l.stage}
@@ -341,23 +412,110 @@ export default function BatchDetailDrawer({ open, onClose, batchId, onChanged })
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
                       <button
+                        type="button"
+                        onClick={() => setConvertingLead(l)}
+                        aria-label={`Convert ${l.customerName} to booking`}
+                        title="Convert lead to booking"
+                        className="inline-flex items-center gap-1 px-2.5 h-9 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 text-[11px] font-semibold transition-colors cursor-pointer"
+                      >
+                        <CheckCircle2 size={14} /> Book
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => handleUnlinkLead(l)}
                         aria-label={`Unlink ${l.customerName} from this batch`}
                         title="Unlink from batch"
-                        className="w-11 h-11 flex items-center justify-center rounded-lg bg-[var(--danger-bg)] text-[var(--danger)]
+                        className="w-9 h-9 flex items-center justify-center rounded-lg bg-[var(--danger-bg)] text-[var(--danger)]
                           hover:bg-red-100 dark:hover:bg-red-950/40 active:bg-red-200 dark:active:bg-red-950/60 transition-colors duration-150
-                          focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--danger)]"
+                          focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--danger)] cursor-pointer"
                       >
-                        <Unlink size={16} strokeWidth={1.75} />
+                        <Unlink size={15} strokeWidth={1.75} />
                       </button>
                     </div>
                   </div>
                 ))}
               </div>
             )}
+
+            {/* Dropdown of unlinked leads with matching trip & departure date */}
+            <div className="space-y-1.5 pt-2">
+              <p className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                Link matching lead ({formatDate(batch.departureDate)})
+              </p>
+              <div className="flex items-stretch gap-2">
+                <div className="flex-1 min-w-0">
+                  <Select
+                    value={selectedLeadId}
+                    onChange={(e) => setSelectedLeadId(e.target.value)}
+                    disabled={suggestedLeads.length === 0}
+                    options={[
+                      {
+                        value: '',
+                        label:
+                          suggestedLeads.length === 0
+                            ? `No unlinked leads for ${batch.tripName} on ${formatDate(batch.departureDate)}`
+                            : `Select lead (${suggestedLeads.length} matching)...`,
+                      },
+                      ...suggestedLeads.map((l) => ({
+                        value: l.leadId,
+                        label: `${l.customerName || 'New Inquiry'} · ${l.phone}${l.travelers ? ` · ${l.travelers} pax` : ''} · ${l.stage}`,
+                      })),
+                    ]}
+                  />
+                </div>
+                <button
+                  type="button"
+                  disabled={!selectedLeadCandidate || linkingLead}
+                  onClick={() => selectedLeadCandidate && handleLinkLead(selectedLeadCandidate)}
+                  className="inline-flex items-center gap-1.5 px-3.5 rounded-xl bg-[var(--primary)]/15 text-[var(--primary)] hover:bg-[var(--primary)]/25 text-xs font-semibold disabled:opacity-40 disabled:cursor-not-allowed transition-colors shrink-0 cursor-pointer"
+                >
+                  {linkingLead ? <Loader2 size={14} className="animate-spin" /> : <Link2 size={14} />}
+                  <span>Link</span>
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}
+      <BroadcastLeadsDrawer
+        open={Boolean(broadcastAudience)}
+        onClose={() => setBroadcastAudience(null)}
+        batchBroadcast={
+          broadcastAudience && batch
+            ? {
+                batchId: batch.batchId,
+                audience: broadcastAudience,
+                label:
+                  broadcastAudience === 'roster'
+                    ? `Message Confirmed Roster (${batch.tripName})`
+                    : `Message Lead Pipeline (${batch.tripName})`,
+              }
+            : null
+        }
+        leads={
+          broadcastAudience === 'roster'
+            ? bookings
+                .filter((b) => b.travelStatus !== 'Cancelled' && b.travelStatus !== 'Refunded')
+                .map((b) => ({
+                  leadId: b.bookingId,
+                  customerName: b.customerName,
+                  phone: b.phone,
+                  interest: b.trip,
+                  assignedTo: b.teamMember,
+                }))
+            : leads
+        }
+      />
+
+      <ConvertLeadDrawer
+        open={Boolean(convertingLead)}
+        onClose={() => setConvertingLead(null)}
+        lead={convertingLead}
+        onConverted={() => {
+          load();
+          onChanged?.();
+        }}
+      />
     </Drawer>
   );
 }

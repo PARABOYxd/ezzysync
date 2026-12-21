@@ -3,6 +3,7 @@ import { Send, CheckCircle2, XCircle, Users, AlertTriangle, Info, Clock, Loader2
 import Drawer from '../common/Drawer.jsx';
 import Button from '../ui/Button.jsx';
 import * as leadService from '../../services/leadService';
+import * as batchService from '../../services/batchService';
 import * as whatsappTemplateService from '../../services/whatsappTemplateService';
 import { useAuth } from '../../hooks/useAuth.jsx';
 import { useToast } from '../../hooks/useToast.jsx';
@@ -52,7 +53,7 @@ function renderPreviewBody(body, lead, companyName = '') {
     .trim();
 }
 
-export default function BroadcastLeadsDrawer({ open, onClose, leads, onSent, onOpenHistory }) {
+export default function BroadcastLeadsDrawer({ open, onClose, leads, onSent, onOpenHistory, batchBroadcast = null }) {
   const toast = useToast();
   const { user } = useAuth();
   const companyName = (user?.companyName || user?.agencyName || user?.tenantName || '').trim();
@@ -150,9 +151,14 @@ export default function BroadcastLeadsDrawer({ open, onClose, leads, onSent, onO
     }
     setSending(true);
     try {
-      const res = await leadService.broadcastToLeads(uniqueLeads.map((l) => l.leadId), templateId);
+      const res = batchBroadcast?.batchId
+        ? await batchService.broadcastBatch(batchBroadcast.batchId, {
+            audience: batchBroadcast.audience || 'roster',
+            templateId,
+          })
+        : await leadService.broadcastToLeads(uniqueLeads.map((l) => l.leadId), templateId);
       setQueuedJob(res);
-      toast.success(`Broadcast queued for ${res.totalCount} unique lead${res.totalCount === 1 ? '' : 's'} — sending safely in background.`);
+      toast.success(`Broadcast queued for ${res.totalCount} unique recipient${res.totalCount === 1 ? '' : 's'} — sending safely in background.`);
       onSent?.();
       leadService.getBroadcastQuota().then(setQuota).catch(() => {});
     } catch (err) {
@@ -187,7 +193,7 @@ export default function BroadcastLeadsDrawer({ open, onClose, leads, onSent, onO
   const progressPct = totalCount > 0 ? Math.min(100, Math.round((processedCount / totalCount) * 100)) : 0;
 
   return (
-    <Drawer open={open} onClose={onClose} title="Message Selected Leads" size="lg">
+    <Drawer open={open} onClose={onClose} title={batchBroadcast?.label || 'Message Selected Leads'} size="lg">
       <div className="space-y-4">
         {/* Daily Rolling 24h Quota Bar */}
         {quota?.metaConnected ? (

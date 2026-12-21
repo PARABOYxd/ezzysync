@@ -1,6 +1,6 @@
 const { query } = require('../config/db');
 const { appendDepartureDateFilter } = require('../utils/departureFilterSql');
-const { escapeLike, buildTokenPredicate, canonicalPhone, phoneLast10 } = require('../utils/sqlSearch');
+const { escapeLike, buildTokenPredicate, buildAssignedPredicate, canonicalPhone, phoneLast10 } = require('../utils/sqlSearch');
 
 async function getBookingById(tenantId, bookingId) {
   const { rows } = await query(
@@ -396,9 +396,14 @@ async function listBookingsPaged(params) {
     values.push(`%${escapeLike(trip)}%`);
   }
 
-  if (teamMember) {
-    whereClauses.push(`b.team_member ILIKE $${paramIndex++} ESCAPE '\\'`);
-    values.push(`%${escapeLike(teamMember)}%`);
+  const teamPredicate = buildAssignedPredicate({
+    columnExpr: 'b.team_member',
+    value: teamMember,
+    values,
+    nextParamIndex: () => paramIndex++,
+  });
+  if (teamPredicate) {
+    whereClauses.push(teamPredicate);
   }
 
   const prevDepLen = values.length;
@@ -487,7 +492,7 @@ async function listFollowUps(tenantId, bookingIdText) {
   return rows;
 }
 
-async function insertFollowUp(tenantId, bookingIdText, note, activityType, nextFollowUpDate, createdBy) {
+async function insertFollowUp(tenantId, bookingIdText, note, activityType, nextFollowUpDate, createdBy, { markDone = false } = {}) {
   const { rows: bRows } = await query(
     `SELECT id FROM bookings WHERE tenant_id = $1 AND booking_id = $2`,
     [tenantId, bookingIdText]
@@ -506,11 +511,12 @@ async function insertFollowUp(tenantId, bookingIdText, note, activityType, nextF
     await followUpRepository.supersedePendingScheduledFollowUps(tenantId, { bookingUuid });
   }
 
+  const isDone = Boolean(markDone && !nextFollowUpDate);
   const { rows: fRows } = await query(
-    `INSERT INTO follow_up_logs (tenant_id, booking_id, note, activity_type, next_follow_up_date, created_by)
-     VALUES ($1, $2, $3, $4, $5, $6)
+    `INSERT INTO follow_up_logs (tenant_id, booking_id, note, activity_type, next_follow_up_date, created_by, status, completed_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
      RETURNING *`,
-    [tenantId, bookingUuid, note, activityType, nextFollowUpDate || null, createdBy || '']
+    [tenantId, bookingUuid, note, activityType, nextFollowUpDate || null, createdBy || '', isDone ? 'done' : 'pending', isDone ? new Date().toISOString() : null]
   );
 
   if (nextFollowUpDate) {

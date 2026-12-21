@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Check, Loader2, StickyNote, CalendarClock, AlertCircle, Calendar } from 'lucide-react';
+import { Check, Loader2, StickyNote, CalendarClock, AlertCircle, Calendar, PhoneOff } from 'lucide-react';
 import * as leadService from '../../../services/leadService';
 import * as bookingService from '../../../services/bookingService';
 import { whatsappWebService } from '../../../services/whatsappWebService';
@@ -22,6 +22,14 @@ function getOffsetDateStr(offsetDays = 1) {
   d.setDate(d.getDate() + offsetDays);
   const pad = (n) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+function isSameLocalDay(dateVal) {
+  if (!dateVal) return false;
+  const d = new Date(dateVal);
+  if (Number.isNaN(d.getTime())) return false;
+  const now = new Date();
+  return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
 }
 
 const isOpenTask = (f) => f.status === 'pending' && f.next_follow_up_date;
@@ -47,6 +55,7 @@ export default function TasksTab({ chat, onChanged }) {
   const [saving, setSaving] = useState(false);
   const [completingId, setCompletingId] = useState(null);
   const [rescheduleTargetId, setRescheduleTargetId] = useState(null);
+  const [systemBusy, setSystemBusy] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -74,6 +83,29 @@ export default function TasksTab({ chat, onChanged }) {
     .filter(isOpenTask)
     .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
     .slice(0, 1);
+  const doneToday = items.some((f) => f.status === 'done' && isSameLocalDay(f.completed_at || f.created_at));
+  const systemTask = (() => {
+    if (loading || open.length > 0 || doneToday) return null;
+    if (leadId && !['Won', 'Lost', 'Future Plan'].includes(chat?.lead_stage)) {
+      const createdToday = isSameLocalDay(chat?.lead_created_at);
+      const isNew = createdToday && chat?.lead_stage === 'New';
+      return {
+        sourceType: 'lead',
+        sourceId: leadId,
+        note: isNew ? 'New inquiry — initial follow-up' : 'No follow-up set yet',
+        badge: isNew ? 'System · New Lead' : 'System Daily Follow-up',
+      };
+    }
+    if (bookingId && chat?.travel_status === 'Confirming') {
+      return {
+        sourceType: 'booking',
+        sourceId: bookingId,
+        note: 'Confirming booking check-in',
+        badge: 'System · Confirming',
+      };
+    }
+    return null;
+  })();
   const history = items
     .filter((f) => !isOpenTask(f) && f.status !== 'rescheduled')
     .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
@@ -213,6 +245,43 @@ export default function TasksTab({ chat, onChanged }) {
     }
   };
 
+  const completeSystemTask = async (action = 'done') => {
+    if (!systemTask || systemBusy) return;
+    setSystemBusy(true);
+    try {
+      const payload =
+        action === 'no_answer'
+          ? {
+              note: 'No answer — retry tomorrow',
+              activityType: 'call',
+              nextFollowUpDate: new Date(`${getOffsetDateStr(1)}T11:00:00`).toISOString(),
+            }
+          : {
+              note: 'Follow-up completed via WhatsApp',
+              activityType: 'call',
+              markDone: true,
+            };
+
+      if (systemTask.sourceType === 'booking') {
+        await bookingService.addFollowUp(systemTask.sourceId, payload);
+      } else {
+        await leadService.addLeadFollowUp(systemTask.sourceId, payload);
+      }
+      toast.success(
+        action === 'no_answer'
+          ? 'No answer logged — scheduled for tomorrow.'
+          : 'System follow-up marked done for today.'
+      );
+      await load();
+      window.dispatchEvent(new Event('followups:updated'));
+      onChanged?.();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Could not update system follow-up.');
+    } finally {
+      setSystemBusy(false);
+    }
+  };
+
   return (
     <div className="space-y-4 sm:space-y-5">
       {/* Add / Reschedule */}
@@ -236,21 +305,102 @@ export default function TasksTab({ chat, onChanged }) {
 
           {mode === 'task' && (
             <div className="space-y-2.5">
-              {/* Type and Time */}
+              {/* 1. Quick Date Pills at Top (tap auto-fills Date & smart Time, no overflow cutoff) */}
+              <div className="space-y-1">
+                <label className="block text-xs sm:text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                  Quick Schedule
+                </label>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const { dateYmd, timeHm } = localHoursFromNow(2);
+                      setForm((f) => ({ ...f, dueDate: dateYmd, dueTime: timeHm }));
+                      setErrors((err) => ({ ...err, dueDate: null, dueTime: null }));
+                    }}
+                    className="px-2.5 py-1 rounded-md text-[11px] sm:text-[10px] font-semibold whitespace-nowrap transition cursor-pointer border bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700"
+                  >
+                    In 2 hrs
+                  </button>
+                  {[
+                    { label: 'Today', days: 0 },
+                    { label: 'Tomorrow', days: 1 },
+                    { label: '+2 Days', days: 2 },
+                    { label: '+1 Week', days: 7 },
+                  ].map((preset) => {
+                    const pDate = getOffsetDateStr(preset.days);
+                    const isSelected = form.dueDate === pDate;
+                    return (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        onClick={() => {
+                          setForm((f) => {
+                            let nextTime = f.dueTime || '11:00';
+                            if (preset.days === 0) {
+                              const dt = new Date(`${pDate}T${nextTime}:00`);
+                              if (Number.isNaN(dt.getTime()) || dt.getTime() < Date.now() + 60000) {
+                                const in2 = localHoursFromNow(2);
+                                nextTime = in2.dateYmd === pDate ? in2.timeHm : '23:30';
+                              }
+                            } else if (!f.dueTime) {
+                              nextTime = '11:00';
+                            }
+                            return { ...f, dueDate: pDate, dueTime: nextTime };
+                          });
+                          setErrors((err) => ({ ...err, dueDate: null, dueTime: null }));
+                        }}
+                        className={`px-2.5 py-1 rounded-md text-[11px] sm:text-[10px] font-semibold whitespace-nowrap transition cursor-pointer border ${
+                          isSelected
+                            ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                            : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* 2. Date & Time side-by-side */}
               <div className="grid grid-cols-2 gap-2">
                 <div className="min-w-0">
-                  <label htmlFor="taskActivityType" className="block text-xs sm:text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                    Type
+                  <label htmlFor="taskDueDate" className="block text-xs sm:text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                    Date <span className="text-rose-500">*</span>
                   </label>
-                  <select
-                    id="taskActivityType"
-                    className={`${inputCls} mt-1`}
-                    value={form.activityType}
-                    onChange={(e) => setForm((f) => ({ ...f, activityType: e.target.value }))}
-                  >
-                    {ACTIVITY_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
-                  </select>
+                  <input
+                    id="taskDueDate"
+                    type="date"
+                    min={getTodayDateStr()}
+                    className={`${inputCls} mt-1 ${errors.dueDate ? 'border-rose-400 ring-1 ring-rose-400 bg-rose-50/20' : ''}`}
+                    value={form.dueDate}
+                    onKeyDown={(e) => {
+                      if (e.key !== 'Tab' && e.key !== 'Enter') {
+                        e.preventDefault();
+                      }
+                    }}
+                    onClick={(e) => {
+                      try { e.target.showPicker?.(); } catch (_) {}
+                    }}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setForm((f) => ({ ...f, dueDate: val }));
+                      const todayStr = getTodayDateStr();
+                      if (val && val < todayStr) {
+                        setErrors((err) => ({ ...err, dueDate: 'Follow-up date must be today or in the future.' }));
+                      } else {
+                        setErrors((err) => ({ ...err, dueDate: null }));
+                      }
+                    }}
+                  />
+                  {errors.dueDate && (
+                    <p className="text-[11px] sm:text-[10px] font-medium text-rose-500 mt-1 flex items-center gap-1">
+                      <AlertCircle className="w-3 h-3 shrink-0" /> {errors.dueDate}
+                    </p>
+                  )}
                 </div>
+
                 <div className="min-w-0">
                   <label htmlFor="taskDueTime" className="block text-xs sm:text-[11px] font-semibold text-slate-600 dark:text-slate-300">
                     Time <span className="text-rose-500">*</span>
@@ -272,91 +422,10 @@ export default function TasksTab({ chat, onChanged }) {
                   )}
                 </div>
               </div>
-
-              {/* Date Field & Presets */}
-              <div className="min-w-0 space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <label htmlFor="taskDueDate" className="block text-xs sm:text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                    Follow-up Date <span className="text-rose-500">*</span>
-                  </label>
-                </div>
-
-                {/* Quick Presets */}
-                <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const { dateYmd, timeHm } = localHoursFromNow(2);
-                      setForm((f) => ({ ...f, dueDate: dateYmd, dueTime: timeHm }));
-                      setErrors((err) => ({ ...err, dueDate: null, dueTime: null }));
-                    }}
-                    className="px-2.5 py-1 sm:px-2 sm:py-0.5 rounded-md sm:rounded text-[11px] sm:text-[10px] font-semibold whitespace-nowrap shrink-0 transition cursor-pointer border bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700"
-                  >
-                    In 2 hrs
-                  </button>
-                  {[
-                    { label: 'Today', days: 0 },
-                    { label: 'Tomorrow', days: 1 },
-                    { label: '+2 Days', days: 2 },
-                    { label: '+1 Week', days: 7 },
-                  ].map((preset) => {
-                    const pDate = getOffsetDateStr(preset.days);
-                    const isSelected = form.dueDate === pDate;
-                    return (
-                      <button
-                        key={preset.label}
-                        type="button"
-                        onClick={() => {
-                          setForm((f) => ({ ...f, dueDate: pDate }));
-                          if (errors.dueDate) setErrors((err) => ({ ...err, dueDate: null }));
-                        }}
-                        className={`px-2.5 py-1 sm:px-2 sm:py-0.5 rounded-md sm:rounded text-[11px] sm:text-[10px] font-semibold whitespace-nowrap shrink-0 transition cursor-pointer border ${
-                          isSelected
-                            ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
-                            : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
-                        }`}
-                      >
-                        {preset.label}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <input
-                  id="taskDueDate"
-                  type="date"
-                  min={getTodayDateStr()}
-                  className={`${inputCls} ${errors.dueDate ? 'border-rose-400 ring-1 ring-rose-400 bg-rose-50/20' : ''}`}
-                  value={form.dueDate}
-                  onKeyDown={(e) => {
-                    if (e.key !== 'Tab' && e.key !== 'Enter') {
-                      e.preventDefault();
-                    }
-                  }}
-                  onClick={(e) => {
-                    try { e.target.showPicker?.(); } catch (_) {}
-                  }}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setForm((f) => ({ ...f, dueDate: val }));
-                    const todayStr = getTodayDateStr();
-                    if (val && val < todayStr) {
-                      setErrors((err) => ({ ...err, dueDate: 'Follow-up date must be today or in the future.' }));
-                    } else {
-                      setErrors((err) => ({ ...err, dueDate: null }));
-                    }
-                  }}
-                />
-                {errors.dueDate && (
-                  <p className="text-[11px] sm:text-[10px] font-medium text-rose-500 mt-1 flex items-center gap-1">
-                    <AlertCircle className="w-3 h-3 shrink-0" /> {errors.dueDate}
-                  </p>
-                )}
-              </div>
             </div>
           )}
 
-          {/* Notes */}
+          {/* 3. Follow-up Details / Note */}
           <div className="space-y-1">
             <label htmlFor="taskNote" className="block text-xs sm:text-[11px] font-semibold text-slate-600 dark:text-slate-300">
               {mode === 'note' ? 'Internal Note' : 'Follow-up Details'} <span className="text-rose-500">*</span>
@@ -379,6 +448,23 @@ export default function TasksTab({ chat, onChanged }) {
               </p>
             )}
           </div>
+
+          {/* 4. Type selector aligned neatly below Details */}
+          {mode === 'task' && (
+            <div className="flex items-center justify-between gap-2 pt-0.5">
+              <label htmlFor="taskActivityType" className="text-xs sm:text-[11px] font-semibold text-slate-600 dark:text-slate-300 shrink-0">
+                Type
+              </label>
+              <select
+                id="taskActivityType"
+                className={`${inputCls} !py-1.5 max-w-[180px]`}
+                value={form.activityType}
+                onChange={(e) => setForm((f) => ({ ...f, activityType: e.target.value }))}
+              >
+                {ACTIVITY_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+              </select>
+            </div>
+          )}
 
           {/* Actions */}
           <div className="flex gap-2 pt-0.5 sm:pt-1">
@@ -409,13 +495,55 @@ export default function TasksTab({ chat, onChanged }) {
         </form>
       )}
 
-      {/* Open */}
+      {/* Open: Strictly 1 active follow-up (Manual Scheduled OR System Daily Fallback) */}
       <div className="space-y-2">
         <h4 className={sectionTitleCls}>Scheduled follow-up</h4>
         {loading && !items.length ? (
           <div className="space-y-2 animate-pulse">{[0, 1].map((i) => <div key={i} className="h-12 rounded-lg bg-slate-100 dark:bg-slate-800" />)}</div>
-        ) : open.length === 0 ? (
-          <p className="text-xs sm:text-[11px] text-slate-400">Nothing scheduled. Add a follow-up so this lead does not go cold.</p>
+        ) : open.length === 0 && !systemTask ? (
+          <p className="text-xs sm:text-[11px] text-slate-400">
+            {doneToday ? 'Today’s follow-up is done.' : 'Nothing scheduled. Add a follow-up so this lead does not go cold.'}
+          </p>
+        ) : open.length === 0 && systemTask ? (
+          <div className="p-2.5 rounded-lg border border-amber-200 dark:border-amber-900/60 bg-amber-50/40 dark:bg-amber-950/20">
+            <div className="flex items-start gap-2">
+              <span className="text-sm leading-none mt-0.5" aria-hidden="true">📞</span>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-1.5">
+                  <span className="text-[10px] font-bold uppercase tracking-wide text-amber-700 dark:text-amber-300">
+                    {systemTask.badge}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-800 dark:text-slate-100 mt-0.5">{systemTask.note}</p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center justify-end gap-1.5 mt-2 pt-2 border-t border-amber-200/60 dark:border-amber-900/40">
+              <button
+                type="button"
+                disabled={systemBusy}
+                onClick={() => startAdd('task')}
+                className="flex items-center gap-1 px-2 py-1 rounded-md bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-[11px] sm:text-[10px] font-semibold hover:bg-slate-100 disabled:opacity-50 cursor-pointer"
+              >
+                <Calendar className="w-3 h-3" /> Schedule
+              </button>
+              <button
+                type="button"
+                disabled={systemBusy}
+                onClick={() => completeSystemTask('no_answer')}
+                className="flex items-center gap-1 px-2 py-1 rounded-md bg-amber-100/80 dark:bg-amber-900/40 text-amber-800 dark:text-amber-200 text-[11px] sm:text-[10px] font-semibold hover:bg-amber-200/80 disabled:opacity-50 cursor-pointer"
+              >
+                <PhoneOff className="w-3 h-3" /> No Answer
+              </button>
+              <button
+                type="button"
+                disabled={systemBusy}
+                onClick={() => completeSystemTask('done')}
+                className="flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-600 text-white text-[11px] sm:text-[10px] font-bold hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+              >
+                {systemBusy ? <Loader2 className="w-3 h-3 animate-spin" /> : <Check className="w-3 h-3" />} Done
+              </button>
+            </div>
+          </div>
         ) : (
           <ul className="space-y-1.5">
             {open.map((f) => {

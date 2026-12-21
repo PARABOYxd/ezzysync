@@ -71,14 +71,9 @@ async function createLead(tenantId, data, createdBy) {
     'note', null, createdBy || 'System'
   );
 
-  const websocketService = require('./websocketService');
   if (!row.assigned_to) {
-    getLeadPool(tenantId).then((poolLeads) => {
-      websocketService.broadcastToTenant(tenantId, {
-        type: 'LEAD_POOL_UPDATED',
-        count: poolLeads.length
-      });
-    }).catch(() => {});
+    const leadTransferService = require('./leadTransferService');
+    leadTransferService.broadcastPoolUpdated(tenantId).catch(() => {});
   }
 
   return rowToLead(row);
@@ -149,6 +144,9 @@ async function updateLead(tenantId, leadId, updates, updatedByUser) {
   }
   if (updates.nextFollowUpDate !== undefined) {
     updates = { ...updates, nextFollowUpDate: parseOptionalDate(updates.nextFollowUpDate, 'Next follow-up date') };
+  }
+  if (updates.batchId !== undefined) {
+    updates = { ...updates, batchId: updates.batchId ? String(updates.batchId).trim() : null };
   }
   const merged = { ...existing, ...updates };
   const updatedAt = new Date().toISOString();
@@ -286,6 +284,31 @@ async function updateLead(tenantId, leadId, updates, updatedByUser) {
     );
   }
 
+  try {
+    if (!updates.deleted && existing.id) {
+      const assignedChanged = updates.assignedTo !== undefined && updates.assignedTo !== existing.assignedTo;
+      const movedToClosedStage = stageChanged && ['Won', 'Lost'].includes(updates.stage);
+      if (assignedChanged) {
+        const leadTransferService = require('./leadTransferService');
+        const resolved = await leadTransferService.resolvePendingOnLeadStateChange(tenantId, existing.id, leadId, {
+          status: 'overridden',
+          actorName: updatedByUser || 'Admin',
+          note: `Reassigned directly to *${updates.assignedTo || 'Unassigned'}* by *${updatedByUser || 'Admin'}* — pending transfer cleared.`,
+        });
+        if (!resolved) {
+          await leadTransferService.broadcastPoolUpdated(tenantId);
+        }
+      } else if (movedToClosedStage) {
+        const leadTransferService = require('./leadTransferService');
+        await leadTransferService.resolvePendingOnLeadStateChange(tenantId, existing.id, leadId, {
+          status: 'cancelled',
+          actorName: updatedByUser || 'System',
+          note: `Pending transfer closed automatically because stage changed to *${updates.stage}*.`,
+        });
+      }
+    }
+  } catch (e) {}
+
   return rowToLead(row);
 }
 
@@ -300,6 +323,14 @@ async function softDeleteLead(tenantId, leadId, updatedByUser) {
     if (existing?.id) {
       const followUpRepository = require('../repositories/followUpRepository');
       await followUpRepository.cancelPendingFollowUpsForEntity(tenantId, { leadUuid: existing.id });
+      const leadTransferService = require('./leadTransferService');
+      const resolvedTransfer = await leadTransferService.resolvePendingOnLeadStateChange(tenantId, existing.id, leadId, {
+        status: 'cancelled',
+        actorName: updatedByUser || 'System',
+      });
+      if (!resolvedTransfer && !existing.assignedTo) {
+        await leadTransferService.broadcastPoolUpdated(tenantId);
+      }
       await query(
         `UPDATE whatsapp_chats SET lead_id = NULL, updated_at = now() WHERE tenant_id = $1 AND lead_id = $2`,
         [tenantId, existing.id]
@@ -331,6 +362,14 @@ async function markAsNotALead(tenantId, leadId, markedBy = '') {
   try {
     const followUpRepository = require('../repositories/followUpRepository');
     await followUpRepository.cancelPendingFollowUpsForEntity(tenantId, { leadUuid: existingRow.id });
+    const leadTransferService = require('./leadTransferService');
+    const resolvedTransfer = await leadTransferService.resolvePendingOnLeadStateChange(tenantId, existingRow.id, existingRow.lead_id, {
+      status: 'cancelled',
+      actorName: markedBy || 'System',
+    });
+    if (!resolvedTransfer && !existingRow.assigned_to) {
+      await leadTransferService.broadcastPoolUpdated(tenantId);
+    }
     const hotelRepository = require('../repositories/hotelRepository');
     await hotelRepository.deleteLeadHoldAllocations(tenantId, existingRow.id).catch(() => {});
 
@@ -382,6 +421,11 @@ async function listLeadsPaged(tenantId, params) {
   return { leads: result.leads.map(rowToLead), totalCount: result.totalCount };
 }
 
+async function listLeadsForExport(tenantId, params = {}) {
+  const rows = await leadRepository.listLeadsForExport({ ...params, tenantId });
+  return rows.map(rowToLead);
+}
+
 async function listLeadsForPipeline(tenantId, assignedTo) {
   const rows = await leadRepository.listLeadsForPipeline(tenantId, assignedTo);
   return rows.map(rowToLead);
@@ -391,10 +435,11 @@ async function getFollowUps(tenantId, leadId) {
   return leadRepository.listFollowUps(tenantId, leadId);
 }
 
-async function addFollowUp(tenantId, leadId, { note, activityType, nextFollowUpDate, createdBy }) {
+async function addFollowUp(tenantId, leadId, { note, activityType, nextFollowUpDate, createdBy, markDone = false }) {
   return leadRepository.insertFollowUp(
     tenantId, leadId, note, activityType,
-    parseOptionalDate(nextFollowUpDate, 'Next follow-up date'), createdBy
+    parseOptionalDate(nextFollowUpDate, 'Next follow-up date'), createdBy,
+    { markDone }
   );
 }
 
@@ -415,18 +460,44 @@ async function convertToBooking(tenantId, leadId, bookingExtras, actor) {
     throw err;
   }
 
+  const resolvedTrip = bookingExtras?.trip || bookingExtras?.interest || lead.interest || '';
+  const resolvedDeparture = bookingExtras?.departure || lead.departureDate || new Date().toISOString().slice(0, 10);
+  let effectiveBatchId = bookingExtras?.batchId !== undefined ? (bookingExtras.batchId || null) : (lead.batchId || null);
+
+  if (effectiveBatchId) {
+    const { rows: tbRows } = await query(
+      `SELECT id, trip_name, departure_date
+       FROM tour_batches
+       WHERE tenant_id = $1 AND id = $2 AND deleted = FALSE
+       LIMIT 1`,
+      [tenantId, effectiveBatchId]
+    );
+    const linkedBatch = tbRows[0];
+    const sameDate =
+      linkedBatch &&
+      String(resolvedDeparture).slice(0, 10) === String(linkedBatch.departure_date || '').slice(0, 10);
+    const sameTrip =
+      linkedBatch &&
+      String(resolvedTrip).trim().toLowerCase() === String(linkedBatch.trip_name || '').trim().toLowerCase();
+    if (!linkedBatch || !sameDate || !sameTrip) {
+      effectiveBatchId = null;
+    }
+  }
+
   const booking = await bookingService.createBooking(tenantId, {
     customerName: lead.customerName,
     email: lead.email,
     phone: lead.phone,
-    trip: bookingExtras?.trip || bookingExtras?.interest || lead.interest,
-    departure: bookingExtras?.departure || lead.departureDate || new Date().toISOString().slice(0, 10),
+    trip: resolvedTrip,
+    departure: resolvedDeparture,
     members: bookingExtras?.members || (lead.travelers ? Number(lead.travelers) : 1),
     pricePerPerson: bookingExtras?.pricePerPerson || 0,
+    sharingType: bookingExtras?.sharingType || 'Double',
     teamMember: lead.assignedTo,
     travelStatus: 'Booked',
     notes: `Converted from Lead #${leadId}.` + (lead.notes ? `\n${lead.notes}` : ''),
     ...bookingExtras,
+    batchId: effectiveBatchId,
   }, actor || 'System');
 
   await leadRepository.updateLead(
@@ -439,6 +510,7 @@ async function convertToBooking(tenantId, leadId, bookingExtras, actor) {
       interest: booking.trip || lead.interest,
       departureDate: booking.departure || lead.departureDate,
       travelers: Number(booking.members || lead.travelers || 1),
+      batchId: effectiveBatchId,
       stage: 'Won',
       convertedBookingId: booking.bookingId,
     },
@@ -481,6 +553,12 @@ async function convertToBooking(tenantId, leadId, bookingExtras, actor) {
         [booking.customerName.trim(), tenantId, lead.id, booking.id]
       );
     }
+    const leadTransferService = require('./leadTransferService');
+    await leadTransferService.resolvePendingOnLeadStateChange(tenantId, lead.id, leadId, {
+      status: 'cancelled',
+      actorName: actor || 'System',
+      note: 'Pending transfer closed automatically because lead converted to booking.',
+    });
     const websocketService = require('./websocketService');
     websocketService.broadcastToTenant(tenantId, {
       type: 'WHATSAPP_CHATS_UPDATED',
@@ -560,12 +638,16 @@ function hasLeadExtractionSignal(text, knownTitles = []) {
  * skips non-informative inbound messages when `latestMessage` has no signal.
  */
 async function autoFillFromConversation(tenantId, phone, conversationText, { latestMessage = '' } = {}) {
+  if (await leadRepository.isNonLeadPhone(tenantId, phone).catch(() => false)) {
+    return;
+  }
   let lead = await leadRepository.findByPhone(tenantId, phone);
   if (!lead) {
     try {
       const whatsappWebRepo = require('../repositories/whatsappWebRepository');
+      const savedName = await whatsappWebRepo.getSavedContactName(tenantId, phone).catch(() => '');
       const created = await whatsappWebRepo.createLeadFromWhatsapp(tenantId, {
-        customerName: 'WhatsApp Contact',
+        customerName: savedName || '',
         phone,
       });
       if (created?.id) {
@@ -671,6 +753,9 @@ async function autoFillFromConversation(tenantId, phone, conversationText, { lat
 
 /** Loads recent WhatsApp turns for a contact phone and runs auto-fill. */
 async function autoFillFromChatHistory(tenantId, phone, { latestMessage = '', limit = 12 } = {}) {
+  if (await leadRepository.isNonLeadPhone(tenantId, phone).catch(() => false)) {
+    return;
+  }
   const aiContextRepository = require('../repositories/aiContextRepository');
   const historyRows = await aiContextRepository.getChatHistoryByPhone(tenantId, phone, limit);
   const conversationText = historyRows
@@ -690,6 +775,7 @@ module.exports = {
   listNotALeads,
   restoreFromNotALead,
   listLeadsPaged,
+  listLeadsForExport,
   listLeadsForPipeline,
   getFollowUps,
   addFollowUp,

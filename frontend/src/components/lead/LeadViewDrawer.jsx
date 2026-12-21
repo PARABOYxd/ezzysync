@@ -8,7 +8,7 @@ import Button from '../ui/Button.jsx';
 import { LeadStageBadge } from '../common/StatusBadge.jsx';
 import * as leadService from '../../services/leadService';
 import QuickFollowUpChips from '../common/QuickFollowUpChips.jsx';
-import { Phone, MessageSquare, Mail, Calendar, FileText, User, Info, MapPin, Tag, UserCheck, Edit2, UserX } from 'lucide-react';
+import { Phone, MessageSquare, Mail, Calendar, FileText, User, Info, MapPin, Tag, UserCheck, Edit2, UserX, ArrowRightLeft, Ban, Check, Loader2 } from 'lucide-react';
 import { useToast } from '../../hooks/useToast.jsx';
 import { useAuth } from '../../hooks/useAuth.jsx';
 
@@ -40,7 +40,7 @@ function getActivityBg(type) {
   }
 }
 
-export default function LeadViewDrawer({ open, onClose, lead, onRefresh, onEdit, onNotALead }) {
+export default function LeadViewDrawer({ open, onClose, lead, onRefresh, onEdit, onNotALead, onTransfer }) {
   const { user } = useAuth();
   const isTeamMember = user?.role === 'TEAM_MEMBER';
   const toast = useToast();
@@ -53,6 +53,7 @@ export default function LeadViewDrawer({ open, onClose, lead, onRefresh, onEdit,
   const [nextDate, setNextDate] = useState('');
   const [dateError, setDateError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [transferBusy, setTransferBusy] = useState(false);
   const [leadDetails, setLeadDetails] = useState(null);
 
   const loadLogs = useCallback(async () => {
@@ -76,11 +77,13 @@ export default function LeadViewDrawer({ open, onClose, lead, onRefresh, onEdit,
 
   useEffect(() => {
     if (open && lead?.leadId) {
+      loadLogs();
       leadService.getLead(lead.leadId)
         .then((data) => setLeadDetails(data))
         .catch(() => setLeadDetails(lead));
     } else {
       setLeadDetails(null);
+      setFollowUps([]);
     }
   }, [open, lead?.leadId, loadLogs]);
 
@@ -181,6 +184,15 @@ export default function LeadViewDrawer({ open, onClose, lead, onRefresh, onEdit,
                   <Edit2 size={12} /> Edit
                 </button>
               )}
+              {onTransfer && !currentLead.pendingTransfer && !currentLead.convertedBookingId && !['Won', 'Lost'].includes(currentLead.stage) && (
+                <button
+                  type="button"
+                  onClick={() => onTransfer(currentLead)}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
+                >
+                  <ArrowRightLeft size={12} /> Transfer
+                </button>
+              )}
               {onNotALead && !currentLead.convertedBookingId && (
                 <button
                   type="button"
@@ -197,6 +209,86 @@ export default function LeadViewDrawer({ open, onClose, lead, onRefresh, onEdit,
               )}
             </div>
           </div>
+
+          {currentLead.pendingTransfer && (() => {
+            const pt = currentLead.pendingTransfer;
+            const meLower = String(user?.name || '').trim().toLowerCase();
+            const isSender = Boolean(meLower && pt.fromUserName?.trim().toLowerCase() === meLower);
+            const isAdmin = user?.role !== 'TEAM_MEMBER';
+            const refreshAll = async () => {
+              const updated = await leadService.getLead(currentLead.leadId).catch(() => null);
+              if (updated) setLeadDetails(updated);
+              await loadLogs();
+              window.dispatchEvent(new CustomEvent('lead-transfers:updated'));
+              onRefresh?.();
+            };
+            const handleAccept = async () => {
+              setTransferBusy(true);
+              try {
+                await leadService.acceptLeadTransfer(currentLead.leadId);
+                toast.success('Transfer accepted — lead is now assigned to you!');
+                await refreshAll();
+              } catch (err) {
+                toast.error(err?.response?.data?.message || 'Could not accept transfer.');
+              } finally {
+                setTransferBusy(false);
+              }
+            };
+            const handleCancel = async () => {
+              setTransferBusy(true);
+              try {
+                await leadService.cancelLeadTransfer(currentLead.leadId);
+                toast.success('Transfer request cancelled.');
+                await refreshAll();
+              } catch (err) {
+                toast.error(err?.response?.data?.message || 'Could not cancel transfer.');
+              } finally {
+                setTransferBusy(false);
+              }
+            };
+            return (
+              <div className="p-3 rounded-xl bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800/70 space-y-2 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
+                    <ArrowRightLeft size={13} /> Pending Transfer
+                  </span>
+                  <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-400">
+                    {pt.fromUserName || 'Owner'} &rarr; {pt.toUserName || 'Open Pool'}
+                  </span>
+                </div>
+                {pt.reason && <p className="text-slate-700 dark:text-zinc-300">&ldquo;{pt.reason}&rdquo;</p>}
+                {pt.declinedByTarget && (
+                  <p className="text-[11px] text-rose-600 dark:text-rose-400 font-medium">
+                    {pt.toUserName} declined{pt.declineReason ? `: "${pt.declineReason}"` : ''} — remains open in Pool.
+                  </p>
+                )}
+                <div className="flex items-center gap-2 pt-0.5">
+                  {!isSender && (
+                    <button
+                      type="button"
+                      disabled={transferBusy}
+                      onClick={handleAccept}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold disabled:opacity-50 cursor-pointer"
+                    >
+                      {transferBusy ? <Loader2 size={12} className="animate-spin" /> : <Check size={12} />}
+                      Accept Lead
+                    </button>
+                  )}
+                  {(isSender || isAdmin) && (
+                    <button
+                      type="button"
+                      disabled={transferBusy}
+                      onClick={handleCancel}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 hover:text-rose-600 text-[11px] font-semibold disabled:opacity-50 cursor-pointer"
+                    >
+                      <Ban size={11} />
+                      Cancel Request
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
 
           <div className="space-y-4">
             <h5 className="text-[10px] uppercase font-bold tracking-wider text-slate-400 flex items-center gap-1.5 border-b border-slate-100 pb-1.5">
@@ -388,7 +480,15 @@ export default function LeadViewDrawer({ open, onClose, lead, onRefresh, onEdit,
                         <span>{new Date(log.created_at).toLocaleDateString('en-IN')} &middot; {new Date(log.created_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</span>
                       </div>
                       <div className="bg-slate-50 border border-slate-200/70 rounded-xl p-3 text-xs text-slate-600 leading-relaxed shadow-sm">
-                        <p className="whitespace-pre-wrap">{log.note}</p>
+                        <p className="whitespace-pre-wrap">
+                          {String(log.note || '').split(/(\*[^*\n]+\*)/g).map((part, idx) =>
+                            part.startsWith('*') && part.endsWith('*') && part.length > 2 ? (
+                              <strong key={idx} className="font-semibold text-slate-800">{part.slice(1, -1)}</strong>
+                            ) : (
+                              <React.Fragment key={idx}>{part}</React.Fragment>
+                            )
+                          )}
+                        </p>
                       </div>
                     </div>
                   </div>

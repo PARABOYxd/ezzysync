@@ -1,6 +1,7 @@
 const DEFAULT_KEYS = [
   'companyName', 'companyLogoUrl', 'invoiceFooter', 'emailSenderName', 'whatsappNumber', 'gstNumber', 'address',
-  'invoiceAccentColor', 'invoiceLayout', 'invoiceTitle', 'invoiceShowGst', 'invoiceShowPaymentStatus', 'invoiceTerms', 'autoSendInvoice',
+  'invoiceAccentColor', 'invoiceLayout', 'invoiceTitle', 'invoiceShowGst', 'invoiceShowPaymentStatus', 'invoiceTerms',
+  'invoiceEmailSubject', 'invoiceEmailBody', 'invoiceWhatsappMessage', 'autoSendInvoice',
   'autoSendInvoiceEmail', 'autoSendInvoiceWhatsapp', 'autoRemindersEnabled',
   'whatsappPhoneNumberId', 'whatsappAccessToken', 'whatsappWabaId', 'whatsappBusinessId', 'whatsappAppSecret',
   'instagramUsername', 'instagramAccountId', 'instagramAccessToken', 'whatsappAiAutoReply', 'whatsappDefaultChatMode',
@@ -34,6 +35,9 @@ const COLUMN_MAP = {
   invoiceShowGst: 'invoice_show_gst',
   invoiceShowPaymentStatus: 'invoice_show_payment_status',
   invoiceTerms: 'invoice_terms',
+  invoiceEmailSubject: 'invoice_email_subject',
+  invoiceEmailBody: 'invoice_email_body',
+  invoiceWhatsappMessage: 'invoice_whatsapp_message',
   autoSendInvoice: 'auto_send_invoice',
   autoSendInvoiceEmail: 'auto_send_invoice_email',
   autoSendInvoiceWhatsapp: 'auto_send_invoice_whatsapp',
@@ -86,6 +90,9 @@ function rowToSettings(row, { includeSecrets = false } = {}) {
       obj[k] = val || 'INVOICE';
     } else if (k === 'invoiceTerms') {
       obj[k] = val || 'Amounts once paid are subject to cancellation & refund policy shared at the time of booking. Please carry a valid photo ID on the day of departure. For any queries, contact us.';
+    } else if (k === 'invoiceEmailSubject' || k === 'invoiceEmailBody' || k === 'invoiceWhatsappMessage') {
+      // Keep empty when unconfigured so UI & senders know to fall back to defaults
+      obj[k] = val || '';
     } else if (SECRET_KEYS.includes(k)) {
       // Never handed back to the browser. These are live credentials - a Meta
       // access token can send WhatsApp messages as the business, and the app
