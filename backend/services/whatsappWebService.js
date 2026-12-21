@@ -1452,14 +1452,29 @@ async function processInboundMessage(tenantId, { senderJid, altJid = null, sende
   // Auto-fill lead details (trip destination, travelers, dates, name, pickup)
   // in BOTH AI Mode and Human Mode. A lightweight pre-filter inside
   // autoFillFromConversation skips greetings/acks ("hi", "ok") at zero AI cost.
+  // Not awaited: the extraction is a model call that can take seconds, and
+  // inbound messages are handled one at a time, so waiting here would hold up
+  // every message behind it. Runs per customer in order, so two quick messages
+  // never update the same lead at once.
   if (messageText && messageText.trim().length > 1) {
-    try {
-      const leadService = require('./leadService');
-      await leadService.autoFillFromChatHistory(tenantId, senderPhone, { latestMessage: messageText });
-    } catch (fillErr) {
-      logger.warn({ err: fillErr }, '[WhatsApp Web] Lead auto-fill from conversation failed');
-    }
+    queueLeadAutoFill(tenantId, senderPhone, messageText);
   }
+}
+
+const autoFillChains = new Map();
+
+function queueLeadAutoFill(tenantId, senderPhone, messageText) {
+  const key = `${tenantId}:${senderPhone}`;
+  const run = () => require('./leadService')
+    .autoFillFromChatHistory(tenantId, senderPhone, { latestMessage: messageText })
+    .catch((fillErr) => {
+      logger.warn({ err: fillErr, tenantId }, '[WhatsApp Web] Lead auto-fill from conversation failed');
+    });
+  const next = (autoFillChains.get(key) || Promise.resolve()).then(run);
+  autoFillChains.set(key, next);
+  next.finally(() => {
+    if (autoFillChains.get(key) === next) autoFillChains.delete(key);
+  });
 }
 
 /**
