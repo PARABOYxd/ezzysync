@@ -141,6 +141,11 @@ export const whatsappWebService = {
     return res.data;
   },
 
+  sendStayPhotos: async (chatId, { hotelId, photoUrls, caption = '' }) => {
+    const res = await api.post(`/whatsapp-web/chats/${chatId}/send-stay-photos`, { hotelId, photoUrls, caption });
+    return res.data;
+  },
+
   startChat: async (phone, message = '', { createIfMissing = false } = {}) => {
     const res = await api.post('/whatsapp-web/start-chat', { phone, message, createIfMissing });
     return res.data;

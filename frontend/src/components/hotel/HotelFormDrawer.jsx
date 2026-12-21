@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, Trash2, Upload, X, Building2, Handshake, Sparkles } from 'lucide-react';
+import { Plus, Trash2, Upload, X, Building2, Handshake, Sparkles, Image as ImageIcon } from 'lucide-react';
 import Drawer from '../common/Drawer.jsx';
 import Input from '../ui/Input.jsx';
 import Select from '../ui/Select.jsx';
@@ -15,7 +15,6 @@ const emptyRoom = () => ({
   unitLabelsText: '',
   costPrice: '',
   sellingPrice: '',
-  imageUrls: [],
 });
 
 const emptyContact = () => ({ name: '', phone: '', email: '', role: 'Sales' });
@@ -28,9 +27,10 @@ export default function HotelFormDrawer({ open, onClose, hotel, onSaved }) {
   const [rating, setRating] = useState('3 Star');
   const [address, setAddress] = useState('');
   const [description, setDescription] = useState('');
+  const [galleryImages, setGalleryImages] = useState([]);
+  const [uploadingGallery, setUploadingGallery] = useState(false);
   const [rooms, setRooms] = useState([emptyRoom()]);
   const [contacts, setContacts] = useState([emptyContact()]);
-  const [uploadingRoomIdx, setUploadingRoomIdx] = useState(null);
   const [saving, setSaving] = useState(false);
   const toast = useToast();
 
@@ -43,6 +43,11 @@ export default function HotelFormDrawer({ open, onClose, hotel, onSaved }) {
       setRating(hotel.rating || '3 Star');
       setAddress(hotel.address || '');
       setDescription(hotel.description || '');
+      const legacyRoomPhotos = (hotel.rooms_and_rates || []).flatMap((r) =>
+        Array.isArray(r?.imageUrls) ? r.imageUrls : r?.imageUrl ? [r.imageUrl] : []
+      );
+      const mergedGallery = [...new Set([...(Array.isArray(hotel.gallery_images) ? hotel.gallery_images : []), ...legacyRoomPhotos])];
+      setGalleryImages(mergedGallery);
       setRooms(
         hotel.rooms_and_rates?.length
           ? hotel.rooms_and_rates.map((r) => ({
@@ -53,7 +58,6 @@ export default function HotelFormDrawer({ open, onClose, hotel, onSaved }) {
               unitLabelsText: Array.isArray(r.unitLabels) ? r.unitLabels.join(', ') : '',
               costPrice: r.costPrice ?? '',
               sellingPrice: r.sellingPrice ?? '',
-              imageUrls: Array.isArray(r.imageUrls) ? r.imageUrls : (r.imageUrl ? [r.imageUrl] : []),
             }))
           : [emptyRoom()]
       );
@@ -71,6 +75,7 @@ export default function HotelFormDrawer({ open, onClose, hotel, onSaved }) {
       setRating('3 Star');
       setAddress('');
       setDescription('');
+      setGalleryImages([]);
       setRooms([emptyRoom()]);
       setContacts([emptyContact()]);
     }
@@ -88,19 +93,18 @@ export default function HotelFormDrawer({ open, onClose, hotel, onSaved }) {
     handleRoomChange(idx, 'unitLabelsText', labels.join(', '));
   };
 
-  const handleRoomImagesUpload = async (idx, fileList) => {
+  const handleGalleryUpload = async (fileList) => {
     const files = Array.from(fileList || []).filter(Boolean);
     if (files.length === 0) return;
 
-    const existing = rooms[idx]?.imageUrls || [];
-    const remainingSlots = Math.max(0, 6 - existing.length);
+    const remainingSlots = Math.max(0, 20 - galleryImages.length);
     if (remainingSlots === 0) {
-      toast.warning('Maximum 6 photos allowed per room category.');
+      toast.warning('Maximum 20 photos allowed per hotel gallery.');
       return;
     }
 
     const toUpload = files.slice(0, remainingSlots);
-    setUploadingRoomIdx(idx);
+    setUploadingGallery(true);
     try {
       const uploaded = [];
       for (const f of toUpload) {
@@ -112,24 +116,18 @@ export default function HotelFormDrawer({ open, onClose, hotel, onSaved }) {
         if (url) uploaded.push(url);
       }
       if (uploaded.length > 0) {
-        setRooms((prev) =>
-          prev.map((r, i) => (i === idx ? { ...r, imageUrls: [...(r.imageUrls || []), ...uploaded] } : r))
-        );
-        toast.success(`${uploaded.length} room photo${uploaded.length > 1 ? 's' : ''} uploaded.`);
+        setGalleryImages((prev) => [...new Set([...prev, ...uploaded])].slice(0, 20));
+        toast.success(`${uploaded.length} stay photo${uploaded.length > 1 ? 's' : ''} added to gallery.`);
       }
     } catch {
-      toast.error('Failed to upload room image.');
+      toast.error('Failed to upload stay photos.');
     } finally {
-      setUploadingRoomIdx(null);
+      setUploadingGallery(false);
     }
   };
 
-  const removeRoomImage = (roomIdx, imgIdx) => {
-    setRooms((prev) =>
-      prev.map((r, i) =>
-        i === roomIdx ? { ...r, imageUrls: (r.imageUrls || []).filter((_, j) => j !== imgIdx) } : r
-      )
-    );
+  const removeGalleryImage = (imgIdx) => {
+    setGalleryImages((prev) => prev.filter((_, j) => j !== imgIdx));
   };
 
   const handleContactChange = (idx, field, value) => {
@@ -156,7 +154,6 @@ export default function HotelFormDrawer({ open, onClose, hotel, onSaved }) {
           .filter(Boolean),
         costPrice: Math.max(0, Number(r.costPrice || 0) || 0),
         sellingPrice: Math.max(0, Number(r.sellingPrice || 0) || 0),
-        imageUrls: r.imageUrls || [],
       }));
 
     const payload = {
@@ -168,6 +165,7 @@ export default function HotelFormDrawer({ open, onClose, hotel, onSaved }) {
       propertyType,
       contactPerson: contacts[0]?.name || '',
       contactPhone: contacts[0]?.phone || '',
+      galleryImages,
       roomsAndRates: cleanedRooms,
       contacts: contacts.filter((c) => c.name.trim() !== ''),
     };
@@ -332,17 +330,73 @@ export default function HotelFormDrawer({ open, onClose, hotel, onSaved }) {
           </div>
         </div>
 
-        {/* Room Categories, Inventory, Rates & Photos */}
+        {/* Hotel Stay Gallery (Native 1-Time R2 Upload shared to WhatsApp Live Chat) */}
+        <div className="space-y-3 border-t border-slate-100 dark:border-zinc-800 pt-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
+                <ImageIcon size={13} className="text-brand-600" />
+                <span>Stay Gallery ({galleryImages.length}/20)</span>
+              </h4>
+              <p className="text-[11px] text-slate-400">
+                Upload property &amp; room photos once — reuse anytime on WhatsApp without duplicate storage.
+              </p>
+            </div>
+            <label
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold transition ${
+                uploadingGallery
+                  ? 'border-slate-200 text-slate-400 cursor-wait'
+                  : 'border-brand-500 text-brand-600 bg-white dark:bg-zinc-900 hover:bg-brand-50 dark:hover:bg-brand-950/30 cursor-pointer'
+              }`}
+            >
+              <Upload size={13} />
+              <span>{uploadingGallery ? 'Uploading...' : 'Add Photos'}</span>
+              <input
+                type="file"
+                accept="image/*"
+                multiple
+                className="hidden"
+                disabled={uploadingGallery}
+                onChange={(e) => {
+                  handleGalleryUpload(e.target.files);
+                  e.target.value = '';
+                }}
+              />
+            </label>
+          </div>
+          {galleryImages.length > 0 && (
+            <div className="flex flex-wrap gap-2">
+              {galleryImages.map((url, imgIdx) => (
+                <div
+                  key={`${url}-${imgIdx}`}
+                  className="relative w-16 h-16 sm:w-20 sm:h-20 rounded-xl overflow-hidden border border-slate-200 dark:border-zinc-700 bg-white group"
+                >
+                  <img src={url} alt={`Stay photo ${imgIdx + 1}`} className="w-full h-full object-cover" />
+                  <button
+                    type="button"
+                    onClick={() => removeGalleryImage(imgIdx)}
+                    className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/75 text-white flex items-center justify-center opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition cursor-pointer"
+                    title="Remove photo"
+                  >
+                    <X size={11} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Room Categories, Inventory & Rates */}
         <div className="space-y-3 border-t border-slate-100 dark:border-zinc-800 pt-4">
           <div className="flex justify-between items-center">
             <div>
               <h4 className="text-xs font-bold text-slate-500 uppercase tracking-wider">
-                Room Types, Inventory & Photos
+                Room Types &amp; Inventory
               </h4>
               <p className="text-[11px] text-slate-400">
                 {isOwn
                   ? 'Add rooms, count, operating cost vs rack rate, and optional room numbers.'
-                  : 'Add vendor room categories, photos, contracted cost, and selling rate.'}
+                  : 'Add vendor room categories, contracted cost, and selling rate.'}
               </p>
             </div>
             <button
@@ -446,55 +500,6 @@ export default function HotelFormDrawer({ open, onClose, hotel, onSaved }) {
                   )}
                 </div>
 
-                {/* Room Photos Uploader */}
-                <div className="space-y-1.5 pt-1">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
-                      Room Photos ({(room.imageUrls || []).length}/6)
-                    </span>
-                    <label
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition ${
-                        uploadingRoomIdx === idx
-                          ? 'border-slate-200 text-slate-400 cursor-wait'
-                          : 'border-brand-500 text-brand-600 bg-white dark:bg-zinc-900 hover:bg-brand-50 dark:hover:bg-brand-950/30 cursor-pointer'
-                      }`}
-                    >
-                      <Upload size={12} />
-                      <span>{uploadingRoomIdx === idx ? 'Uploading...' : 'Add Photos'}</span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        multiple
-                        className="hidden"
-                        disabled={uploadingRoomIdx === idx}
-                        onChange={(e) => {
-                          handleRoomImagesUpload(idx, e.target.files);
-                          e.target.value = '';
-                        }}
-                      />
-                    </label>
-                  </div>
-                  {(room.imageUrls || []).length > 0 && (
-                    <div className="flex flex-wrap gap-2 pt-1">
-                      {room.imageUrls.map((url, imgIdx) => (
-                        <div
-                          key={imgIdx}
-                          className="relative w-16 h-16 rounded-lg overflow-hidden border border-slate-200 dark:border-zinc-700 bg-white group"
-                        >
-                          <img src={url} alt={`${room.roomType} ${imgIdx + 1}`} className="w-full h-full object-cover" />
-                          <button
-                            type="button"
-                            onClick={() => removeRoomImage(idx, imgIdx)}
-                            className="absolute top-0.5 right-0.5 w-5 h-5 rounded-full bg-black/70 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition"
-                            title="Remove photo"
-                          >
-                            <X size={11} />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
               </div>
             ))}
           </div>
@@ -504,7 +509,7 @@ export default function HotelFormDrawer({ open, onClose, hotel, onSaved }) {
           <Button type="button" variant="secondary" onClick={onClose} disabled={saving}>
             Cancel
           </Button>
-          <Button type="submit" disabled={saving || uploadingRoomIdx !== null}>
+          <Button type="submit" disabled={saving || uploadingGallery}>
             {saving ? 'Saving...' : isEdit ? 'Save Changes' : 'Add Property'}
           </Button>
         </div>

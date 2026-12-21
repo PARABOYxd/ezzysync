@@ -6,6 +6,7 @@ const whatsappSendService = require('../services/whatsappSendService');
 const templateRepo = require('../repositories/whatsappTemplateRepository');
 const itineraryPdfService = require('../services/itineraryPdfService');
 const aiService = require('../services/aiService');
+const hotelRepository = require('../repositories/hotelRepository');
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -758,6 +759,74 @@ async function markChatUnread(req, res, next) {
   }
 }
 
+async function sendStayPhotos(req, res, next) {
+  try {
+    const { chatId } = req.params;
+    const { hotelId, photoUrls, caption = '' } = req.body || {};
+
+    if (!hotelId || !Array.isArray(photoUrls) || photoUrls.length === 0) {
+      return res.status(400).json({ message: 'Please select a hotel and at least one stay photo.' });
+    }
+
+    const chat = await whatsappWebRepository.findChatById(req.user.tenantId, chatId);
+    if (!chat) return res.status(404).json({ message: 'Chat not found' });
+
+    await whatsappSendService.assertReadyToSend(req.user.tenantId, chat);
+
+    const hotel = await hotelRepository.getHotelById(req.user.tenantId, hotelId);
+    if (!hotel) return res.status(404).json({ message: 'Hotel not found.' });
+
+    const allowedUrls = new Set([
+      ...(Array.isArray(hotel.gallery_images) ? hotel.gallery_images : []),
+      ...(Array.isArray(hotel.rooms_and_rates)
+        ? hotel.rooms_and_rates.flatMap((r) => (Array.isArray(r?.imageUrls) ? r.imageUrls : []))
+        : []),
+    ]);
+
+    const selected = [...new Set(photoUrls.map((u) => String(u || '').trim()))]
+      .filter((u) => u && allowedUrls.has(u))
+      .slice(0, 15);
+
+    if (selected.length === 0) {
+      return res.status(400).json({ message: 'Selected photos do not belong to this hotel.' });
+    }
+
+    const cleanCaption = String(caption || '').trim();
+    const safeSlug = String(hotel.name || 'stay').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 24) || 'stay';
+    const results = [];
+
+    for (let i = 0; i < selected.length; i += 1) {
+      const url = selected[i];
+      const loaded = await r2Service.readStoredBuffer(url);
+      if (!loaded?.buffer) {
+        return res.status(502).json({ message: `Could not load stay photo #${i + 1} from storage.` });
+      }
+      if (i > 0) {
+        await new Promise((resolve) => setTimeout(resolve, 650));
+      }
+      const mime = String(loaded.contentType || 'image/jpeg').split(';')[0].trim();
+      const ext = mime.includes('png') ? 'png' : mime.includes('webp') ? 'webp' : 'jpg';
+      // Pass storedMediaRef so whatsappSendService/whatsappWebService reuses the
+      // single master R2 object instead of uploading duplicate copies per customer.
+      results.push(
+        await whatsappSendService.sendText(req.user.tenantId, {
+          chat,
+          userId: req.user.userId,
+          messageText: i === 0 ? cleanCaption : '',
+          mediaBuffer: loaded.buffer,
+          fileName: `${safeSlug}-${i + 1}.${ext}`,
+          mimeType: mime,
+          storedMediaRef: url,
+        })
+      );
+    }
+
+    res.json({ success: true, sent: results.length, results });
+  } catch (err) {
+    next(err);
+  }
+}
+
 module.exports = {
   setAiForAllChats,
   getConnectionOverview,
@@ -787,4 +856,5 @@ module.exports = {
   deleteChat,
   addChatFollowUp,
   getChatFollowUps,
+  sendStayPhotos,
 };
