@@ -151,6 +151,20 @@ function writeLocal(baseDir, key, buffer) {
  * @returns {Promise<string>} - Public URL
  */
 async function uploadFile(fileBuffer, originalName, mimeType, subFolder = '') {
+  // Public files are served by extension from /uploads, so the extension must
+  // never come from the caller's file name: "page.html" sent as a PDF would
+  // otherwise be served as HTML from the API's origin. Images are re-encoded
+  // to JPEG below; the only other public type is a PDF, checked by its bytes.
+  const isImage = String(mimeType || '').startsWith('image/');
+  if (!isImage) {
+    const isPdf = Buffer.isBuffer(fileBuffer) && fileBuffer.subarray(0, 5).toString('latin1') === '%PDF-';
+    if (mimeType !== 'application/pdf' || !isPdf) {
+      const err = new Error('Only image and PDF files are allowed.');
+      err.status = 400;
+      throw err;
+    }
+    originalName = 'document.pdf';
+  }
   const { buffer, mime, key } = await prepareUpload(fileBuffer, originalName, mimeType, subFolder);
 
   if (isR2Configured && s3Client) {
