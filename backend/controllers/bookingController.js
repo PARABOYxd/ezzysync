@@ -161,7 +161,7 @@ async function listFollowUps(req, res, next) {
 
 async function createFollowUp(req, res, next) {
   try {
-    const { note, activityType, nextFollowUpDate } = req.body;
+    const { note, activityType, nextFollowUpDate, markDone } = req.body;
     if (!note) {
       return res.status(400).json({ message: 'Note content is required.' });
     }
@@ -170,6 +170,7 @@ async function createFollowUp(req, res, next) {
       activityType: activityType || 'note',
       nextFollowUpDate,
       createdBy: req.user.name,
+      markDone: Boolean(markDone),
     });
     
     await auditService.logAction(req, 'CREATE_FOLLOW_UP_LOG', { bookingId: req.params.id, activityType });

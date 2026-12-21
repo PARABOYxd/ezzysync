@@ -216,10 +216,10 @@ async function listFollowUps(req, res, next) {
 
 async function createFollowUp(req, res, next) {
   try {
-    const { note, activityType, nextFollowUpDate } = req.body;
+    const { note, activityType, nextFollowUpDate, markDone } = req.body;
     if (!note) return res.status(400).json({ message: 'Note content is required.' });
     const log = await leadService.addFollowUp(req.user.tenantId, req.params.id, {
-      note, activityType: activityType || 'note', nextFollowUpDate, createdBy: req.user.name,
+      note, activityType: activityType || 'note', nextFollowUpDate, createdBy: req.user.name, markDone: Boolean(markDone),
     });
     await auditService.logAction(req, 'CREATE_LEAD_FOLLOW_UP_LOG', { leadId: req.params.id, activityType });
     res.status(201).json({ followUp: log });

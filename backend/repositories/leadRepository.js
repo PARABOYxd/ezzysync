@@ -363,7 +363,7 @@ async function listFollowUps(tenantId, leadIdText) {
   return rows;
 }
 
-async function insertFollowUp(tenantId, leadIdText, note, activityType, nextFollowUpDate, createdBy) {
+async function insertFollowUp(tenantId, leadIdText, note, activityType, nextFollowUpDate, createdBy, { markDone = false } = {}) {
   const { rows: lRows } = await query(
     `SELECT id FROM leads WHERE tenant_id = $1 AND lead_id = $2 AND deleted IS NOT TRUE`,
     [tenantId, leadIdText]
@@ -382,11 +382,12 @@ async function insertFollowUp(tenantId, leadIdText, note, activityType, nextFoll
     await followUpRepository.supersedePendingScheduledFollowUps(tenantId, { leadUuid });
   }
 
+  const isDone = Boolean(markDone && !nextFollowUpDate);
   const { rows: fRows } = await query(
-    `INSERT INTO follow_up_logs (tenant_id, lead_id, note, activity_type, next_follow_up_date, created_by)
-     VALUES ($1, $2, $3, $4, $5, $6)
+    `INSERT INTO follow_up_logs (tenant_id, lead_id, note, activity_type, next_follow_up_date, created_by, status, completed_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
      RETURNING *`,
-    [tenantId, leadUuid, note, activityType, nextFollowUpDate || null, createdBy || '']
+    [tenantId, leadUuid, note, activityType, nextFollowUpDate || null, createdBy || '', isDone ? 'done' : 'pending', isDone ? new Date().toISOString() : null]
   );
 
   if (nextFollowUpDate) {

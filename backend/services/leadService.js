@@ -435,10 +435,11 @@ async function getFollowUps(tenantId, leadId) {
   return leadRepository.listFollowUps(tenantId, leadId);
 }
 
-async function addFollowUp(tenantId, leadId, { note, activityType, nextFollowUpDate, createdBy }) {
+async function addFollowUp(tenantId, leadId, { note, activityType, nextFollowUpDate, createdBy, markDone = false }) {
   return leadRepository.insertFollowUp(
     tenantId, leadId, note, activityType,
-    parseOptionalDate(nextFollowUpDate, 'Next follow-up date'), createdBy
+    parseOptionalDate(nextFollowUpDate, 'Next follow-up date'), createdBy,
+    { markDone }
   );
 }
 
