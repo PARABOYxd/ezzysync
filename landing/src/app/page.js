@@ -95,20 +95,20 @@ export default function Home() {
       "offers": {
         "@type": "AggregateOffer",
         "priceCurrency": "INR",
-        "lowPrice": PLAN_PRICE_RUPEES.SOLO,
-        "highPrice": PLAN_PRICE_RUPEES.PRO,
+        "lowPrice": PLAN_PRICE_RUPEES.STARTER,
+        "highPrice": PLAN_PRICE_RUPEES.GROWTH,
         "offerCount": "2",
         "offers": [
           {
             "@type": "Offer",
-            "name": "Solo Agent Plan",
-            "price": PLAN_PRICE_RUPEES.SOLO,
+            "name": "Starter Plan",
+            "price": PLAN_PRICE_RUPEES.STARTER,
             "priceCurrency": "INR"
           },
           {
             "@type": "Offer",
-            "name": "Agency Growth Pro Plan",
-            "price": PLAN_PRICE_RUPEES.PRO,
+            "name": "Growth Plan",
+            "price": PLAN_PRICE_RUPEES.GROWTH,
             "priceCurrency": "INR"
           }
         ]

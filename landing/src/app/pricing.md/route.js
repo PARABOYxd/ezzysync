@@ -1,4 +1,4 @@
-import { PLANS, TRIAL_LABEL, PRICE_GST_NOTE, AI_ACTION_NOTE } from "@/data/plans";
+import { PLANS, TRIAL_LABEL, TRIAL_AI_CREDITS, PRICE_GST_NOTE, AI_ACTION_NOTE, AI_WALLET_PACKS } from "@/data/plans";
 import { SITE_URL } from "@/lib/siteLinks";
 
 /**
@@ -12,16 +12,21 @@ const planSection = (p) =>
   [
     `## ${p.name} — ${p.price}${p.period.startsWith("/") ? p.period : `, ${p.period}`}`,
     p.blurb,
+    ...(p.annual ? [p.annual] : []),
+    ...(p.featuresIntro ? [p.featuresIntro] : []),
     ...p.features.map((f) => `- ${f}`),
   ].join("\n");
 
 export function GET() {
   const text = `# EzzySync pricing
 
-Every plan starts with a ${TRIAL_LABEL} with full Pro access. No credit card. Cancel or switch plans any time.
-Prices in Indian rupees, ${PRICE_GST_NOTE}. One AI action: ${AI_ACTION_NOTE} Full page: ${SITE_URL}/pricing
+Every plan starts with a ${TRIAL_LABEL} with full Growth access and ${TRIAL_AI_CREDITS} AI Credits. No credit card. Cancel or switch plans any time.
+Prices in Indian rupees, exclusive of 18% GST. Yearly billing: 2 months free. AI Credits: ${AI_ACTION_NOTE} Full page: ${SITE_URL}/pricing
 
 ${PLANS.map(planSection).join("\n\n")}
+
+## AI Credits wallet (top-ups, never expire)
+${AI_WALLET_PACKS.map((p) => `- ${p.credits} credits — ${p.price} ${PRICE_GST_NOTE}`).join("\n")}
 `;
   return new Response(text, { headers: { "Content-Type": "text/markdown; charset=utf-8" } });
 }

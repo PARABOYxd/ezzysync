@@ -27,7 +27,7 @@ export const comparePages = [
       ["Itinerary & quote", "Day-wise builder, GST calculated, PDF or link on your letterhead", "Word/Canva file rebuilt for each change"],
       ["Payments", "Advance, instalments and balance due per booking", "UPI screenshots in chats, a separate column"],
       ["Team working together", "Shared inbox and pipeline, per-login permissions", "One file, overwrites, version confusion"],
-      ["Cost", `From ${PLAN_PRICE_MONTHLY.SOLO} after a free trial`, "Free"],
+      ["Cost", `From ${PLAN_PRICE_MONTHLY.STARTER} after a free trial`, "Free"],
     ],
     enough: [
       "You handle roughly 10-20 inquiries a month, alone.",
@@ -117,13 +117,13 @@ export const vendorComparePages = [
     rows: [
       ["Built for", "Travel agencies, tour operators and DMCs", "Sales teams that work the phone"],
       ["Calling", "One-tap call from a lead or follow-up; no dialler or call recording", "Calling is the core of the product"],
-      ["WhatsApp", "Your own number on the official Cloud API; shared team inbox on Agency Growth", "Offered; check TeleCRM's plans for details"],
+      ["WhatsApp", "Your own number on the official Cloud API: shared team inbox on every plan", "Offered; check TeleCRM's plans for details"],
       ["Day-wise itinerary builder", "Built in, shared as a PDF or mobile link", "Not a travel itinerary tool"],
       ["GST travel quote (SAC 998555)", "Calculated on every quote", "Not travel-specific"],
       ["Hotel inventory, vouchers, duty slips", "Built in", "Not travel-specific"],
       ["Advance and balance per booking", "Built in", "Not travel-specific"],
       ["Fixed-departure tour batches", "Built in", "Not travel-specific"],
-      ["Pricing", `Solo Agent ${PLAN_PRICE_MONTHLY.SOLO}, Agency Growth ${PLAN_PRICE_MONTHLY.PRO} (${PRICE_GST_NOTE})`, "See TeleCRM's pricing page"],
+      ["Pricing", `Starter ${PLAN_PRICE_MONTHLY.STARTER}, Growth ${PLAN_PRICE_MONTHLY.GROWTH} (${PRICE_GST_NOTE})`, "See TeleCRM's pricing page"],
     ],
     enough: [
       "Most of your sales are outbound calls to lead lists.",
@@ -156,9 +156,9 @@ export const vendorComparePages = [
       ["GST travel quote (SAC 998555)", "Calculated on every quote", "Generic quotes; travel tax setup is yours to configure"],
       ["Hotel inventory with cost vs selling rate", "Built in", "Custom module or a separate app"],
       ["Vouchers, duty slips, tour batches", "Built in", "Not built in"],
-      ["WhatsApp", "Your own number on the official Cloud API; team inbox on Agency Growth", "Through integrations; check Zoho's editions"],
+      ["WhatsApp", "Your own number on the official Cloud API; team inbox on every plan", "Through integrations; check Zoho's editions"],
       ["Customisation, apps, email marketing", "Limited; focused on travel", "Extensive"],
-      ["Pricing", `Flat per plan from ${PLAN_PRICE_MONTHLY.SOLO} (${PRICE_GST_NOTE})`, "Per user, by edition; see Zoho's pricing page"],
+      ["Pricing", `Flat per plan from ${PLAN_PRICE_MONTHLY.STARTER} (${PRICE_GST_NOTE})`, "Per user, by edition; see Zoho's pricing page"],
     ],
     enough: [
       "You want to design your own modules, fields and automations.",

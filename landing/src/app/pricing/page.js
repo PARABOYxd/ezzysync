@@ -12,7 +12,7 @@ import { withSeo } from "@/lib/seoOverrides";
 
 export const metadata = withSeo("/pricing", {
   title: "Travel CRM Pricing — EzzySync Plans & Free Trial",
-  description: `EzzySync pricing: ${TRIAL_LABEL} with full Agency Growth access, then a Solo Agent plan, an Agency Growth plan, or custom Enterprise pricing.`,
+  description: `EzzySync pricing: ${TRIAL_LABEL} with full Growth access, then Starter (3 users), Growth (10 users) or Enterprise. Yearly: 2 months free.`,
   alternates: {
     canonical: "/pricing",
   },
@@ -22,7 +22,7 @@ export const metadata = withSeo("/pricing", {
   },
   openGraph: {
     title: "Travel CRM Pricing — EzzySync Plans & Free Trial",
-    description: `EzzySync pricing: ${TRIAL_LABEL} with full Agency Growth access, then a Solo Agent plan, an Agency Growth plan, or custom Enterprise pricing.`,
+    description: `EzzySync pricing: ${TRIAL_LABEL} with full Growth access, then Starter (3 users), Growth (10 users) or Enterprise. Yearly: 2 months free.`,
     url: "https://www.ezzysync.com/pricing",
     siteName: "EzzySync Travel CRM",
     locale: "en_IN",
@@ -31,7 +31,7 @@ export const metadata = withSeo("/pricing", {
   twitter: {
     card: "summary_large_image",
     title: "Travel CRM Pricing — EzzySync Plans & Free Trial",
-    description: `EzzySync pricing: ${TRIAL_LABEL} with full Agency Growth access, then a Solo Agent plan, an Agency Growth plan, or custom Enterprise pricing.`,
+    description: `EzzySync pricing: ${TRIAL_LABEL} with full Growth access, then Starter (3 users), Growth (10 users) or Enterprise. Yearly: 2 months free.`,
   },
 });
 
@@ -39,8 +39,8 @@ export default function PricingPage() {
   const crmUrl = getCrmUrl();
   const pricingFaqs = faqData.filter((item) => item.category === "pricing");
   const pricedOffers = [
-    { name: PLANS[0].name, price: PLAN_PRICE_RUPEES.SOLO },
-    { name: PLANS[1].name, price: PLAN_PRICE_RUPEES.PRO },
+    { name: PLANS[0].name, price: PLAN_PRICE_RUPEES.STARTER },
+    { name: PLANS[1].name, price: PLAN_PRICE_RUPEES.GROWTH },
   ].map(({ name, price }) => ({
     "@type": "Offer",
     "name": name,
@@ -49,12 +49,12 @@ export default function PricingPage() {
     "priceCurrency": "INR",
     "availability": "https://schema.org/InStock",
     "category": "subscription",
-    "description": `${name}: ₹${Number(price).toLocaleString("en-IN")} a month, ${PRICE_GST_NOTE}.`,
+    "description": `${name}: ₹${Number(price).toLocaleString("en-IN")} a month ${PRICE_GST_NOTE}.`,
     "priceSpecification": {
       "@type": "UnitPriceSpecification",
       "price": price,
       "priceCurrency": "INR",
-      "valueAddedTaxIncluded": true,
+      "valueAddedTaxIncluded": false,
       "unitCode": "MON",
       "referenceQuantity": { "@type": "QuantitativeValue", "value": 1, "unitCode": "MON" },
     },
@@ -78,7 +78,7 @@ export default function PricingPage() {
       "applicationCategory": "BusinessApplication",
       "operatingSystem": "Web",
       "url": "https://www.ezzysync.com/pricing",
-      "description": `Travel CRM for Indian agencies and tour operators. ${TRIAL_LABEL}, then Solo Agent or Agency Growth, billed monthly in INR, ${PRICE_GST_NOTE}.`,
+      "description": `Travel CRM for Indian agencies and tour operators. ${TRIAL_LABEL}, then Starter or Growth, billed monthly or yearly in INR, exclusive of 18% GST.`,
       // Built from the same PLANS/PLAN_PRICE_RUPEES the cards render, so the
       // structured data always matches the visible prices. Enterprise has no
       // public price, so it is not listed as an Offer (a "0" price would read
@@ -86,8 +86,8 @@ export default function PricingPage() {
       "offers": {
         "@type": "AggregateOffer",
         "priceCurrency": "INR",
-        "lowPrice": PLAN_PRICE_RUPEES.SOLO,
-        "highPrice": PLAN_PRICE_RUPEES.PRO,
+        "lowPrice": PLAN_PRICE_RUPEES.STARTER,
+        "highPrice": PLAN_PRICE_RUPEES.GROWTH,
         "offerCount": String(pricedOffers.length),
         "offers": pricedOffers,
       },
@@ -117,7 +117,7 @@ export default function PricingPage() {
         <PageHero
           label="Pricing"
           title="Travel CRM pricing for every agency size"
-          intro={`Try everything free for ${TRIAL_DAYS} days with ${TRIAL_AI_CREDITS} AI Credits included, then pick the plan that fits your booking volume. Top up your AI Wallet anytime—credits never expire.`}
+          intro={`Try everything in Growth free for ${TRIAL_DAYS} days with ${TRIAL_AI_CREDITS} AI Credits included, then pick the plan that fits your team. Pay yearly and get 2 months free. Top up your AI Wallet anytime: wallet credits never expire.`}
           facts={[TRIAL_LABEL, `${TRIAL_AI_CREDITS} AI Credits included`, "No card required"]}
           actions={
             <a href={`${crmUrl}/register`} className={heroPrimaryClass}>
