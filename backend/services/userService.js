@@ -1,6 +1,7 @@
 const bcrypt = require('bcryptjs');
 const userRepository = require('../repositories/userRepository');
 const refreshTokenRepository = require('../repositories/refreshTokenRepository');
+const otpService = require('./otpService');
 const settingsRepository = require('../repositories/settingsRepository');
 const { rowToUser } = require('../models/userSchema');
 const { sanitizePermissions } = require('../config/permissions');
@@ -109,26 +110,34 @@ async function verifyPassword(user, plainPassword) {
 }
 
 async function setResetOTP(email, otp, expiryISOString) {
-  return userRepository.updateUserOTP(email, otp, expiryISOString);
+  return userRepository.updateUserOTP(email, otpService.resetOtpDigest(email, otp), expiryISOString);
 }
 
 async function resetPasswordWithOTP(email, otp, newPassword) {
-  const user = await findUserByEmail(email);
-  if (!user) {
-    const err = new Error('No account found for this email.');
-    err.status = 404;
-    throw err;
-  }
-
-  const isExpired = !user.resetOTPExpiry || new Date(user.resetOTPExpiry) < new Date();
-  if (!user.resetOTP || user.resetOTP !== otp || isExpired) {
+  // One answer for every failure, including an unknown email: a different
+  // reply would tell a caller which addresses have accounts.
+  const invalid = () => {
     const err = new Error('Invalid or expired OTP.');
     err.status = 400;
-    throw err;
+    return err;
+  };
+
+  const user = await findUserByEmail(email);
+  if (!user) throw invalid();
+
+  const isExpired = !user.resetOTPExpiry || new Date(user.resetOTPExpiry) < new Date();
+  if (!user.resetOTP || isExpired) throw invalid();
+
+  if (!otpService.resetOtpMatches(email, String(otp || ''), user.resetOTP)) {
+    await userRepository.recordResetOtpFailure(email);
+    throw invalid();
   }
 
   const passwordHash = await bcrypt.hash(newPassword, 10);
   await userRepository.updateUserPassword(email, passwordHash);
+  // A reset is often how someone takes an account back: sign out every
+  // device that was logged in with the old password.
+  await refreshTokenRepository.revokeUserRefreshTokens(user.userId, user.tenantId);
   return true;
 }
 
