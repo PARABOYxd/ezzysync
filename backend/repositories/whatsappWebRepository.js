@@ -586,16 +586,17 @@ async function deleteChat(tenantId, chatId) {
   return rows[0] || null;
 }
 
-async function insertChatFollowUp(tenantId, chatId, { note, activityType = 'call', nextFollowUpDate = null, createdBy = '' }) {
+async function insertChatFollowUp(tenantId, chatId, { note, activityType = 'call', nextFollowUpDate = null, createdBy = '', markDone = false }) {
   if (nextFollowUpDate) {
     const followUpRepository = require('./followUpRepository');
     await followUpRepository.supersedePendingScheduledFollowUps(tenantId, { chatId });
   }
+  const isDone = Boolean(markDone && !nextFollowUpDate);
   const { rows } = await query(
-    `INSERT INTO follow_up_logs (tenant_id, chat_id, note, activity_type, next_follow_up_date, created_by)
-     VALUES ($1, $2, $3, $4, $5, $6)
+    `INSERT INTO follow_up_logs (tenant_id, chat_id, note, activity_type, next_follow_up_date, created_by, status, completed_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
      RETURNING *`,
-    [tenantId, chatId, note, activityType, nextFollowUpDate || null, createdBy]
+    [tenantId, chatId, note, activityType, nextFollowUpDate || null, createdBy, isDone ? 'done' : 'pending', isDone ? new Date().toISOString() : null]
   );
   return rows[0];
 }

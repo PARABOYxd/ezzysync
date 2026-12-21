@@ -467,8 +467,8 @@ async function getFollowUps(tenantId, bookingIdText) {
   return bookingRepository.listFollowUps(tenantId, bookingIdText);
 }
 
-async function addFollowUp(tenantId, bookingIdText, { note, activityType, nextFollowUpDate, createdBy }) {
-  return bookingRepository.insertFollowUp(tenantId, bookingIdText, note, activityType, nextFollowUpDate, createdBy);
+async function addFollowUp(tenantId, bookingIdText, { note, activityType, nextFollowUpDate, createdBy, markDone = false }) {
+  return bookingRepository.insertFollowUp(tenantId, bookingIdText, note, activityType, nextFollowUpDate, createdBy, { markDone });
 }
 
 async function getPayments(tenantId, bookingIdText) {

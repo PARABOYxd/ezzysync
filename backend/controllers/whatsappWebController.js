@@ -181,7 +181,7 @@ async function assignChat(req, res, next) {
 async function addChatFollowUp(req, res, next) {
   try {
     const { chatId } = req.params;
-    const { note, activityType, nextFollowUpDate } = req.body;
+    const { note, activityType, nextFollowUpDate, markDone } = req.body;
     if (!note || !note.trim()) {
       return res.status(400).json({ message: 'Follow-up note is required.' });
     }
@@ -190,6 +190,7 @@ async function addChatFollowUp(req, res, next) {
       activityType: activityType || 'call',
       nextFollowUpDate,
       createdBy: req.user.name || req.user.email || 'Agent',
+      markDone: Boolean(markDone),
     });
     res.status(201).json({ message: 'Follow-up created', followUp });
   } catch (err) {
