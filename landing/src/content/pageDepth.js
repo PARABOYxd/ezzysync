@@ -25,8 +25,8 @@ export const pageDepth = {
       ],
       workflowTitle: "How an agency's day runs in EzzySync",
       workflow: [
-        "Inquiries from WhatsApp, Instagram DMs and your website form land in one lead list with their source, destination and budget, and each gets an owner. On Agency Growth the chats come into a [shared WhatsApp inbox](/features/whatsapp-automation) on your business number, so any agent can pick up a conversation with its history attached.",
-        "To quote, the agent duplicates a saved package in the [itinerary builder](/features/itinerary-builder), changes the dates, hotels and pax, and sends a PDF or mobile link with GST already calculated. Every open lead gets a follow-up date, and each morning the [follow-up list](/features/follow-up-automation) shows who to call, with one tap to open the chat. When the client accepts, the quote becomes a booking with the advance and balance on it. Plans start at Solo Agent; see [pricing](/pricing) for what each includes.",
+        "Inquiries from WhatsApp, Instagram DMs and your website form land in one lead list with their source, destination and budget, and each gets an owner. The chats come into a [shared WhatsApp inbox](/features/whatsapp-automation) on your business number, so any agent can pick up a conversation with its history attached.",
+        "To quote, the agent duplicates a saved package in the [itinerary builder](/features/itinerary-builder), changes the dates, hotels and pax, and sends a PDF or mobile link with GST already calculated. Every open lead gets a follow-up date, and each morning the [follow-up list](/features/follow-up-automation) shows who to call, with one tap to open the chat. When the client accepts, the quote becomes a booking with the advance and balance on it. Plans start at Starter; see [pricing](/pricing) for what each includes.",
       ],
     },
     example: {
@@ -47,7 +47,7 @@ export const pageDepth = {
     faqs: [
       {
         q: "Can several agents reply from the same WhatsApp number?",
-        a: "Yes, on Agency Growth. Your number runs on the official WhatsApp Cloud API with a shared team inbox, and every chat is linked to its lead.",
+        a: "Yes, on every plan. Your number runs on the official WhatsApp Cloud API with a shared team inbox, and every chat is linked to its lead.",
       },
       {
         q: "Can I reuse a package I sell every month?",
@@ -55,7 +55,7 @@ export const pageDepth = {
       },
       {
         q: "Which plan suits a retail agency?",
-        a: "Agency Growth if two to five people handle clients; Solo Agent if you sell on your own. Both include unlimited leads and bookings.",
+        a: "Starter if up to three people handle clients; Growth for teams of up to ten, or when you want AI Autopilot and broadcasts. Both include unlimited leads and bookings.",
       },
     ],
     related: ["/features/whatsapp-automation", "/features/itinerary-builder", "/features/follow-up-automation", "/pricing"],
@@ -112,8 +112,8 @@ export const pageDepth = {
       ],
       workflowTitle: "A one-person agency, organised",
       workflow: [
-        "On the Solo Agent plan every inquiry becomes a lead with a follow-up date, and the [follow-up list](/features/follow-up-automation) tells you each morning who is due, with one tap to open the WhatsApp chat. Nothing depends on remembering.",
-        "Quotes come from the [itinerary builder](/features/itinerary-builder): day-wise plans with hotels, transfers and sightseeing, GST worked out, shared as a PDF or mobile link. When the client says yes, the booking keeps the advance, the instalments and the balance, and the GST invoice comes from [booking management](/features/booking-management). Solo Agent includes 1 login and unlimited leads; the [pricing page](/pricing) lists everything in it.",
+        "On Starter every inquiry becomes a lead with a follow-up date, and the [follow-up list](/features/follow-up-automation) tells you each morning who is due, with one tap to open the WhatsApp chat. Nothing depends on remembering.",
+        "Quotes come from the [itinerary builder](/features/itinerary-builder): day-wise plans with hotels, transfers and sightseeing, GST worked out, shared as a PDF or mobile link. When the client says yes, the booking keeps the advance, the instalments and the balance, and the GST invoice comes from [booking management](/features/booking-management). Starter includes 3 logins and unlimited leads; the [pricing page](/pricing) lists everything in it.",
       ],
     },
     example: {
@@ -133,7 +133,7 @@ export const pageDepth = {
     faqs: [
       {
         q: "Is EzzySync too much for one person?",
-        a: "No. Solo Agent is built for one login, and you can ignore the team features. Leads, itineraries, quotes and payments work the same way.",
+        a: "No. Starter works the same for one person as for three, and you can ignore the team features. Leads, itineraries, quotes and payments work the same way.",
       },
       {
         q: "Can I try it before paying?",
@@ -151,8 +151,8 @@ export const pageDepth = {
       ],
       workflowTitle: "One shared system for a team of 2 to 5",
       workflow: [
-        "Every inquiry has one owner in [lead management](/features/lead-management), and the owner of the business can reassign it in a click. On Agency Growth the whole team works from one WhatsApp number through the [shared inbox](/features/whatsapp-automation), so the client always talks to the agency, not to one person's phone.",
-        "Each staff login has its own permissions, and the dashboard shows bookings, monthly revenue and pending payments together. Expenses are logged by category, per trip or general. When someone leaves, their leads are reassigned before the login is removed, so nothing goes with them. Agency Growth covers up to 5 logins; see [pricing](/pricing).",
+        "Every inquiry has one owner in [lead management](/features/lead-management), and the owner of the business can reassign it in a click. The whole team works from one WhatsApp number through the [shared inbox](/features/whatsapp-automation), so the client always talks to the agency, not to one person's phone.",
+        "Each staff login has its own permissions, and the dashboard shows bookings, monthly revenue and pending payments together. Expenses are logged by category, per trip or general. When someone leaves, their leads are reassigned before the login is removed, so nothing goes with them. Starter covers 3 logins and Growth 10; see [pricing](/pricing).",
       ],
     },
     example: {
@@ -176,7 +176,7 @@ export const pageDepth = {
       },
       {
         q: "Do we need separate WhatsApp numbers for each agent?",
-        a: "No. On Agency Growth the team shares one business number through the team inbox, and chats stay linked to their leads.",
+        a: "No. The team shares one business number through the team inbox, and chats stay linked to their leads.",
       },
     ],
     related: ["/features/lead-management", "/features/whatsapp-automation", "/features/customer-management", "/pricing"],
@@ -227,7 +227,7 @@ export const pageDepth = {
       workflowTitle: "Revisions without rebuilding",
       workflow: [
         "Start from a saved destination plan in the [itinerary builder](/features/itinerary-builder), change the resort or room type the couple asked about, and send a new version as a PDF or mobile link. You can see which quotes the client has accepted and which are still waiting.",
-        "Every couple gets a next follow-up date, so a quiet lead comes back on the [follow-up list](/features/follow-up-automation) instead of being forgotten. When they confirm, [booking management](/features/booking-management) holds the advance, the instalments and the balance due before travel. See the [pricing page](/pricing) for Solo Agent and Agency Growth.",
+        "Every couple gets a next follow-up date, so a quiet lead comes back on the [follow-up list](/features/follow-up-automation) instead of being forgotten. When they confirm, [booking management](/features/booking-management) holds the advance, the instalments and the balance due before travel. See the [pricing page](/pricing) for Starter and Growth.",
       ],
     },
     example: {
@@ -349,7 +349,7 @@ export const pageDepth = {
       ],
       workflowTitle: "One business number, every chat on its lead",
       workflow: [
-        "Connect your own number through the official Meta WhatsApp Cloud API, and on Agency Growth your team replies from a shared inbox. Each chat is linked to its lead in [lead management](/features/lead-management), so whoever opens it sees the source, budget, owner and history.",
+        "Connect your own number through the official Meta WhatsApp Cloud API, and your team replies from a shared inbox. Each chat is linked to its lead in [lead management](/features/lead-management), so whoever opens it sees the source, budget, owner and history.",
         "From the same screen agents share a day-wise plan or quote PDF from the [itinerary builder](/features/itinerary-builder), and after the client accepts, the invoice from [booking management](/features/booking-management) goes to the same chat. EzzySync adds no per-message markup; Meta's own conversation charges apply. Plans are on the [pricing page](/pricing).",
       ],
     },
@@ -471,7 +471,7 @@ export const pageDepth = {
       workflowTitle: "One booking holds the whole trip",
       workflow: [
         "Pick the accepted plan from the [itinerary builder](/features/itinerary-builder) and the booking is pre-filled with the customer, trip and price. Each stay gets its hotel and room category, a pending or confirmed status and a voucher number, and driver duty slips cover the transfers. The upcoming trips view lists departures by date.",
-        "Advances and instalments are logged as receipts and the balance due is always visible; on Agency Growth, Razorpay payments are matched to the booking. GST invoices use your prefix and footer terms and go out as PDF, by email or on WhatsApp. Every booking sits on the traveller's profile in [customer management](/features/customer-management). See [pricing](/pricing) for plans.",
+        "Advances and instalments are logged as receipts and the balance due is always visible; Razorpay payments are matched to the booking. GST invoices use your prefix and footer terms and go out as PDF, by email or on WhatsApp. Every booking sits on the traveller's profile in [customer management](/features/customer-management). See [pricing](/pricing) for plans.",
       ],
     },
     example: {
@@ -506,7 +506,7 @@ export const pageDepth = {
       ],
       workflowTitle: "What runs on its own, and what doesn't",
       workflow: [
-        "Inquiries from WhatsApp, Instagram DMs and your website form become leads in [lead management](/features/lead-management) without copying. GST and totals are calculated on every quote, an accepted plan fills the booking, the booking fills the invoice, and on Agency Growth Razorpay payments are matched to bookings in [booking management](/features/booking-management).",
+        "Inquiries from WhatsApp, Instagram DMs and your website form become leads in [lead management](/features/lead-management) without copying. GST and totals are calculated on every quote, an accepted plan fills the booking, the booking fills the invoice, and Razorpay payments are matched to bookings in [booking management](/features/booking-management).",
         "Remembering is automated too: due leads appear on the [follow-up list](/features/follow-up-automation) every morning. Writing to the client is not. The agent sends the follow-up, edits AI itinerary drafts before they go out, and sets the price. Compare what each plan includes on the [pricing page](/pricing).",
       ],
     },
@@ -521,14 +521,14 @@ export const pageDepth = {
         "Automatic: the WhatsApp message becomes a lead with its source.",
         "Person: the agent builds the plan and sets the price; automatic: GST and the per-person total.",
         "Automatic: the accepted quote fills the booking and then the invoice. Person: the agent writes the follow-up that closed it.",
-        "Automatic on Agency Growth: the Razorpay payment is matched to the booking and the balance updates.",
+        "Automatic: the Razorpay payment is matched to the booking and the balance updates.",
       ],
       note: "GST shown at 5% for tour-operator packages (SAC 998555). Tax collected at source (TCS) on overseas packages is not part of this example.",
     },
     faqs: [
       {
         q: "Can EzzySync send payment reminders automatically?",
-        a: "No. The booking shows the balance due and the agent sends the reminder. Payments made through Razorpay are matched to the booking on Agency Growth.",
+        a: "No. The booking shows the balance due and the agent sends the reminder. Payments made through Razorpay are matched to the booking automatically.",
       },
     ],
     related: ["/features/lead-management", "/features/follow-up-automation", "/features/booking-management", "/pricing"],
@@ -589,7 +589,7 @@ export const pageDepth = {
       workflowTitle: "What changes when you move across",
       workflow: [
         "Your existing sheet comes across as a CSV import, so the switch doesn't start from zero. From then on, new inquiries from WhatsApp, Instagram and your website form become leads on their own, each with an owner, as described in [lead management](/features/lead-management).",
-        `Follow-up dates stop living in a column: the [follow-up list](/features/follow-up-automation) shows who is due each morning. Quotes come from the [itinerary builder](/features/itinerary-builder) with GST calculated, and payments are recorded on the booking. Solo Agent costs ${PLAN_PRICE_LABEL.SOLO} a month after the free trial; see [pricing](/pricing).`,
+        `Follow-up dates stop living in a column: the [follow-up list](/features/follow-up-automation) shows who is due each morning. Quotes come from the [itinerary builder](/features/itinerary-builder) with GST calculated, and payments are recorded on the booking. Starter costs ${PLAN_PRICE_LABEL.STARTER} a month after the free trial; see [pricing](/pricing).`,
       ],
     },
     example: {
@@ -617,7 +617,7 @@ export const pageDepth = {
       },
       {
         q: "What does it cost compared with Excel?",
-        a: `Excel is free. EzzySync starts at ${PLAN_PRICE_LABEL.SOLO} a month on Solo Agent after the free trial, which suits one person; Agency Growth adds a team.`,
+        a: `Excel is free. EzzySync starts at ${PLAN_PRICE_LABEL.STARTER} a month on Starter after the free trial, which covers a team of up to 3; Growth is for up to 10.`,
       },
     ],
     related: ["/features/lead-management", "/features/follow-up-automation", "/features/itinerary-builder", "/pricing"],
@@ -725,7 +725,7 @@ export const pageDepth = {
       workflowTitle: "Travel workflows ready on day one",
       workflow: [
         "EzzySync starts with the travel pieces in place: a lead pipeline with values per stage, the [itinerary builder](/features/itinerary-builder) for day-wise plans and GST quotes, and [booking management](/features/booking-management) for confirmations, vouchers, advances and GST invoices with your prefix.",
-        "WhatsApp is the main channel: your own number on the official Cloud API, and on Agency Growth a [shared team inbox](/features/whatsapp-automation) with chats linked to leads. What EzzySync doesn't offer is Zoho's breadth of apps, custom modules or email marketing. Pricing is flat per plan with no add-ons to buy; see [pricing](/pricing), and check Zoho's site for its current editions.",
+        "WhatsApp is the main channel: your own number on the official Cloud API, and a [shared team inbox](/features/whatsapp-automation) with chats linked to leads. What EzzySync doesn't offer is Zoho's breadth of apps, custom modules or email marketing. Pricing is flat per plan with no add-ons to buy; see [pricing](/pricing), and check Zoho's site for its current editions.",
       ],
     },
     example: {
@@ -770,7 +770,7 @@ export const pageDepth = {
       problemTitle: "One CRM, different travel businesses",
       problem: [
         "A retail agency, a DMC, a solo consultant and a five-person team all sell travel, but their days look different. The agency needs speed on WhatsApp, the operator needs rates and departures, the consultant needs fewer things to remember, and the team needs clear ownership.",
-        "EzzySync is one product for all of them. The difference is which parts you lean on and which plan fits: Solo Agent for one person, Agency Growth for up to five logins, and Enterprise for multi-branch operators.",
+        "EzzySync is one product for all of them. The difference is which parts you lean on and which plan fits: Starter for up to three logins, Growth for up to ten, and Enterprise for multi-branch operators.",
       ],
       workflowTitle: "Which parts matter for whom",
       workflow: [
@@ -780,7 +780,7 @@ export const pageDepth = {
     },
     example: {
       title: "The same Kashmir inquiry, three businesses",
-      brief: "Four friends ask for Kashmir, 5 nights / 6 days at ₹18,000 per person before GST. A consultant quotes it alone on Solo Agent; an agency assigns it to the agent for north India on Agency Growth; an operator adds the group to an existing Kashmir departure.",
+      brief: "Four friends ask for Kashmir, 5 nights / 6 days at ₹18,000 per person before GST. A consultant quotes it alone on Starter; an agency assigns it to the agent for north India on Growth; an operator adds the group to an existing Kashmir departure.",
       baseLabel: "Kashmir 5N/6D, 4 pax",
       base: 72000,
       pax: 4,
@@ -794,11 +794,11 @@ export const pageDepth = {
     faqs: [
       {
         q: "Is EzzySync only for large agencies?",
-        a: "No. Solo Agent is for one person, Agency Growth for teams of up to five, and Enterprise for multi-branch operators.",
+        a: "No. Starter is for teams of up to three, Growth for up to ten, and Enterprise for multi-branch operators.",
       },
       {
         q: "Can I change plans as my business grows?",
-        a: "Yes. Move from Solo Agent to Agency Growth when you add staff; your leads and bookings stay as they are.",
+        a: "Yes. Move from Starter to Growth when your team grows past three; your leads and bookings stay as they are.",
       },
       {
         q: "Does EzzySync work for domestic and international trips?",

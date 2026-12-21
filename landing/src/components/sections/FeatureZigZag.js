@@ -9,7 +9,7 @@ const features = [
     eyebrow: "Shared WhatsApp inbox",
     title: "One WhatsApp number for your whole team",
     body: "Connect your official business number once. Your sales team replies from the same inbox, every chat is assigned to someone, and nothing lives on a personal phone.",
-    points: ["Up to 5 team logins on Agency Growth", "Every chat linked to its lead", "No per-message markup from us"],
+    points: ["Up to 10 team logins on Growth", "Every chat linked to its lead", "No per-message markup from us"],
     Visual: InboxVisual,
     caption: "Shared team inbox: assign every WhatsApp inquiry to a travel consultant and keep full chat history.",
     href: "/features/whatsapp-automation",

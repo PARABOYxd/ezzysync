@@ -1,6 +1,6 @@
 import {
   AI_WALLET_PACKS,
-  EXTRA_SEAT_PRICE_LABEL,
+  PLAN_SEATS,
   PLAN_PRICE_MONTHLY,
   TRIAL_AI_CREDITS,
   TRIAL_DAYS,
@@ -20,7 +20,7 @@ export const faqData = [
   },
   {
     q: "Can multiple team members use EzzySync?",
-    a: `Yes. Solo Agent has 1 login, Agency Growth includes up to 5 logins (extra seats at ${EXTRA_SEAT_PRICE_LABEL}), and Enterprise has unlimited logins with roles.`,
+    a: `Yes. Starter includes 3 logins (extra seats ${PLAN_SEATS.STARTER.extraLabel}, up to ${PLAN_SEATS.STARTER.max}), Growth includes 10 logins (extra seats ${PLAN_SEATS.GROWTH.extraLabel}), and Enterprise has unlimited logins with custom roles.`,
     category: "feature",
   },
   {
@@ -30,7 +30,7 @@ export const faqData = [
   },
   {
     q: "How does Meta WhatsApp integration work?",
-    a: "EzzySync uses Meta's official WhatsApp Cloud API with your own credentials. Chats land in a shared team inbox on Agency Growth, and automatic alerts go out for events such as a new inquiry or a payment.",
+    a: "EzzySync uses Meta's official WhatsApp Cloud API with your own credentials. Chats land in a shared team inbox on every plan, and automatic alerts go out for events such as a new inquiry or a payment.",
     category: "feature",
   },
   {
@@ -50,7 +50,7 @@ export const faqData = [
   },
   {
     q: "How does the trial work?",
-    a: `You get ${TRIAL_DAYS} days of full Agency Growth access with ${TRIAL_AI_CREDITS} AI Credits included, and no card required. When it ends, pick Solo Agent or Agency Growth to continue; nothing is charged automatically.`,
+    a: `You get ${TRIAL_DAYS} days of full Growth access with ${TRIAL_AI_CREDITS} AI Credits included, and no card required. When it ends, pick Starter or Growth, monthly or yearly (2 months free), to continue; nothing is charged automatically.`,
     category: "pricing",
   },
   {
@@ -60,12 +60,12 @@ export const faqData = [
   },
   {
     q: "What is an AI Credit & what happens when monthly credits finish?",
-    a: `One AI Credit equals one AI reply, itinerary draft, PDF extraction, or lead auto-fill. Your core CRM never stops if monthly credits run out—you can top up your AI Wallet anytime (${AI_WALLET_PACKS.map((p) => `${p.price} for ${p.credits.toLocaleString("en-IN")}`).join(", ")} credits), and wallet credits never expire.`,
+    a: `An AI reply, message draft or lead auto-fill uses 1 credit, a PDF or ticket extraction 2, and a full AI itinerary 5. Your plan's monthly credits are used first, then your wallet. Your core CRM never stops if monthly credits run out—you can top up your AI Wallet anytime (${AI_WALLET_PACKS.map((p) => `${p.price} for ${p.credits.toLocaleString("en-IN")}`).join(", ")} credits), and wallet credits never expire.`,
     category: "pricing",
   },
   {
-    q: "What is the difference between Solo Agent and Agency Growth?",
-    a: `Solo Agent (${PLAN_PRICE_MONTHLY.SOLO}) gives 1 consultant core CRM, 1-on-1 WhatsApp Live Chat, quotes/invoices, and 500 AI Credits/month. Agency Growth (${PLAN_PRICE_MONTHLY.PRO}) unlocks 5 team logins, 2,000 AI Credits/month, WhatsApp AI Autopilot, Bulk Broadcasts, Group Tours & Supplier Costing, and Meta/Google Sheets auto-sync.`,
+    q: "What is the difference between Starter and Growth?",
+    a: `Starter (${PLAN_PRICE_MONTHLY.STARTER} + GST) gives a team of 3 the full CRM: unlimited leads and bookings, shared WhatsApp inbox, itineraries, quotes, GST invoices and 2,000 AI Credits a month. Growth (${PLAN_PRICE_MONTHLY.GROWTH} + GST) adds 10 logins, 8,000 AI Credits a month, WhatsApp AI Autopilot, Bulk Broadcasts, Group Tours, Hotels & Supplier Costing, Meta Lead Ads / Google Sheets / Instagram sync, roles, lead pool and audit logs.`,
     category: "pricing",
   },
   {
