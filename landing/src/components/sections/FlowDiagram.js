@@ -247,14 +247,14 @@ export default function FlowDiagram() {
               <h3 className="t-h3 mt-5 text-paper">{step.title}</h3>
               <p className="mt-5 text-[17px] leading-relaxed text-white/75 max-w-lg">{step.body}</p>
 
-              <div aria-hidden="true" className="mt-10 rounded-[var(--radius-panel)] bg-paper text-ink-900 p-6 sm:p-8">
+              <div aria-hidden="true" className="mt-10 rounded-[var(--radius-panel)] bg-paper text-ink-900 p-5 sm:p-8">
                 <div className="flex items-center justify-between gap-4 pb-5 border-b border-line">
-                  <span className="font-display text-[22px] tracking-[-0.03em]">{step.card.heading}</span>
+                  <span className="min-w-0 font-display text-[18px] sm:text-[22px] leading-tight tracking-[-0.03em]">{step.card.heading}</span>
                   <span className="t-label text-ink-600 shrink-0">{step.label}</span>
                 </div>
                 <dl>
                   {step.card.rows.map(([k, v]) => (
-                    <div key={k} className="flex items-center justify-between gap-4 py-3.5 border-b border-line last:border-0 text-[15px]">
+                    <div key={k} className="flex items-center justify-between gap-4 py-3.5 border-b border-line last:border-0 text-[14px] sm:text-[15px]">
                       <dt className="text-ink-600">{k}</dt>
                       <dd className="font-medium text-right inline-flex items-center gap-1.5">
                         {v.replace(" ✓", "")}

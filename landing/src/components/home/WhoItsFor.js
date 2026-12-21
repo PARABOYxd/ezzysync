@@ -59,12 +59,12 @@ export default function WhoItsFor() {
         />
 
         <p className="mt-6 text-[12px] uppercase tracking-wider text-ink-600 md:hidden">Swipe to explore →</p>
-        <ul className="mt-3 md:mt-[clamp(28px,4vw,64px)] flex overflow-x-auto snap-x snap-mandatory gap-3.5 -mx-5 px-5 pb-2 no-scrollbar md:grid md:grid-cols-2 md:overflow-visible md:mx-0 md:px-0 md:pb-0 sm:gap-4 lg:gap-6">
+        <ul className="mt-3 md:mt-[clamp(28px,4vw,64px)] flex overflow-x-auto snap-x snap-mandatory gap-3.5 -mx-[var(--gutter)] px-[var(--gutter)] scroll-px-[var(--gutter)] pb-2 no-scrollbar md:grid md:grid-cols-2 md:overflow-visible md:mx-0 md:px-0 md:pb-0 sm:gap-4 lg:gap-6">
           {featured.map((p) => {
             const c = CARD[p.slug];
             const Icon = c.icon;
             return (
-              <li key={p.slug} className="min-w-[82vw] sm:min-w-[58vw] md:min-w-0 snap-center shrink-0">
+              <li key={p.slug} className="w-[82vw] sm:w-[58vw] md:w-auto min-w-0 snap-center shrink-0">
                 <Link
                   href={`/solutions/${p.slug}`}
                   data-cursor="View"
@@ -93,12 +93,12 @@ export default function WhoItsFor() {
         {more.length > 0 && (
           <div className="mt-[clamp(48px,6vw,96px)] pt-8 border-t border-line grid-12 gap-y-4 items-baseline">
             <p className="col-span-12 lg:col-span-3 t-label text-ink-600">Also set up for</p>
-            <ul className="col-span-12 lg:col-span-9 flex flex-wrap gap-x-8 text-[17px] text-ink-900">
+            <ul className="col-span-12 lg:col-span-9 flex flex-col sm:flex-row sm:flex-wrap gap-x-8 text-[16px] sm:text-[17px] text-ink-900">
               {more.map((p) => (
                 <li key={p.slug}>
-                  <Link href={`/solutions/${p.slug}`} className="group inline-flex items-center gap-1.5 min-h-11">
+                  <Link href={`/solutions/${p.slug}`} className="group inline-block py-2.5">
                     <span className="link-line">{p.label}</span>
-                    <ArrowUpRight className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+                    <ArrowUpRight className="inline-block ml-1.5 w-4 h-4 align-[-2px]" strokeWidth={1.75} aria-hidden="true" />
                   </Link>
                 </li>
               ))}

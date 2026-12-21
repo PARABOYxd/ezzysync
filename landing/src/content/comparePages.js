@@ -27,7 +27,7 @@ export const comparePages = [
       ["Itinerary & quote", "Day-wise builder, GST calculated, PDF or link on your letterhead", "Word/Canva file rebuilt for each change"],
       ["Payments", "Advance, instalments and balance due per booking", "UPI screenshots in chats, a separate column"],
       ["Team working together", "Shared inbox and pipeline, per-login permissions", "One file, overwrites, version confusion"],
-      ["Cost", "From ₹999/month after a free trial", "Free"],
+      ["Cost", `From ${PLAN_PRICE_MONTHLY.SOLO} after a free trial`, "Free"],
     ],
     enough: [
       "You handle roughly 10-20 inquiries a month, alone.",

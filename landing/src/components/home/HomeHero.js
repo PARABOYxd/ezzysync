@@ -26,7 +26,7 @@ export default function HomeHero({ crmUrl }) {
       <div className="wrap">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
           <div className="lg:col-span-6">
-            <p className="t-label text-ink-600">Travel CRM · Built in India for Indian agencies</p>
+            <p className="t-label text-ink-600">Travel CRM · Built in India</p>
 
             <h1 className="t-h1 mt-4 sm:mt-6 text-ink-900 max-w-[16ch]">
               Travel CRM Software for Tour Operators <span className="text-accent">&amp;</span> Travel Agencies
@@ -67,7 +67,7 @@ export default function HomeHero({ crmUrl }) {
           </figure>
         </div>
 
-        <ul className="mt-[clamp(20px,3vw,36px)] grid grid-cols-2 sm:flex sm:flex-wrap gap-x-4 sm:gap-x-6 gap-y-2 border-t border-line pt-4 text-[13px] sm:text-[14px] text-ink-700">
+        <ul className="mt-[clamp(20px,3vw,36px)] grid grid-cols-1 min-[360px]:grid-cols-2 sm:flex sm:flex-wrap gap-x-4 sm:gap-x-6 gap-y-2 border-t border-line pt-4 text-[13px] sm:text-[14px] text-ink-700">
           {TRUST.map((t) => (
             <li key={t} className="inline-flex items-center gap-2">
               <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-accent shrink-0" />

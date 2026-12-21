@@ -44,18 +44,19 @@ export default function ComparisonMatrix() {
         />
 
         {/* Phones: one card per capability, all three options readable without scrolling sideways */}
-        <ul className="md:hidden mt-12 space-y-4">
+        <p className="md:hidden mt-10 text-[12px] uppercase tracking-wider text-ink-600">Swipe to compare →</p>
+        <ul className="md:hidden mt-3 flex overflow-x-auto snap-x snap-mandatory gap-3.5 -mx-[var(--gutter)] px-[var(--gutter)] scroll-px-[var(--gutter)] pb-2 no-scrollbar">
           {rows.map((row) => (
-            <li key={row.name} className="rounded-[var(--radius-card)] border border-line bg-paper-100 p-5">
+            <li key={row.name} className="w-[84vw] sm:w-[60vw] shrink-0 snap-center rounded-[var(--radius-card)] border border-line bg-paper-100 p-5">
               <p className="text-[17px] font-medium text-ink-900">{row.name}</p>
               <dl className="mt-4 divide-y divide-line">
                 {columns.map((c) => (
                   <div
                     key={c.key}
-                    className={`flex items-center justify-between gap-4 py-3 text-[15px] ${c.key === "ezzysync" ? "-mx-2 px-2 rounded-[var(--radius-chip)] bg-accent/15" : ""}`}
+                    className={`flex items-center justify-between gap-3 py-3 text-[14px] min-[360px]:text-[15px] ${c.key === "ezzysync" ? "-mx-2 px-2 rounded-[var(--radius-chip)] bg-accent/15" : ""}`}
                   >
                     <dt className={c.key === "ezzysync" ? "font-medium text-ink-900" : "text-ink-700"}>{c.label}</dt>
-                    <dd className={`inline-flex items-center gap-2 ${row[c.key] === "yes" ? "text-ink-900" : "text-ink-600"}`}>
+                    <dd className={`shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 ${row[c.key] === "yes" ? "text-ink-900" : "text-ink-600"}`}>
                       {React.createElement(ICON[row[c.key]], { className: "w-4 h-4", strokeWidth: 1.75, "aria-hidden": true })}
                       {statusLabel[row[c.key]]}
                     </dd>
