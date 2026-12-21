@@ -80,6 +80,9 @@ export default function Home() {
       "applicationCategory": "BusinessApplication",
       "operatingSystem": "Web",
       "url": SITE_URL,
+      "image": `${SITE_URL}/opengraph-image`,
+      "inLanguage": "en-IN",
+      "areaServed": { "@type": "Country", "name": "India" },
       "featureList": [
         "Shared WhatsApp inbox (QR Web & Cloud API)",
         "Day-wise travel itinerary builder with PDF",

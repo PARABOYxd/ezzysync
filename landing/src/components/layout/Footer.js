@@ -22,7 +22,7 @@ function Column({ title, children }) {
 }
 
 // 44px tall rows for touch; the underline sits on the text, not the box.
-const linkCls = "inline-flex items-center min-h-11 hover:text-paper";
+const linkCls = "inline-flex items-center min-h-11 py-1.5 leading-snug hover:text-paper";
 
 export default function Footer({ crmUrl }) {
   const loginUrl = getLoginUrl(crmUrl);

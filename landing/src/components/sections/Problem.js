@@ -113,10 +113,10 @@ export default function Problem() {
           intro="It works for 10 inquiries a month. At 100, things start falling through the cracks."
         />
 
-        <p className="mt-6 text-[12px] uppercase tracking-wider text-ink-600 md:hidden">Swipe cards →</p>
-        <ol className="mt-3 md:mt-[clamp(32px,4vw,56px)] flex overflow-x-auto snap-x snap-mandatory gap-4 -mx-5 px-5 pb-2 no-scrollbar md:grid md:grid-cols-3 md:gap-5 lg:gap-6 md:overflow-visible md:mx-0 md:px-0 md:pb-0">
+        <p className="mt-6 text-[12px] uppercase tracking-wider text-ink-600 lg:hidden">Swipe cards →</p>
+        <ol className="mt-3 lg:mt-[clamp(32px,4vw,56px)] flex overflow-x-auto snap-x snap-mandatory gap-4 -mx-[var(--gutter)] px-[var(--gutter)] scroll-px-[var(--gutter)] pb-2 no-scrollbar lg:grid lg:grid-cols-3 lg:gap-6 lg:overflow-visible lg:mx-0 lg:px-0 lg:pb-0">
           {pains.map(({ Scene, title, body }, i) => (
-            <li key={title} className="min-w-[84vw] sm:min-w-[60vw] md:min-w-0 snap-center shrink-0 rounded-2xl border border-line bg-paper-100/70 p-5 lg:p-6 flex flex-col justify-between gap-5">
+            <li key={title} className="w-[84vw] sm:w-[60vw] md:w-[46vw] lg:w-auto min-w-0 snap-center shrink-0 rounded-2xl border border-line bg-paper-100/70 p-5 lg:p-6 flex flex-col justify-between gap-5">
               <div>
                 <span className="t-label text-ink-600 tabular-nums">0{i + 1}</span>
                 <h3 data-split className="mt-3 font-display text-[clamp(22px,1.8vw,28px)] leading-[1.15] tracking-[-0.03em] text-ink-900">{title}</h3>

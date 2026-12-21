@@ -69,7 +69,7 @@ Preferred time: ${preferredTime || "Any time"}`;
           <ol data-stagger className="mt-10 border-t border-line">
             {agenda.map((item, i) => (
               <li key={item} className="flex gap-6 py-4 border-b border-line text-[16px] text-ink-900">
-                <span className="t-label text-ink-600 pt-1 w-6 tabular-nums">0{i + 1}</span>
+                <span className="t-label text-ink-600 pt-1 w-8 shrink-0 tabular-nums">0{i + 1}</span>
                 {item}
               </li>
             ))}
