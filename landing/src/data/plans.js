@@ -95,7 +95,7 @@ export const PRICE_GST_NOTE = "+ 18% GST";
 
 /** What each AI action costs in credits. Source: backend/services/aiUsageService.js. */
 export const AI_CREDIT_COSTS = [
-  { action: "AI chat reply or message draft", credits: 1 },
+  { action: "AI reply, Autopilot reply or draft", credits: 1 },
   { action: "Lead auto-fill from a chat", credits: 1 },
   { action: "PDF or ticket extraction", credits: 2 },
   { action: "AI day-wise itinerary", credits: 5 },
@@ -104,22 +104,47 @@ export const AI_CREDIT_COSTS = [
 export const AI_ACTION_NOTE =
   "A reply, draft or lead auto-fill uses 1 credit, a PDF extraction 2, and a full AI itinerary 5. Monthly credits reset on the 1st; wallet top-ups never expire.";
 
+/** Monthly WhatsApp broadcast cap per plan (protects your number from bans). */
+export const PLAN_BROADCAST_LIMIT = {
+  STARTER: 1000,
+  GROWTH: 5000,
+};
+
+/**
+ * Every feature is available on every plan. Plans differ only in team size,
+ * AI Credits, broadcast volume and storage. Rendered under the plan cards.
+ */
+export const INCLUDED_FEATURES = [
+  "Unlimited leads, customers and bookings",
+  "Shared WhatsApp inbox (QR or Cloud API)",
+  "WhatsApp AI Auto-Reply (Autopilot)",
+  "AI day-wise itineraries & PDF extraction",
+  "Branded quotes, GST invoices & vouchers",
+  "Payments ledger with Razorpay links",
+  "Bulk WhatsApp Broadcasts",
+  "Group Tours, Hotels & Supplier Costing",
+  "Meta Lead Ads, Google Sheets & Instagram sync",
+  "Roles, lead pool & lead transfer",
+  "Reports, exports & audit logs",
+  "Follow-up reminders & team dashboard",
+];
+
+const n = (v) => v.toLocaleString("en-IN");
+
 /** Plan cards: rendered by the pricing section and /pricing.md. */
 export const PLANS = [
   {
     id: "STARTER",
     name: "Starter",
-    blurb: "The full travel CRM for small agencies with a team of up to 3.",
+    blurb: "Every feature, for small agencies with a team of up to 3.",
     price: PLAN_PRICE_LABEL.STARTER,
     period: "/month",
     annual: `or ${PLAN_ANNUAL_PRICE_LABEL.STARTER}/year (2 months free)`,
+    featuresIntro: "All features included, with:",
     features: [
       `3 team logins (extra ${PLAN_SEATS.STARTER.extraLabel}, up to ${PLAN_SEATS.STARTER.max})`,
-      "Unlimited leads, customers and bookings",
-      "Shared WhatsApp inbox (QR or Cloud API)",
-      "Itineraries, branded quotes and GST invoices",
-      "Payments ledger with Razorpay links",
-      `${PLAN_AI_CREDITS.STARTER.toLocaleString("en-IN")} AI Credits / month`,
+      `${n(PLAN_AI_CREDITS.STARTER)} AI Credits / month (≈ ${n(PLAN_AI_CREDITS.STARTER)} AI replies or ${n(PLAN_AI_CREDITS.STARTER / 5)} itineraries)`,
+      `${n(PLAN_BROADCAST_LIMIT.STARTER)} broadcast messages / month`,
       "5 GB document storage",
     ],
     cta: "trial",
@@ -127,20 +152,17 @@ export const PLANS = [
   {
     id: "GROWTH",
     name: "Growth",
-    blurb: "AI automation, broadcasts and team controls for growing agencies.",
+    blurb: "Every feature, with room for a bigger team and heavy AI use.",
     price: PLAN_PRICE_LABEL.GROWTH,
     period: "/month",
     annual: `or ${PLAN_ANNUAL_PRICE_LABEL.GROWTH}/year (2 months free)`,
-    featuresIntro: "Everything in Starter, plus:",
+    featuresIntro: "All features included, with:",
     features: [
       `10 team logins (extra ${PLAN_SEATS.GROWTH.extraLabel})`,
-      `${PLAN_AI_CREDITS.GROWTH.toLocaleString("en-IN")} AI Credits / month`,
-      "WhatsApp AI Auto-Reply (Autopilot)",
-      "Bulk WhatsApp Broadcasts (5,000 / month)",
-      "Group Tours, Hotels & Supplier Costing",
-      "Meta Lead Ads, Google Sheets & Instagram sync",
-      "Roles, lead pool & transfer, audit logs",
-      "Report exports · 25 GB storage",
+      `${n(PLAN_AI_CREDITS.GROWTH)} AI Credits / month (4× Starter, ≈ ${n(PLAN_AI_CREDITS.GROWTH)} AI replies or ${n(PLAN_AI_CREDITS.GROWTH / 5)} itineraries)`,
+      `${n(PLAN_BROADCAST_LIMIT.GROWTH)} broadcast messages / month`,
+      "25 GB document storage",
+      "Priority WhatsApp support",
     ],
     cta: "trial",
     featured: true,
@@ -151,13 +173,13 @@ export const PLANS = [
     blurb: "For DMCs, high-volume operators and multi-branch agencies.",
     price: "Custom",
     period: "billed annually",
+    featuresIntro: "All features included, with:",
     features: [
       "Unlimited logins and custom roles",
       "Multiple branches",
-      "Custom AI credit pool",
-      "Custom WhatsApp workflows",
+      "Custom AI Credit and broadcast limits",
       "Help moving your Excel / CSV data",
-      "Dedicated onboarding & priority support",
+      "Dedicated onboarding",
     ],
     cta: "contact",
   },

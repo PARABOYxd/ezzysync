@@ -9,6 +9,7 @@ import {
   AI_CREDIT_COSTS,
   AI_WALLET_PACKS,
   TRIAL_PLAN_NAME,
+  INCLUDED_FEATURES,
 } from "@/data/plans";
 import { getTrialUrl } from "@/lib/crmUrl";
 
@@ -27,7 +28,7 @@ export default function Pricing({ crmUrl, index = "06", compact = false }) {
             index={index}
             label="Pricing"
             title="Travel CRM pricing: simple monthly plans"
-            intro={`Start with a ${TRIAL_LABEL} of everything in ${TRIAL_PLAN_NAME}, with ${TRIAL_AI_CREDITS} AI Credits included. No credit card. Pay monthly, or yearly and get 2 months free.`}
+            intro={`Every feature is on every plan. Plans differ only in team size, AI Credits, broadcasts and storage. Start with a ${TRIAL_LABEL} of ${TRIAL_PLAN_NAME} with ${TRIAL_AI_CREDITS} AI Credits, no credit card.`}
           />
         )}
 
@@ -84,7 +85,22 @@ export default function Pricing({ crmUrl, index = "06", compact = false }) {
           })}
         </div>
 
-        <div className="mt-10 rounded-[var(--radius-panel)] overflow-hidden border border-ink-900/20 bg-paper">
+        <div className="mt-10 rounded-[var(--radius-panel)] border border-line bg-paper-100 p-5 sm:p-8">
+          <p className="t-label text-ink-600">Included in every plan</p>
+          <h3 className="mt-2 font-display text-[clamp(22px,2vw,30px)] tracking-[-0.03em] leading-tight text-ink-900">
+            No locked features. Starter gets everything Growth gets.
+          </h3>
+          <ul className="mt-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-8 border-t border-line">
+            {INCLUDED_FEATURES.map((f) => (
+              <li key={f} className="py-3 border-b border-line text-[14px] sm:text-[15px] text-ink-800 flex gap-2.5">
+                <span aria-hidden="true" className="text-accent">✓</span>
+                {f}
+              </li>
+            ))}
+          </ul>
+        </div>
+
+        <div className="mt-6 rounded-[var(--radius-panel)] overflow-hidden border border-ink-900/20 bg-paper">
           <div className="p-5 sm:p-8 flex flex-col lg:flex-row lg:items-end lg:justify-between gap-4">
             <div>
               <p className="t-label text-ink-600">AI Credits Wallet</p>

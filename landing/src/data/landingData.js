@@ -65,7 +65,7 @@ export const faqData = [
   },
   {
     q: "What is the difference between Starter and Growth?",
-    a: `Starter (${PLAN_PRICE_MONTHLY.STARTER} + GST) gives a team of 3 the full CRM: unlimited leads and bookings, shared WhatsApp inbox, itineraries, quotes, GST invoices and 2,000 AI Credits a month. Growth (${PLAN_PRICE_MONTHLY.GROWTH} + GST) adds 10 logins, 8,000 AI Credits a month, WhatsApp AI Autopilot, Bulk Broadcasts, Group Tours, Hotels & Supplier Costing, Meta Lead Ads / Google Sheets / Instagram sync, roles, lead pool and audit logs.`,
+    a: `Both plans include every feature, including WhatsApp AI Autopilot, broadcasts, group tours and Meta / Google Sheets sync. Starter (${PLAN_PRICE_MONTHLY.STARTER} + GST) has 3 logins, 2,000 AI Credits, 1,000 broadcast messages and 5 GB a month; Growth (${PLAN_PRICE_MONTHLY.GROWTH} + GST) has 10 logins, 8,000 AI Credits, 5,000 broadcast messages and 25 GB.`,
     category: "pricing",
   },
   {

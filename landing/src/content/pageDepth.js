@@ -55,7 +55,7 @@ export const pageDepth = {
       },
       {
         q: "Which plan suits a retail agency?",
-        a: "Starter if up to three people handle clients; Growth for teams of up to ten, or when you want AI Autopilot and broadcasts. Both include unlimited leads and bookings.",
+        a: "Starter if up to three people handle clients; Growth for teams of up to ten or heavy AI use. Both include every feature and unlimited leads and bookings.",
       },
     ],
     related: ["/features/whatsapp-automation", "/features/itinerary-builder", "/features/follow-up-automation", "/pricing"],

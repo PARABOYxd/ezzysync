@@ -52,8 +52,8 @@ export default function TermsPage() {
           <h2>3. Plans and billing</h2>
           <p>Every new account starts with a {TRIAL_LABEL}. After that we offer three plans:</p>
           <ul>
-            <li><strong>Starter</strong> — {PLAN_PRICE_MONTHLY.STARTER} + GST, for up to 3 team logins with unlimited leads and bookings.</li>
-            <li><strong>Growth</strong> — {PLAN_PRICE_MONTHLY.GROWTH} + GST, for up to 10 team logins with AI automation, broadcasts and team controls.</li>
+            <li><strong>Starter</strong> — {PLAN_PRICE_MONTHLY.STARTER} + GST, for up to 3 team logins with every feature and unlimited leads and bookings.</li>
+            <li><strong>Growth</strong> — {PLAN_PRICE_MONTHLY.GROWTH} + GST, for up to 10 team logins with higher AI Credit, broadcast and storage limits.</li>
             <li><strong>Enterprise</strong> — custom pricing, agreed separately with our team.</li>
           </ul>
           <p>
