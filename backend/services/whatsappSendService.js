@@ -338,6 +338,8 @@ async function findOrStartChat(tenantId, { phone, customerName = '', aiEnabled =
   const needsProfile =
     !existing ||
     !existing.lead_id ||
+    !existing.booking_id ||
+    !existing.assigned_to ||
     !existing.customer_name ||
     existing.customer_name === 'WhatsApp Contact';
   const profile = needsProfile
@@ -347,10 +349,19 @@ async function findOrStartChat(tenantId, { phone, customerName = '', aiEnabled =
   if (existing) {
     const resolvedName = customerName || profile?.customerName || '';
     const resolvedLeadId = existing.lead_id ? null : (profile?.leadId || null);
-    if ((resolvedName && (!existing.customer_name || existing.customer_name === 'WhatsApp Contact')) || resolvedLeadId) {
+    const resolvedBookingId = existing.booking_id ? null : (profile?.bookingId || null);
+    const resolvedAssignedTo = existing.assigned_to ? '' : (profile?.assignedTo || '');
+    if (
+      (resolvedName && (!existing.customer_name || existing.customer_name === 'WhatsApp Contact')) ||
+      resolvedLeadId ||
+      resolvedBookingId ||
+      resolvedAssignedTo
+    ) {
       const updated = await whatsappWebRepository.fillMissingChatProfile(tenantId, existing.id, {
         customerName: resolvedName,
         leadId: resolvedLeadId,
+        bookingId: resolvedBookingId,
+        assignedTo: resolvedAssignedTo,
       });
       if (updated) return updated;
     }
@@ -362,6 +373,8 @@ async function findOrStartChat(tenantId, { phone, customerName = '', aiEnabled =
     jid: `${normalized}@s.whatsapp.net`,
     customerName: customerName || profile?.customerName || '',
     leadId: profile?.leadId || null,
+    bookingId: profile?.bookingId || null,
+    assignedTo: profile?.assignedTo || '',
     // Set by the send itself, once something has actually gone out.
     lastMessage: '',
     aiEnabled,

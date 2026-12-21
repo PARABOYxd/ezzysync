@@ -224,11 +224,11 @@ async function findChatById(tenantId, chatId) {
  * Stamping last_inbound_at here told the window check a closed conversation
  * was open, and Meta then refused the send.
  */
-async function createChat(tenantId, { phone, jid, customerName = '', pushName = '', leadId, lastMessage, aiEnabled, transport = 'web', openedByUs = false }) {
+async function createChat(tenantId, { phone, jid, customerName = '', pushName = '', leadId, bookingId = null, assignedTo = '', lastMessage, aiEnabled, transport = 'web', openedByUs = false }) {
   const { rows } = await query(
     `INSERT INTO whatsapp_chats
-       (tenant_id, phone, jid, customer_name, push_name, lead_id, last_message, last_message_timestamp, last_inbound_at, unread_count, ai_enabled, transport, created_at, updated_at)
-     VALUES ($1, $2, $3, $4, $10, $5, $6, now(),
+       (tenant_id, phone, jid, customer_name, push_name, lead_id, booking_id, assigned_to, last_message, last_message_timestamp, last_inbound_at, unread_count, ai_enabled, transport, created_at, updated_at)
+     VALUES ($1, $2, $3, $4, $10, $5, $11, $12, $6, now(),
              CASE WHEN $9::boolean THEN NULL ELSE now() END,
              CASE WHEN $9::boolean THEN 0 ELSE 1 END,
              $7, $8, now(), now())
@@ -240,9 +240,11 @@ async function createChat(tenantId, { phone, jid, customerName = '', pushName = 
        customer_name = COALESCE(NULLIF(whatsapp_chats.customer_name, ''), EXCLUDED.customer_name),
        push_name = COALESCE(NULLIF(EXCLUDED.push_name, ''), whatsapp_chats.push_name),
        lead_id = COALESCE(whatsapp_chats.lead_id, EXCLUDED.lead_id),
+       booking_id = COALESCE(whatsapp_chats.booking_id, EXCLUDED.booking_id),
+       assigned_to = COALESCE(NULLIF(whatsapp_chats.assigned_to, ''), NULLIF(EXCLUDED.assigned_to, ''), whatsapp_chats.assigned_to),
        jid = COALESCE(NULLIF(whatsapp_chats.jid, ''), EXCLUDED.jid)
      RETURNING *`,
-    [tenantId, phone, jid, customerName || '', leadId, lastMessage, aiEnabled, transport, openedByUs, pushName || '']
+    [tenantId, phone, jid, customerName || '', leadId, lastMessage, aiEnabled, transport, openedByUs, pushName || '', bookingId || null, assignedTo || '']
   );
   return rows[0];
 }
@@ -1118,7 +1120,7 @@ async function findCustomerProfileByPhone(tenantId, phone) {
 
   const { rows: bookingRows } = await query(
     `SELECT id, booking_id, customer_name, trip, total_amount, paid, remaining,
-            travel_status, payment_status, departure, members,
+            travel_status, payment_status, departure, members, team_member,
             hotel_id, hotel_confirmation_no, vehicle_type, driver_name,
             driver_phone, vehicle_number, transports, hotels_stay, pickup
      FROM bookings
@@ -1139,21 +1141,25 @@ async function findCustomerProfileByPhone(tenantId, phone) {
     lead,
     booking,
     leadId: lead?.id || null,
+    bookingId: booking?.id || null,
+    assignedTo: String(lead?.assigned_to || booking?.team_member || '').trim(),
     customerName,
   };
 }
 
-/** Fills missing customer_name / lead_id on an existing chat from CRM without overwriting known values. */
-async function fillMissingChatProfile(tenantId, chatId, { customerName, leadId }) {
-  if (!chatId || (!customerName && !leadId)) return null;
+/** Fills missing customer_name / lead_id / booking_id / assigned_to on an existing chat from CRM without overwriting known values. */
+async function fillMissingChatProfile(tenantId, chatId, { customerName, leadId, bookingId = null, assignedTo = '' }) {
+  if (!chatId || (!customerName && !leadId && !bookingId && !assignedTo)) return null;
   const { rows } = await query(
     `UPDATE whatsapp_chats
      SET customer_name = COALESCE(NULLIF(NULLIF(customer_name, ''), 'WhatsApp Contact'), NULLIF($3, ''), customer_name),
          lead_id = COALESCE(lead_id, $4),
+         booking_id = COALESCE(booking_id, $5),
+         assigned_to = COALESCE(NULLIF(assigned_to, ''), NULLIF($6, ''), assigned_to),
          updated_at = now()
      WHERE id = $1 AND tenant_id = $2
      RETURNING *`,
-    [chatId, tenantId, customerName || '', leadId || null]
+    [chatId, tenantId, customerName || '', leadId || null, bookingId || null, assignedTo || '']
   );
   return rows[0] || null;
 }
