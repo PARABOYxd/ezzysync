@@ -1,16 +1,14 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { ArrowRightLeft, Check, X, Ban, Loader2 } from 'lucide-react';
 import * as leadService from '../../services/leadService';
+import useInfiniteScroll from '../../hooks/useInfiniteScroll';
+import useLeadPool from '../../hooks/useLeadPool';
 import { useToast } from '../../hooks/useToast.jsx';
 import { useAuth } from '../../hooks/useAuth.jsx';
 import { formatRelativeDate, formatDate } from '../../utils/formatters';
 
 export default function LeadPoolDrawer({ isOpen, onClose, onLeadClaimed, onPoolCountChange, poolCount }) {
   const { user } = useAuth();
-  const [leads, setLeads] = useState([]);
-  const [unassignedCount, setUnassignedCount] = useState(0);
-  const [transfers, setTransfers] = useState([]);
-  const [loading, setLoading] = useState(false);
   const [busyKey, setBusyKey] = useState('');
   const [decliningLeadId, setDecliningLeadId] = useState(null);
   const [declineReason, setDeclineReason] = useState('');
@@ -20,29 +18,40 @@ export default function LeadPoolDrawer({ isOpen, onClose, onLeadClaimed, onPoolC
   const currentUserLower = currentUserName.toLowerCase();
   const isAdmin = user?.role !== 'TEAM_MEMBER';
 
-  const fetchPool = useCallback(async () => {
-    setLoading(true);
-    try {
-      const data = await leadService.getLeadPoolOverview();
-      setLeads(data.leads || []);
-      setUnassignedCount(Number(data.unassignedCount || 0));
-      setTransfers(data.transfers || []);
-      if (onPoolCountChange) {
-        onPoolCountChange(Number(data.totalCount || 0));
-      }
-    } catch {
-      toast.error('Failed to load leads from pool.');
-    } finally {
-      setLoading(false);
-    }
-  }, [onPoolCountChange, toast]);
+  // The count this list was last loaded with. When the count prop only echoes
+  // that back, there is nothing new to fetch.
+  const syncedCountRef = useRef(null);
+  const handleCountChange = useCallback((count) => {
+    syncedCountRef.current = count;
+    onPoolCountChange?.(count);
+  }, [onPoolCountChange]);
+  const handleLoadError = useCallback(() => toast.error('Failed to load leads from pool.'), [toast]);
+
+  const {
+    leads, transfers, unassignedCount, hasMore, loading, loadingMore, loadMoreFailed,
+    refresh: fetchPool, loadMore,
+  } = useLeadPool({ onError: handleLoadError, onCountChange: handleCountChange });
+
+  const { rootRef, sentinelRef } = useInfiniteScroll({
+    enabled: isOpen && hasMore && !loading && !loadingMore && !loadMoreFailed,
+    itemCount: leads.length,
+    onLoadMore: loadMore,
+  });
+
+  const poolCountRef = useRef(poolCount);
+  poolCountRef.current = poolCount;
 
   useEffect(() => {
-    if (isOpen) {
-      setDecliningLeadId(null);
-      setDeclineReason('');
-      fetchPool();
-    }
+    if (!isOpen) return;
+    setDecliningLeadId(null);
+    setDeclineReason('');
+    syncedCountRef.current = poolCountRef.current;
+    fetchPool({ fromTop: true });
+  }, [isOpen, fetchPool]);
+
+  // Someone added or claimed a lead while the list is open.
+  useEffect(() => {
+    if (isOpen && poolCount !== syncedCountRef.current) fetchPool();
   }, [isOpen, poolCount, fetchPool]);
 
   // Escape closes it, like every other panel in the app.
@@ -161,7 +170,7 @@ export default function LeadPoolDrawer({ isOpen, onClose, onLeadClaimed, onPoolC
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-3 space-y-3 no-scrollbar">
+        <div ref={rootRef} className="flex-1 overflow-y-auto p-3 space-y-3 no-scrollbar">
           {loading && isEmpty ? (
             <div className="flex items-center justify-center py-8">
               <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-brand-500"></div>
@@ -356,10 +365,14 @@ export default function LeadPoolDrawer({ isOpen, onClose, onLeadClaimed, onPoolC
                       </button>
                     </div>
                   ))}
-                  {unassignedCount > leads.length && (
-                    <p className="text-center text-[10px] text-slate-500 dark:text-zinc-400 pt-1">
-                      Showing the newest {leads.length} of {unassignedCount}. Claim or assign these to see older ones.
-                    </p>
+                  {hasMore && (
+                    <div ref={sentinelRef} className="text-center text-[10px] text-slate-500 dark:text-zinc-400 py-2">
+                      {loadMoreFailed ? (
+                        <button type="button" onClick={loadMore} className="font-semibold text-brand-600 dark:text-brand-400 cursor-pointer">
+                          Could not load more. Try again
+                        </button>
+                      ) : `Loading older leads… (${leads.length} of ${unassignedCount})`}
+                    </div>
                   )}
                 </div>
               )}

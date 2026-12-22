@@ -133,6 +133,63 @@ describe('CRM testing fixes', () => {
     expect(pool.body.totalCount).toBe(230);
   });
 
+  describe('Lead Pool pages', () => {
+    const memberAuth = async (name) => {
+      const member = await createUser(tenant.tenantId, { role: 'TEAM_MEMBER', name });
+      return authFor(tenant.tenantId, member);
+    };
+    const walk = async (headers, onPage = async () => {}) => {
+      const ids = [];
+      let res = await get('/api/leads/pool', headers);
+      for (;;) {
+        ids.push(...res.body.leads.map((l) => l.leadId));
+        if (!res.body.hasMore) return ids;
+        await onPage(res.body.leads);
+        res = await get(`/api/leads/pool?before=${ids.at(-1)}`, headers);
+      }
+    };
+
+    it('lets a team member reach every unassigned lead', async () => {
+      await addLeads(450);
+      await addLeads(5, { prefix: 'A', assignedTo: 'Mohit' });
+      const ids = await walk(await memberAuth('Payal'));
+      expect(ids).toEqual(Array.from({ length: 450 }, (_, i) => `L${i + 1}`));
+    });
+
+    it('skips nothing when leads are claimed between pages, even the last one shown', async () => {
+      await addLeads(450);
+      const headers = await memberAuth('Payal');
+      let claimed = false;
+      const ids = await walk(headers, async (leads) => {
+        if (claimed) return;
+        claimed = true;
+        for (const id of [leads[0].leadId, leads.at(-1).leadId]) {
+          expect((await request(app).post(`/api/leads/${id}/claim`).set(headers)).status).toBe(200);
+        }
+      });
+      expect(ids).toHaveLength(450);
+      expect(new Set(ids).size).toBe(450);
+    });
+
+    it('handles imported leads that all share one creation time', async () => {
+      await addLeads(450);
+      await db.query(`UPDATE leads SET created_at = '2026-12-01T10:00:00Z' WHERE tenant_id = $1`, [tenant.tenantId]);
+      expect(new Set(await walk(auth)).size).toBe(450);
+    });
+
+    it('refreshes a scrolled list in one request, within a limit, and stays inside the agency', async () => {
+      await addLeads(1100);
+      const res = await get('/api/leads/pool?limit=400');
+      expect(res.body.leads).toHaveLength(400);
+      expect(res.body.hasMore).toBe(true);
+      expect((await get('/api/leads/pool?limit=99999')).body.leads).toHaveLength(1000);
+
+      const other = await createTenant();
+      await addLeads(3, { prefix: 'Z', tenantId: other.tenantId });
+      expect((await get('/api/leads/pool?before=Z1')).body).toEqual({ leads: [], hasMore: false });
+    });
+  });
+
   describe('Validation', () => {
     it('refuses a phone with no real digits on leads and bookings', async () => {
       for (const phone of ['-------', '       ', '+()- 123']) {

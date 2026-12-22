@@ -8,12 +8,12 @@
  */
 const MAX_LIMIT = 500;
 
-function pageParams(query = {}, { defaultLimit = 10 } = {}) {
+function pageParams(query = {}, { defaultLimit = 10, maxLimit = MAX_LIMIT } = {}) {
   const page = Number.parseInt(query.page, 10);
   const limit = Number.parseInt(query.limit, 10);
   return {
     page: Number.isFinite(page) && page >= 1 ? page : 1,
-    limit: Number.isFinite(limit) && limit >= 1 ? Math.min(limit, MAX_LIMIT) : defaultLimit,
+    limit: Number.isFinite(limit) && limit >= 1 ? Math.min(limit, maxLimit) : defaultLimit,
   };
 }
 

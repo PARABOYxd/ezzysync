@@ -449,10 +449,24 @@ async function insertFollowUp(tenantId, leadIdText, note, activityType, nextFoll
 
 const POOL_SQL = `FROM leads WHERE tenant_id = $1 AND (assigned_to = '' OR assigned_to IS NULL) AND deleted = FALSE`;
 
-/** The newest unassigned leads. Bounded: the drawer is for picking up fresh
- * enquiries, and countPool gives the true total. */
-async function listPool(tenantId, { limit = 200 } = {}) {
-  const { rows } = await query(`SELECT * ${POOL_SQL} ORDER BY created_at DESC LIMIT $2`, [tenantId, limit]);
+/**
+ * One page of unassigned leads, newest first. `before` is the lead_id of the
+ * last lead already shown. It is a position rather than a page number because
+ * teammates claim leads while the list is open: with an offset, every claim
+ * would shift the rest up and the next page would skip a lead. The cursor
+ * lead still marks its place after being claimed itself.
+ */
+async function listPool(tenantId, { limit = 200, before = '' } = {}) {
+  const values = [tenantId, limit];
+  let cursorSql = '';
+  if (before) {
+    values.push(before);
+    cursorSql = 'AND (created_at, id) < (SELECT created_at, id FROM leads WHERE tenant_id = $1 AND lead_id = $3)';
+  }
+  const { rows } = await query(
+    `SELECT * ${POOL_SQL} ${cursorSql} ORDER BY created_at DESC, id DESC LIMIT $2`,
+    values
+  );
   return rows;
 }
 

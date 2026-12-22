@@ -234,9 +234,20 @@ async function createFollowUp(req, res, next) {
   }
 }
 
+// A refresh asks for everything the drawer has scrolled through in one go.
+const MAX_POOL_ROWS = 1000;
+
+/** The whole pool overview, or with `before` just the next page of leads. */
 async function listPool(req, res, next) {
   try {
-    res.json(await leadTransferService.getCombinedLeadPool(req.user.tenantId));
+    const { limit } = pageParams(req.query, {
+      defaultLimit: leadTransferService.POOL_PAGE_SIZE,
+      maxLimit: MAX_POOL_ROWS,
+    });
+    const before = String(req.query.before || '');
+    res.json(before
+      ? await leadTransferService.listPoolPage(req.user.tenantId, { limit, before })
+      : await leadTransferService.getCombinedLeadPool(req.user.tenantId, { limit }));
   } catch (err) {
     next(err);
   }

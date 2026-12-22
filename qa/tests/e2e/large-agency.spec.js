@@ -36,15 +36,50 @@ test.describe('Large agency', () => {
     await expect(page.locator('tbody tr', { hasText: 'Big customer 5000' })).toBeVisible();
   });
 
-  test('Lead Pool button shows the exact count and the drawer opens on the newest', async ({ page }) => {
+  test('Lead Pool button shows the exact count and the drawer loads older leads on scroll', async ({ page }) => {
     const poolLists = [];
-    page.on('request', (r) => { if (/\/leads\/pool$/.test(r.url())) poolLists.push(r.url()); });
+    page.on('request', (r) => { if (/\/leads\/pool(\?|$)/.test(r.url())) poolLists.push(r.url()); });
     await page.goto('/dashboard');
     const button = page.getByRole('button', { name: /Pool/ });
     await expect(button).toContainText('5000');
     expect(poolLists).toEqual([]);
     await button.click();
-    await expect(page.getByText('Showing the newest 200 of 5000', { exact: false })).toBeVisible();
+    const pool = page.getByRole('dialog', { name: 'New leads pool' });
+    const claims = pool.getByRole('button', { name: 'Claim', exact: true });
+    await expect(claims).toHaveCount(200);
+
+    // Scrolling to the end brings in older leads by itself.
+    await claims.last().scrollIntoViewIfNeeded();
+    await expect(claims).toHaveCount(400);
+    await expect(pool.getByText('Big customer 400', { exact: true })).toBeAttached();
+    const target = pool.locator('div', { has: page.getByText('Big customer 300', { exact: true }) })
+      .filter({ has: page.getByRole('button', { name: 'Claim', exact: true }) }).last();
+    await target.scrollIntoViewIfNeeded();
+    const scroller = pool.locator('div.overflow-y-auto');
+    const before = await scroller.evaluate((el) => el.scrollTop);
+    expect(before).toBeGreaterThan(5000);
+
+    // Claiming far down keeps the agent's place, and the loaded pages.
+    await target.getByRole('button', { name: 'Claim' }).click();
+    await expect(pool.getByText('Big customer 300', { exact: true })).toHaveCount(0);
+    await expect(button).toContainText('4999');
+    await expect.poll(() => claims.count()).toBeGreaterThanOrEqual(400);
+    expect(Math.abs(await scroller.evaluate((el) => el.scrollTop) - before)).toBeLessThan(200);
+
+    // A failed page offers a retry instead of looping.
+    let failures = 0;
+    await page.route(/\/leads\/pool\?.*before=/, (r) => { failures += 1; return r.abort(); });
+    await claims.last().scrollIntoViewIfNeeded();
+    const retry = pool.getByRole('button', { name: /Try again/ });
+    await expect(retry).toBeVisible();
+    await page.waitForTimeout(1000);
+    const failedOnce = failures;
+    await page.waitForTimeout(1000);
+    expect(failures).toBe(failedOnce);
+    await page.unroute(/\/leads\/pool\?.*before=/);
+    const shown = await claims.count();
+    await retry.click();
+    await expect.poll(() => claims.count()).toBeGreaterThan(shown);
   });
 
   test('Pipeline shows true counts, loads more and searches every lead', async ({ page }) => {
