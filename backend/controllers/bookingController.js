@@ -7,25 +7,21 @@ const invoiceService = require('../services/invoiceService');
 const logger = require('../utils/logger').child({ module: 'bookingController' });
 const { shouldScopeToSelf } = require('../config/permissions');
 
+function extractBookingFilterQuery(req) {
+  const { status, trip, departureDate, departureFrom, departureTo, createdFrom, createdTo, search, sort } = req.query;
+  const teamMember = shouldScopeToSelf(req.user, 'bookings') ? req.user.name : req.query.teamMember;
+  return { status, trip, teamMember, departureDate, departureFrom, departureTo, createdFrom, createdTo, search, sort };
+}
+
 async function list(req, res, next) {
   try {
     const { page, limit } = pageParams(req.query);
-    const { status, trip, departureDate, departureFrom, departureTo, createdFrom, createdTo, search, sort } = req.query;
-    const teamMember = shouldScopeToSelf(req.user, 'bookings') ? req.user.name : req.query.teamMember;
+    const filterParams = extractBookingFilterQuery(req);
 
     const result = await bookingService.listBookingsPaged(req.user.tenantId, {
       page,
       limit,
-      status,
-      trip,
-      teamMember,
-      departureDate,
-      departureFrom,
-      departureTo,
-      createdFrom,
-      createdTo,
-      search,
-      sort,
+      ...filterParams,
     });
 
     res.json({
@@ -126,10 +122,8 @@ const { buildCsv } = require('../utils/csv');
 
 async function exportCSV(req, res, next) {
   try {
-    let bookings = await bookingService.listBookings(req.user.tenantId);
-    if (shouldScopeToSelf(req.user, 'bookings')) {
-      bookings = bookings.filter((b) => b.teamMember === req.user.name);
-    }
+    const filterParams = extractBookingFilterQuery(req);
+    const bookings = await bookingService.listBookingsForExport(req.user.tenantId, filterParams);
     const headers = [
       'Booking ID', 'Customer', 'Email', 'Phone', 'Trip', 'Departure', 'Members',
       'Total Amount', 'Paid', 'Remaining', 'Travel Status', 'Payment Status',
