@@ -62,6 +62,8 @@ export const DO_NOT_PRESS = [
   /log ?out/i, /sign ?out/i,
   /\bsend\b/i, /\bemail\b/i, /whats ?app/i, /\bbroadcast\b/i, /\bremind/i,
   /\bpay\b/i, /\bupgrade\b/i, /\bsubscribe\b/i, /\bcheckout\b/i, /\bbuy\b/i, /\brazorpay\b/i,
+  // Plan picker cards: each opens a Razorpay order for that plan.
+  /\bchoose (starter|growth)\b/i, /\brenew\b/i,
   /\bconnect\b/i, /\bdisconnect\b/i, /\bgoogle\b/i, /\bgmail\b/i, /\bmeta\b/i, /\binstagram\b/i,
   /\bregenerate\b/i, /\bsync\b/i, /\bsubmit to\b/i,
   // Starts a real WhatsApp Web session on the backend under test. In the

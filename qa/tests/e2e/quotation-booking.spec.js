@@ -49,7 +49,7 @@ test.describe('Quotation to booking', () => {
     const convert = drawer(page, 'Convert Lead to Booking');
     await expect(convert).toBeVisible();
     await expect(convert.getByLabel('Customer Name')).toHaveValue(lead.customerName);
-    await expect(convert.locator('select')).toHaveValue(tripName);
+    await expect(convert.getByLabel('Trip Name / Itinerary')).toHaveValue(tripName);
     await expect(convert.getByLabel('Price Per Person (₹)')).toHaveValue(String(price));
     await expect(convert.getByLabel('Number of Travelers')).toHaveValue('2');
     await expect(convert.getByText(`Total: ${inr(2 * price).replace('₹', '₹')}`)).toBeVisible();
