@@ -19,9 +19,11 @@ export const addLeadFollowUp = (id, payload) => api.post(`/leads/${id}/follow-up
 
 /** Unassigned leads available for anyone on the team to claim + pending transfers. */
 export const getLeadPoolCount = () => api.get('/leads/pool/count').then((r) => Number(r.data.totalCount || 0));
-export const getLeadPoolOverview = () =>
-  api.get('/leads/pool').then((r) => ({
+export const getLeadPoolPage = (params) => api.get('/leads/pool', { params }).then((r) => r.data);
+export const getLeadPoolOverview = (params) =>
+  api.get('/leads/pool', { params }).then((r) => ({
     leads: r.data.leads || [],
+    hasMore: Boolean(r.data.hasMore),
     transfers: r.data.transfers || [],
     unassignedCount: r.data.unassignedCount ?? (r.data.leads?.length || 0),
     totalCount:

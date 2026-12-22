@@ -36,16 +36,24 @@ async function listCandidates(tenantId) {
   return leadTransferRepository.listActiveCandidates(tenantId);
 }
 
-async function getCombinedLeadPool(tenantId) {
-  const [poolRows, unassignedCount, transferRows] = await Promise.all([
-    leadRepository.listPool(tenantId),
+const POOL_PAGE_SIZE = 200;
+
+/** One page of unassigned leads. Asks for one extra row to learn if more follow. */
+async function listPoolPage(tenantId, { limit = POOL_PAGE_SIZE, before = '' } = {}) {
+  const rows = await leadRepository.listPool(tenantId, { limit: limit + 1, before });
+  return { leads: rows.slice(0, limit).map(rowToLead), hasMore: rows.length > limit };
+}
+
+/** The pool as it opens: pending transfers, the newest leads and the totals. */
+async function getCombinedLeadPool(tenantId, { limit = POOL_PAGE_SIZE } = {}) {
+  const [page, unassignedCount, transferRows] = await Promise.all([
+    listPoolPage(tenantId, { limit }),
     leadRepository.countPool(tenantId),
     leadTransferRepository.listPendingTransfers(tenantId),
   ]);
-  const leads = poolRows.map(rowToLead);
   const transfers = transferRows.map(mapTransferRow);
   return {
-    leads,
+    ...page,
     transfers,
     unassignedCount,
     totalCount: unassignedCount + transfers.length,
@@ -380,6 +388,8 @@ async function resolvePendingOnLeadStateChange(tenantId, leadUuid, leadCode, { s
 module.exports = {
   listCandidates,
   getCombinedLeadPool,
+  listPoolPage,
+  POOL_PAGE_SIZE,
   getLeadPoolCount,
   broadcastPoolUpdated,
   requestTransfer,
