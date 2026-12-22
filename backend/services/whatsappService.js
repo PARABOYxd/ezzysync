@@ -1,19 +1,9 @@
 const axios = require('axios');
 const env = require('../config/env');
+const { buildInvoiceWhatsappMessage } = require('../utils/invoiceTemplates');
 
 function buildMessageText(booking, settings) {
-  return (
-    `Hello ${booking.customerName},\n\n` +
-    `Thank you for booking with ${settings.companyName || 'EzzySync'}.\n\n` +
-    `Trip: ${booking.trip}\n` +
-    `Departure: ${booking.departure}\n` +
-    `Pickup: ${booking.pickup || '-'}\n` +
-    `Members: ${booking.members}\n` +
-    `Total Amount: ₹${booking.totalAmount}\n` +
-    `Remaining Amount: ₹${booking.remaining}\n\n` +
-    `Your invoice is attached.\n\n` +
-    `Thank you.`
-  );
+  return buildInvoiceWhatsappMessage(booking, settings);
 }
 
 /**

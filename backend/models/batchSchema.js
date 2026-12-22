@@ -20,6 +20,8 @@ function rowToBatch(row) {
     deleted: !!row.deleted,
     confirmedSeats: Number(row.confirmed_seats || 0),
     linkedBookingsCount: Number(row.linked_bookings_count || 0),
+    pipelineLeadsCount: Number(row.pipeline_leads_count || 0),
+    pipelineSeats: Number(row.pipeline_seats || 0),
     sourceQuotationId: row.source_quotation_id || null,
   };
 }

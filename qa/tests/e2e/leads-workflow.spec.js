@@ -26,7 +26,7 @@ test.describe('Leads workflow', () => {
     await form.getByRole('button', { name: 'Create Lead' }).click();
 
     await expect(form.getByText('A valid phone number is required.')).toBeVisible();
-    await expectToast(page, 'Please fix validation errors before saving.');
+    await expectToast(page, 'A valid phone number is required.');
     expect(posts).toBe(0);
   });
 

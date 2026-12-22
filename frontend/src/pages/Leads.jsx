@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { useSearchParams, useNavigate, useLocation } from 'react-router-dom';
 import { buildWhatsAppChatNav } from '../utils/whatsappMessageFormatters';
-import { Plus, List, LayoutGrid, Phone, Mail, UserCheck, Upload, Send, History, AlertTriangle, Loader2, UserX } from 'lucide-react';
+import { Plus, List, LayoutGrid, Phone, Mail, UserCheck, Upload, Download, Send, History, AlertTriangle, Loader2, UserX } from 'lucide-react';
 import { DragDropContext, Droppable, Draggable } from '@hello-pangea/dnd';
 import LeadFilters from '../components/lead/LeadFilters.jsx';
 import LeadTable from '../components/lead/LeadTable.jsx';
@@ -13,9 +13,12 @@ import ImportLeadsDrawer from '../components/lead/ImportLeadsDrawer.jsx';
 import BroadcastLeadsDrawer from '../components/lead/BroadcastLeadsDrawer.jsx';
 import BroadcastHistoryDrawer from '../components/lead/BroadcastHistoryDrawer.jsx';
 import NotALeadDrawer from '../components/lead/NotALeadDrawer.jsx';
+import LeadTransferModal from '../components/lead/LeadTransferModal.jsx';
 import Pagination from '../components/common/Pagination.jsx';
 import { LeadPriorityBadge } from '../components/common/StatusBadge.jsx';
 import * as leadService from '../services/leadService';
+import PipelineLoadMore from '../components/lead/PipelineLoadMore.jsx';
+import useLeadPipeline from '../hooks/useLeadPipeline';
 import { useToast } from '../hooks/useToast.jsx';
 import { usePermission } from '../hooks/usePermission.js';
 import { useAuth } from '../hooks/useAuth.jsx';
@@ -88,6 +91,7 @@ export default function Leads() {
   const [editingLead, setEditingLead] = useState(null);
   const [savedNewDraft, setSavedNewDraft] = useState(null);
   const [viewingLead, setViewingLead] = useState(null);
+  const [transferTarget, setTransferTarget] = useState(null);
   const [convertingLead, setConvertingLead] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
@@ -117,6 +121,7 @@ export default function Leads() {
   const socketRef = useRef(null);
 
   const [importOpen, setImportOpen] = useState(false);
+  const [exportingCsv, setExportingCsv] = useState(false);
   const [broadcastOpen, setBroadcastOpen] = useState(false);
   const [broadcastHistoryOpen, setBroadcastHistoryOpen] = useState(false);
   const [notALeadDrawerOpen, setNotALeadDrawerOpen] = useState(false);
@@ -234,34 +239,61 @@ export default function Leads() {
     }
   };
 
+  const handleExportCsv = async () => {
+    if (exportingCsv) return;
+    setExportingCsv(true);
+    try {
+      const exportParams = {};
+      if (viewMode === 'table') {
+        Object.entries(filters).forEach(([k, v]) => {
+          if (k === 'page' || k === 'limit') return;
+          if (v !== '' && v !== null && v !== undefined) exportParams[k] = v;
+        });
+      }
+      const blob = await leadService.exportLeadsCSV(exportParams);
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const today = new Date().toISOString().slice(0, 10);
+      const isFiltered = Object.keys(exportParams).some((k) => k !== 'sort');
+      a.href = url;
+      a.download = isFiltered ? `leads-filtered-${today}.csv` : `leads-${today}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(url);
+      toast.success(isFiltered ? 'Filtered leads exported.' : 'All leads exported.');
+    } catch {
+      toast.error('Could not export leads.');
+    } finally {
+      setExportingCsv(false);
+    }
+  };
+
   const changeViewMode = (mode) => {
     setViewMode(mode);
     localStorage.setItem('leads_view_mode', mode);
   };
 
-  const load = useCallback(() => {
-    setLoading(true);
-    // If in pipeline mode, load all active leads for Kanban
-    if (viewMode === 'pipeline') {
-      leadService.getLeadsForPipeline()
-        .then((data) => {
-          setLeads(data || []);
-        })
-        .catch(() => toast.error('Could not load pipeline.'))
-        .finally(() => setLoading(false));
-    } else {
-      leadService
-        .getLeads(filters)
-        .then((data) => {
-          setLeads(data.leads || []);
-          setPagination(data.pagination || { totalCount: 0, totalPages: 1, currentPage: 1, limit: 10 });
-        })
-        .catch(() => toast.error('Could not load leads.'))
-        .finally(() => setLoading(false));
-    }
-  }, [filters, viewMode]);
+  const isPipeline = viewMode === 'pipeline';
+  // Loads itself when the Kanban view opens.
+  const board = useLeadPipeline({ enabled: isPipeline });
 
-  useEffect(load, [load]);
+  const loadTable = useCallback(() => {
+    if (isPipeline) return;
+    setLoading(true);
+    leadService
+      .getLeads(filters)
+      .then((data) => {
+        setLeads(data.leads || []);
+        setPagination(data.pagination || { totalCount: 0, totalPages: 1, currentPage: 1, limit: 10 });
+      })
+      .catch(() => toast.error('Could not load leads.'))
+      .finally(() => setLoading(false));
+  }, [filters, isPipeline]);
+
+  useEffect(loadTable, [loadTable]);
+
+  const load = isPipeline ? board.reload : loadTable;
 
   const loadRef = useRef(load);
   useEffect(() => {
@@ -272,6 +304,7 @@ export default function Leads() {
   useEffect(() => {
     const handlePoolClaimed = () => loadRef.current?.();
     window.addEventListener('lead-pool:claimed', handlePoolClaimed);
+    window.addEventListener('lead-transfers:updated', handlePoolClaimed);
 
     const wsUrl = resolveWebSocketUrl();
     const socket = new WebSocket(wsUrl);
@@ -298,6 +331,7 @@ export default function Leads() {
 
     return () => {
       window.removeEventListener('lead-pool:claimed', handlePoolClaimed);
+      window.removeEventListener('lead-transfers:updated', handlePoolClaimed);
       socket.close();
     };
   }, [user?.tenantId]);
@@ -341,11 +375,11 @@ export default function Leads() {
     if (destination.droppableId === source.droppableId && destination.index === source.index) return;
 
     const newStage = destination.droppableId;
-    const lead = leads.find((l) => l.leadId === draggableId);
+    const lead = board.leads.find((l) => l.leadId === draggableId);
     if (!lead) return;
 
     // Optimistic update
-    setLeads((prev) => prev.map((l) => (l.leadId === draggableId ? { ...l, stage: newStage } : l)));
+    board.moveLead(draggableId, source.droppableId, newStage);
 
     if (newStage === 'Won' && !lead.convertedBookingId) {
       setConvertingLead({ ...lead, stage: newStage, originalStage: source.droppableId });
@@ -357,12 +391,12 @@ export default function Leads() {
     } catch (err) {
       toast.error('Could not update lead stage.');
       // Rollback optimistic update
-      setLeads((prev) => prev.map((l) => (l.leadId === draggableId ? { ...l, stage: source.droppableId } : l)));
+      board.moveLead(draggableId, newStage, source.droppableId);
     }
   };
 
   const columns = STAGES.reduce((acc, stage) => {
-    acc[stage] = leads.filter((l) => l.stage === stage);
+    acc[stage] = board.leads.filter((l) => l.stage === stage);
     return acc;
   }, {});
 
@@ -408,7 +442,7 @@ export default function Leads() {
           <h1 className="text-xl font-bold text-slate-800 dark:text-zinc-100 flex items-center gap-2">
             <span>Leads</span>
             <span className="text-xs bg-slate-100 dark:bg-zinc-800 text-slate-500 dark:text-zinc-400 font-semibold px-2 py-0.5 rounded-full">
-              {viewMode === 'pipeline' ? leads.length : pagination.totalCount}
+              {isPipeline ? board.total : pagination.totalCount}
             </span>
           </h1>
         </div>
@@ -445,6 +479,16 @@ export default function Leads() {
               <Upload size={16} /> Import
             </button>
           )}
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={handleExportCsv}
+            disabled={exportingCsv}
+            title="Export all matching leads to CSV"
+          >
+            {exportingCsv ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />}
+            <span className="hidden sm:inline">{exportingCsv ? 'Exporting...' : 'Export CSV'}</span>
+          </button>
           <button
             type="button"
             className="btn-secondary"
@@ -540,6 +584,7 @@ export default function Leads() {
             onEdit={(l) => { setEditingLead(l); setFormOpen(true); }}
             onDelete={setDeleteTarget}
             onNotALead={setNotALeadTarget}
+            onTransfer={setTransferTarget}
             onOpenChat={handleOpenChat}
             onStageChange={handleQuickStageChange}
           />
@@ -562,7 +607,7 @@ export default function Leads() {
         <div className="space-y-4">
           <p className="text-xs text-slate-400 dark:text-zinc-500 font-medium">Drag cards between columns to change enquiry stages. Dropping into "Won" initiates bookings.</p>
           
-          {loading ? (
+          {board.loading ? (
             <div className="skeleton h-96 rounded-2xl" />
           ) : (
             <DragDropContext onDragEnd={handleDragEnd}>
@@ -577,7 +622,7 @@ export default function Leads() {
                       >
                         <div className="flex items-center justify-between px-2 py-1.5 mb-2">
                           <h4 className="text-xs font-bold uppercase tracking-wide">{stage}</h4>
-                          <span className="text-xs font-semibold bg-white/70 dark:bg-zinc-800/80 rounded-full px-2 py-0.5">{columns[stage].length}</span>
+                          <span className="text-xs font-semibold bg-white/70 dark:bg-zinc-800/80 rounded-full px-2 py-0.5">{board.counts[stage] || 0}</span>
                         </div>
                         <div className="space-y-2">
                           {columns[stage].map((lead, index) => (
@@ -614,6 +659,13 @@ export default function Leads() {
                             </Draggable>
                           ))}
                           {provided.placeholder}
+                          <PipelineLoadMore
+                            stage={stage}
+                            shown={columns[stage].length}
+                            total={board.counts[stage] || 0}
+                            loading={board.loadingStage === stage}
+                            onLoadMore={board.loadMore}
+                          />
                         </div>
                       </div>
                     )}
@@ -656,18 +708,29 @@ export default function Leads() {
         onClose={() => setViewingLead(null)}
         onRefresh={load}
         onNotALead={setNotALeadTarget}
+        onTransfer={(l) => {
+          setViewingLead(null);
+          setTransferTarget(l);
+        }}
         onEdit={(l) => {
           setViewingLead(null);
           setEditingLead(l);
           setFormOpen(true);
         }}
       />
+      <LeadTransferModal
+        open={!!transferTarget}
+        lead={transferTarget}
+        onClose={() => setTransferTarget(null)}
+        onTransferred={load}
+      />
       <ConvertLeadDrawer 
         open={!!convertingLead} 
         lead={convertingLead} 
         onClose={() => {
           if (convertingLead && convertingLead.originalStage) {
-            setLeads((prev) => prev.map((l) => (l.leadId === convertingLead.leadId ? { ...l, stage: convertingLead.originalStage } : l)));
+            // The Kanban moved the card before the form opened; the table did not.
+            if (isPipeline) board.moveLead(convertingLead.leadId, convertingLead.stage, convertingLead.originalStage);
           }
           setConvertingLead(null);
         }} 

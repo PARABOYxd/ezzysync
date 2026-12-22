@@ -1,6 +1,7 @@
 const express = require('express');
 const ctrl = require('../controllers/instagramController');
 const { requireAuth } = require('../middleware/authMiddleware');
+const { verifyMetaSignature } = require('../middleware/metaWebhookSignature');
 
 const router = express.Router();
 
@@ -11,6 +12,8 @@ router.post('/disconnect', requireAuth, ctrl.disconnect);
 
 // Meta webhook
 router.get('/webhook', ctrl.verifyWebhook);
-router.post('/webhook', ctrl.receiveWebhook);
+// Signed by Meta like the WhatsApp webhook: an unsigned post could create
+// leads in any tenant that has Instagram connected.
+router.post('/webhook', verifyMetaSignature, ctrl.receiveWebhook);
 
 module.exports = router;

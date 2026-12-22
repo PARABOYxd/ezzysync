@@ -21,6 +21,14 @@ module.exports = async function globalSetup() {
   process.env.FACEBOOK_APP_SECRET = process.env.FACEBOOK_APP_SECRET || 'test_app_secret';
   process.env.WHATSAPP_VERIFY_TOKEN = process.env.WHATSAPP_VERIFY_TOKEN || 'test_verify_token';
 
+  // setup.js loads the developer's .env for DATABASE_URL, which also brings in
+  // real AI keys. Blank them (an empty string is kept by dotenv, so workers
+  // cannot reload them): a test must never spend credits or wait on a live
+  // model. Tests that need a model reply stub aiService themselves.
+  for (const key of ['GEMINI_API_KEY', 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY']) {
+    process.env[key] = '';
+  }
+
   await createTestDatabase();
 
   const { ensureSchema } = require('../config/db');

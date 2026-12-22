@@ -89,18 +89,20 @@ function safeEmitBroadcastUpdate(tenantId, payload) {
 }
 
 /**
- * Queues a broadcast campaign to up to 200 unique-phone leads and returns
- * immediately so large batches never hit the browser HTTP timeout.
- * Never skips opted_out leads (only skips invalid or duplicate phones).
+ * Shared dedup + daily-quota + background queue builder for both Lead broadcasts
+ * and Group Batch Roster/Pipeline broadcasts.
  */
-async function broadcastToLeads(tenantId, { leadIds, templateId, userId, sentBy } = {}) {
-  if (!Array.isArray(leadIds) || leadIds.length === 0) {
-    const err = new Error('Select at least one lead to message.');
+async function enqueueRecipientRows(
+  tenantId,
+  { rawRecipients = [], templateId, userId, sentBy, emptyError = 'None of the selected recipients have a valid phone number.' } = {}
+) {
+  if (!Array.isArray(rawRecipients) || rawRecipients.length === 0) {
+    const err = new Error('Select at least one recipient to message.');
     err.status = 400;
     throw err;
   }
-  if (leadIds.length > MAX_RECIPIENTS) {
-    const err = new Error(`Broadcasts are capped at ${MAX_RECIPIENTS} leads at a time - select fewer leads.`);
+  if (rawRecipients.length > MAX_RECIPIENTS) {
+    const err = new Error(`Broadcasts are capped at ${MAX_RECIPIENTS} recipients at a time.`);
     err.status = 400;
     throw err;
   }
@@ -117,23 +119,13 @@ async function broadcastToLeads(tenantId, { leadIds, templateId, userId, sentBy 
     throw err;
   }
 
-  const { rows: matchedLeads } = await query(
-    `SELECT id, lead_id, customer_name, phone, interest, assigned_to
-     FROM leads
-     WHERE tenant_id = $1 AND lead_id = ANY($2::text[]) AND deleted IS NOT TRUE`,
-    [tenantId, leadIds]
-  );
-
-  const byCode = new Map(matchedLeads.map((r) => [String(r.lead_id), r]));
   const seenPhones = new Set();
-  const uniqueLeads = [];
+  const uniqueRows = [];
   let duplicatesRemoved = 0;
   let missingPhoneSkipped = 0;
 
-  for (const code of leadIds) {
-    const row = byCode.get(String(code));
-    if (!row) continue;
-    const phoneKey = normalizePhoneKey(row.phone);
+  for (const r of rawRecipients) {
+    const phoneKey = normalizePhoneKey(r.phone);
     if (!phoneKey) {
       missingPhoneSkipped += 1;
       continue;
@@ -143,17 +135,17 @@ async function broadcastToLeads(tenantId, { leadIds, templateId, userId, sentBy 
       continue;
     }
     seenPhones.add(phoneKey);
-    uniqueLeads.push(row);
+    uniqueRows.push(r);
   }
 
-  if (uniqueLeads.length === 0) {
-    const err = new Error('None of the selected leads have a valid phone number.');
+  if (uniqueRows.length === 0) {
+    const err = new Error(emptyError);
     err.status = 400;
     throw err;
   }
 
   const quota = await getBroadcastQuota(tenantId);
-  if (uniqueLeads.length > quota.remainingToday) {
+  if (uniqueRows.length > quota.remainingToday) {
     const err = new Error(
       `Daily broadcast limit reached (${quota.usedToday}/${quota.dailyLimit} used in the last 24h). Only ${quota.remainingToday} remaining today.`
     );
@@ -165,7 +157,7 @@ async function broadcastToLeads(tenantId, { leadIds, templateId, userId, sentBy 
     templateId,
     templateName: template.name,
     sentBy,
-    requestedCount: uniqueLeads.length,
+    requestedCount: uniqueRows.length,
     sentCount: 0,
     failedCount: 0,
     status: 'queued',
@@ -175,10 +167,10 @@ async function broadcastToLeads(tenantId, { leadIds, templateId, userId, sentBy 
   await broadcastRepository.insertRecipients(
     tenantId,
     log.id,
-    uniqueLeads.map((r) => ({
-      leadId: r.id,
-      leadCode: r.lead_id,
-      customerName: r.customer_name || '',
+    uniqueRows.map((r) => ({
+      leadId: r.leadId || null,
+      leadCode: r.leadCode || '',
+      customerName: r.customerName || '',
       phone: r.phone || '',
       chatId: null,
       messageId: null,
@@ -193,14 +185,53 @@ async function broadcastToLeads(tenantId, { leadIds, templateId, userId, sentBy 
     queued: true,
     status: 'queued',
     broadcastId: log.id,
-    totalCount: uniqueLeads.length,
+    totalCount: uniqueRows.length,
     sentCount: 0,
     duplicatesRemoved,
     missingPhoneSkipped,
-    remainingToday: Math.max(0, quota.remainingToday - uniqueLeads.length),
+    remainingToday: Math.max(0, quota.remainingToday - uniqueRows.length),
     dailyLimit: quota.dailyLimit,
     results: [],
   };
+}
+
+/**
+ * Queues a broadcast campaign to up to 200 unique-phone leads and returns
+ * immediately so large batches never hit the browser HTTP timeout.
+ * Never skips opted_out leads (only skips invalid or duplicate phones).
+ */
+async function broadcastToLeads(tenantId, { leadIds, templateId, userId, sentBy } = {}) {
+  if (!Array.isArray(leadIds) || leadIds.length === 0) {
+    const err = new Error('Select at least one lead to message.');
+    err.status = 400;
+    throw err;
+  }
+
+  const { rows: matchedLeads } = await query(
+    `SELECT id, lead_id, customer_name, phone, interest, assigned_to
+     FROM leads
+     WHERE tenant_id = $1 AND lead_id = ANY($2::text[]) AND deleted IS NOT TRUE`,
+    [tenantId, leadIds]
+  );
+
+  const byCode = new Map(matchedLeads.map((r) => [String(r.lead_id), r]));
+  const rawRecipients = leadIds
+    .map((code) => byCode.get(String(code)))
+    .filter(Boolean)
+    .map((r) => ({
+      leadId: r.id,
+      leadCode: r.lead_id,
+      customerName: r.customer_name || '',
+      phone: r.phone || '',
+    }));
+
+  return enqueueRecipientRows(tenantId, {
+    rawRecipients,
+    templateId,
+    userId,
+    sentBy,
+    emptyError: 'None of the selected leads have a valid phone number.',
+  });
 }
 
 function enqueueTenantBroadcasts(tenantId) {
@@ -409,6 +440,7 @@ async function getBroadcastDetail(tenantId, broadcastId) {
 
 module.exports = {
   broadcastToLeads,
+  enqueueRecipientRows,
   cancelBroadcast,
   resumePendingBroadcasts,
   getBroadcastQuota,

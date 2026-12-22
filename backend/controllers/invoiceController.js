@@ -2,6 +2,7 @@ const bookingService = require('../services/bookingService');
 const settingsService = require('../services/settingsService');
 const invoiceService = require('../services/invoiceService');
 const emailService = require('../services/emailService');
+const { buildInvoiceEmailContent } = require('../utils/invoiceTemplates');
 
 async function download(req, res, next) {
   try {
@@ -31,15 +32,7 @@ async function sendByEmail(req, res, next) {
     const settings = await settingsService.getSettings(req.user.tenantId);
     const invoiceNumber = `INV-${booking.bookingId}`;
     const pdfBuffer = await invoiceService.generateInvoicePDF({ booking, settings, invoiceNumber });
-
-    const summaryHtml = `
-      <ul>
-        <li>Trip: ${booking.trip}</li>
-        <li>Departure: ${booking.departure}</li>
-        <li>Members: ${booking.members}</li>
-        <li>Total Amount: ₹${booking.totalAmount}</li>
-        <li>Remaining Amount: ₹${booking.remaining}</li>
-      </ul>`;
+    const emailContent = buildInvoiceEmailContent(booking, settings, { invoiceNumber });
 
     try {
       await emailService.sendInvoiceEmail({
@@ -48,8 +41,9 @@ async function sendByEmail(req, res, next) {
         customerName: booking.customerName,
         tripName: booking.trip,
         pdfBuffer,
-        bookingSummaryHtml: summaryHtml,
         invoiceFileName: `${invoiceNumber}.pdf`,
+        subject: emailContent.subject,
+        html: emailContent.html,
       });
     } catch (emailErr) {
       req.log?.error({ err: emailErr, bookingId: booking.bookingId }, 'Failed to send invoice email');

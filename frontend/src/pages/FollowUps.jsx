@@ -11,10 +11,12 @@ import { SkeletonTableRows } from '../components/common/Skeleton.jsx';
 import EmptyState from '../components/common/EmptyState.jsx';
 import Pagination from '../components/common/Pagination.jsx';
 import DateRangeField from '../components/common/DateRangeField.jsx';
+import TeamMemberSelect from '../components/common/TeamMemberSelect.jsx';
 import { useToast } from '../hooks/useToast.jsx';
 import CompleteFollowUpDrawer from '../components/followup/CompleteFollowUpDrawer.jsx';
 import LeadViewDrawer from '../components/lead/LeadViewDrawer.jsx';
 import LeadFormDrawer from '../components/lead/LeadFormDrawer.jsx';
+import ConvertLeadDrawer from '../components/lead/ConvertLeadDrawer.jsx';
 import BookingFormDrawer from '../components/booking/BookingFormDrawer.jsx';
 import { FollowUpStatusBadge } from '../components/common/StatusBadge.jsx';
 import { useAuth } from '../hooks/useAuth.jsx';
@@ -32,6 +34,7 @@ import {
 import { buildWhatsAppChatNav } from '../utils/whatsappMessageFormatters';
 
 const sanitizeTel = (phone) => String(phone || '').replace(/[^+\d]/g, '');
+const SCROLL_STORAGE_KEY = 'followups:scrollPos';
 
 const VALID_SEGMENTS = new Set(['pending', 'priority', 'new', 'no-action', 'upcoming', 'all']);
 
@@ -58,6 +61,7 @@ export default function FollowUps() {
   const [doneLoaded, setDoneLoaded] = useState(false);
   const [leads, setLeads] = useState([]);
   const [confirmingBookings, setConfirmingBookings] = useState([]);
+  const [queueTruncated, setQueueTruncated] = useState(false);
   const [loading, setLoading] = useState(true);
   const [retryingId, setRetryingId] = useState(null);
   const completedLoadedKeyRef = useRef('');
@@ -69,6 +73,7 @@ export default function FollowUps() {
   const [activeFollowUp, setActiveFollowUp] = useState(null);
   const [viewingLead, setViewingLead] = useState(null);
   const [editingLead, setEditingLead] = useState(null);
+  const [convertingLead, setConvertingLead] = useState(null);
   const [editingBooking, setEditingBooking] = useState(null);
   const [editLoadingId, setEditLoadingId] = useState(null);
   const [currentSegment, setCurrentSegment] = useState(() => {
@@ -139,20 +144,35 @@ export default function FollowUps() {
     setLoading(true);
     completedLoadedKeyRef.current = '';
     try {
-      // Only fetch active queues on initial load; completed items load lazily
-      // when the user opens the "All" tab.
-      const [dueItems, leadData, bookingData] = await Promise.all([
+      const todayStart = localStartOfDayIso(0);
+      const [dueItems, unscheduled, completedToday] = await Promise.all([
         followUpService.getDueFollowUps({ assignedTo, search, trip: tripFilter, departureFrom, departureTo }),
-        leadService.getLeads({ search, assignedTo, tripName: tripFilter, departureFrom, departureTo, limit: 100 }),
-        bookingService.getBookings({ search, teamMember: assignedTo, trip: tripFilter, departureFrom, departureTo, limit: 100 }),
+        followUpService.getUnscheduled({ assignedTo, search, trip: tripFilter, departureFrom, departureTo }),
+        followUpService.getCompletedFollowUps({
+          assignedTo,
+          search,
+          trip: tripFilter,
+          departureFrom,
+          departureTo,
+          completedSince: todayStart,
+        }).catch(() => []),
       ]);
       setItems(dueItems);
+      setDoneItems(completedToday || []);
+      setDoneLoaded(true);
+      completedLoadedKeyRef.current = queryKey;
 
-      const activeLeads = (leadData.leads || []).filter(l => 
-        l.stage !== 'Won' && 
-        l.stage !== 'Lost'
+      const doneTodayLeadIds = new Set(
+        (completedToday || [])
+          .filter((d) => d.source_type === 'lead' && isSameLocalDay(d.completed_at || d.created_at, 0))
+          .map((d) => String(d.source_id))
       );
-      
+      const doneTodayBookingIds = new Set(
+        (completedToday || [])
+          .filter((d) => d.source_type === 'booking' && isSameLocalDay(d.completed_at || d.created_at, 0))
+          .map((d) => String(d.source_id))
+      );
+
       const committedLeadIds = new Set(dueItems.filter(i => i.source_type === 'lead').map(i => String(i.source_id)));
       
       const hasFutureFollowUp = (lead) => {
@@ -160,8 +180,9 @@ export default function FollowUps() {
         return d !== null && d > 0;
       };
 
-      const nurturing = activeLeads.filter(l => 
+      const nurturing = (unscheduled.leads || []).filter(l => 
         !committedLeadIds.has(String(l.leadId)) && 
+        !doneTodayLeadIds.has(String(l.leadId)) &&
         !hasFutureFollowUp(l)
       );
       nurturing.sort((a, b) => {
@@ -171,9 +192,6 @@ export default function FollowUps() {
       });
       setLeads(nurturing);
 
-      // Bookings checking for travelStatus === 'Confirming'
-      const activeBookings = (bookingData.bookings || []).filter(b => b.travelStatus === 'Confirming');
-      
       const committedBookingIds = new Set(dueItems.filter(i => i.source_type === 'booking').map(i => String(i.source_id)));
       
       const hasFutureFollowUpBooking = (b) => {
@@ -181,8 +199,9 @@ export default function FollowUps() {
         return d !== null && d > 0;
       };
       
-      const nurturingBookings = activeBookings.filter(b => 
+      const nurturingBookings = (unscheduled.bookings || []).filter(b => 
         !committedBookingIds.has(String(b.bookingId)) && 
+        !doneTodayBookingIds.has(String(b.bookingId)) &&
         !hasFutureFollowUpBooking(b)
       );
       nurturingBookings.sort((a, b) => {
@@ -191,6 +210,7 @@ export default function FollowUps() {
         return timeA - timeB; // Oldest first
       });
       setConfirmingBookings(nurturingBookings);
+      setQueueTruncated(Boolean(unscheduled.truncated));
     } catch (err) {
       toast.error('Could not load follow-up queues.');
     } finally {
@@ -253,7 +273,7 @@ export default function FollowUps() {
     return diffDays;
   };
 
-  const { rows, tabCounts, allTodayRows } = useMemo(() => {
+  const { rows, tabCounts, allRows } = useMemo(() => {
     // Map future scheduled follow-ups by entity so "Follow-up Done" rows in
     // "All" can display when the next follow-up is scheduled (at most 1 per entity).
     const nextScheduledBySource = new Map();
@@ -426,7 +446,11 @@ export default function FollowUps() {
       }
       if (assignedTo && assignedTo.trim()) {
         const a = assignedTo.trim().toLowerCase();
-        result = result.filter(r => (r.assignedTo || '').toLowerCase().includes(a));
+        if (a === '__unassigned__' || a === 'unassigned') {
+          result = result.filter(r => !String(r.assignedTo || '').trim());
+        } else {
+          result = result.filter(r => (r.assignedTo || '').toLowerCase().includes(a));
+        }
       }
       const q = search.trim().toLowerCase();
       if (q) {
@@ -471,15 +495,19 @@ export default function FollowUps() {
     }
     const pendingRows = Array.from(pendingByEntity.values());
 
-    // All = Today's complete view (1 row per entity: pending takes precedence, otherwise completed today)
+    // All = everything (1 row per entity): today's pending work, then what was completed today, then upcoming.
     // Preserves initial entity order so updating/marking Done/No Answer never moves rows to the bottom.
-    const allTodayByEntity = new Map(pendingByEntity);
+    const allByEntity = new Map(pendingByEntity);
     for (const r of filteredDone) {
       const k = `${r.sourceType}:${r.sourceId}`;
-      if (!allTodayByEntity.has(k)) allTodayByEntity.set(k, r);
+      if (!allByEntity.has(k)) allByEntity.set(k, r);
+    }
+    for (const r of upcomingRows) {
+      const k = `${r.sourceType}:${r.sourceId}`;
+      if (!allByEntity.has(k)) allByEntity.set(k, r);
     }
     const orderMap = allOrderRef.current;
-    const allTodayRows = Array.from(allTodayByEntity.entries())
+    const allRows = Array.from(allByEntity.entries())
       .map(([key, row], naturalIdx) => ({
         row,
         rank: orderMap.has(key) ? orderMap.get(key) : 1_000_000 + naturalIdx,
@@ -492,18 +520,18 @@ export default function FollowUps() {
     else if (currentSegment === 'new') segmentRows = newLeadRows;
     else if (currentSegment === 'no-action') segmentRows = noActionRows;
     else if (currentSegment === 'upcoming') segmentRows = upcomingRows;
-    else if (currentSegment === 'all') segmentRows = allTodayRows;
+    else if (currentSegment === 'all') segmentRows = allRows;
 
     return {
       rows: segmentRows,
-      allTodayRows,
+      allRows,
       tabCounts: {
         pending: pendingRows.length,
         priority: priorityRows.length,
         new: newLeadRows.length,
         'no-action': noActionRows.length,
         upcoming: upcomingRows.length,
-        all: doneLoaded ? allTodayRows.length : null,
+        all: doneLoaded ? allRows.length : null,
       },
     };
   }, [
@@ -517,13 +545,13 @@ export default function FollowUps() {
 
   useEffect(() => {
     const orderMap = allOrderRef.current;
-    for (const r of allTodayRows) {
+    for (const r of allRows) {
       const key = `${r.sourceType}:${r.sourceId}`;
       if (!orderMap.has(key)) {
         orderMap.set(key, orderMap.size);
       }
     }
-  }, [allTodayRows]);
+  }, [allRows]);
 
   const totalCount = rows.length;
   const totalPages = Math.ceil(totalCount / pageSize) || 1;
@@ -581,7 +609,7 @@ export default function FollowUps() {
       setConfirmingBookings((prev) => prev.filter((b) => String(b.bookingId) !== String(followUpMeta.source_id)));
     }
 
-    if (doneLoaded && followUpMeta && !isReschedule) {
+    if (followUpMeta && !isReschedule) {
       const doneEntry = completedItem
         ? {
             ...completedItem,
@@ -626,7 +654,9 @@ export default function FollowUps() {
       setActiveFollowUp(originalItem);
     } else {
       const activePendingFollowUp = items.find(
-        (i) => i.source_type === row.sourceType && String(i.source_id) === String(row.sourceId)
+        (i) =>
+          (row.type === 'committed' && i.id === row.originalId) ||
+          (i.source_type === row.sourceType && String(i.source_id) === String(row.sourceId))
       ) || null;
       setActiveFollowUp({
         id: null,
@@ -717,9 +747,45 @@ export default function FollowUps() {
   // instead of navigating to /leads or /bookings - row data from the
   // consolidated table is partial (esp. for committed rows), so fetch the
   // full record by id first.
+  const saveScrollBeforeWhatsApp = useCallback(() => {
+    try {
+      sessionStorage.setItem(
+        SCROLL_STORAGE_KEY,
+        JSON.stringify({
+          search: location.search,
+          y: window.scrollY || window.pageYOffset || 0,
+          at: Date.now(),
+        })
+      );
+    } catch {
+      // ignore storage errors
+    }
+  }, [location.search]);
+
+  useEffect(() => {
+    if (loading) return;
+    try {
+      const raw = sessionStorage.getItem(SCROLL_STORAGE_KEY);
+      if (!raw) return;
+      const saved = JSON.parse(raw);
+      if (!saved || Date.now() - Number(saved.at || 0) > 15 * 60 * 1000) {
+        sessionStorage.removeItem(SCROLL_STORAGE_KEY);
+        return;
+      }
+      if (saved.search !== location.search) return;
+      sessionStorage.removeItem(SCROLL_STORAGE_KEY);
+      window.requestAnimationFrame(() => {
+        window.scrollTo({ top: Number(saved.y || 0), behavior: 'instant' });
+      });
+    } catch {
+      // ignore storage errors
+    }
+  }, [loading, rows.length, location.search]);
+
   const handleEditClick = async (row) => {
     if (row.sourceType === 'chat') {
       if (row.phone) {
+        saveScrollBeforeWhatsApp();
         const { to, state } = buildWhatsAppChatNav(row.phone, location, { returnLabel: 'Follow-ups' });
         navigate(to, { state });
       }
@@ -826,6 +892,7 @@ export default function FollowUps() {
             title="Open in WhatsApp Live Chat"
             aria-label="Open in WhatsApp Live Chat"
             onClick={() => {
+              saveScrollBeforeWhatsApp();
               const { to, state } = buildWhatsAppChatNav(row.phone, location, { returnLabel: 'Follow-ups' });
               navigate(to, { state });
             }}
@@ -844,6 +911,18 @@ export default function FollowUps() {
             className={`${iconBtn} bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-zinc-800 dark:text-zinc-300 disabled:opacity-50`}
           >
             {editLoadingId === row.id ? <Loader2 size={14} className="animate-spin" /> : <Pencil size={14} />}
+          </button>
+        )}
+        {row.type !== 'done' && (
+          <button
+            type="button"
+            title="Reschedule Follow-up"
+            aria-label="Reschedule Follow-up"
+            disabled={isBusy}
+            onClick={() => handleDoneClick(row, { isReschedule: true })}
+            className={`${iconBtn} bg-violet-50 text-violet-600 hover:bg-violet-100 dark:bg-violet-950/40 dark:text-violet-300 disabled:opacity-50`}
+          >
+            <CalendarClock size={14} />
           </button>
         )}
         {row.type !== 'done' && (
@@ -905,10 +984,12 @@ export default function FollowUps() {
           {/* Staff Filter for Admins */}
           {!isTeamMember && (
             <div className="w-full sm:w-44">
-              <Input 
-                placeholder="Filter by staff member…" 
-                value={assignedTo} 
-                onChange={(e) => setAssignedTo(e.target.value)} 
+              <TeamMemberSelect
+                allowUnassigned
+                value={assignedTo}
+                onChange={(name) => setAssignedTo(name)}
+                className="w-full"
+                inputClassName="h-9 min-h-[36px] text-xs py-0 bg-white dark:bg-zinc-800"
               />
             </div>
           )}
@@ -1023,6 +1104,7 @@ export default function FollowUps() {
           <div className="w-40">
             <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wide mb-1">Status</label>
             <Select 
+              aria-label="Follow-up status"
               value={statusFilter} 
               onChange={(e) => setStatusFilter(e.target.value)}
               options={[
@@ -1107,38 +1189,151 @@ export default function FollowUps() {
 
         <div className="block md:hidden divide-y divide-slate-100 dark:divide-zinc-800">
           {loading && <p className="p-4 text-sm text-slate-400">Loading follow-ups…</p>}
-          {!loading && pagedRows.map((row) => (
-            <div key={row.id} className="p-4 space-y-2.5">
-              <div className="flex items-start justify-between gap-3">
-                {renderCustomer(row)}
-                <div className="shrink-0">{renderDue(row)}</div>
-              </div>
-              {row.interest && (
-                <div className="text-xs font-semibold text-slate-700 dark:text-zinc-300 flex flex-wrap items-center gap-1.5 bg-slate-50 dark:bg-zinc-800/40 p-2 rounded-lg">
-                  <span className="truncate">{row.interest}</span>
-                  {row.departureDate && <span className="text-[10px] text-slate-400 font-normal">📅 {row.departureDate.slice(0, 10)}</span>}
-                  {row.travelers && <span className="text-[10px] text-slate-400 font-normal">👥 {row.travelers} pax</span>}
+          {!loading && pagedRows.map((row) => {
+            const telNumber = sanitizeTel(row.phone);
+            const isBusy = retryingId === row.id || editLoadingId === row.id;
+            return (
+              <div key={row.id} className="p-3.5 space-y-2">
+                {/* Row 1: Customer Name/Phone + Due Badge */}
+                <div className="flex items-start justify-between gap-2.5">
+                  <div className="min-w-0 flex-1">{renderCustomer(row)}</div>
+                  <div className="shrink-0">{renderDue(row)}</div>
                 </div>
-              )}
-              <p className="flex items-start gap-1.5 text-sm text-slate-600 dark:text-zinc-300">
-                <span className="mt-0.5 shrink-0">{getActivityIcon(row.activityType)}</span>
-                <span>{row.note}</span>
-              </p>
-              <div className="flex flex-col gap-2.5 pt-1">
-                <div className="flex items-center gap-2 min-w-0 text-xs text-slate-400">
-                  <FollowUpStatusBadge status={row.status} />
-                  {!isTeamMember && row.assignedTo && <span className="truncate">{row.assignedTo}</span>}
+
+                {/* Row 2: Single clean meta line (Trip · Date · Pax) */}
+                {(row.interest || row.departureDate || row.travelers) && (
+                  <div className="flex items-center gap-2 text-[11px] text-slate-500 dark:text-zinc-400 min-w-0">
+                    {row.interest && (
+                      <span className="inline-flex items-center gap-1 font-medium text-slate-700 dark:text-zinc-200 truncate min-w-0">
+                        <MapPin size={11} className="text-slate-400 shrink-0" />
+                        <span className="truncate">{row.interest}</span>
+                      </span>
+                    )}
+                    {row.departureDate && (
+                      <span className="shrink-0 text-slate-400">· {formatDate(row.departureDate)}</span>
+                    )}
+                    {row.travelers && (
+                      <span className="shrink-0 text-slate-400">· {row.travelers} pax</span>
+                    )}
+                  </div>
+                )}
+
+                {/* Row 3: Note + Status/Owner */}
+                <div className="flex items-start justify-between gap-2 text-xs">
+                  <p className="flex items-start gap-1.5 text-slate-600 dark:text-zinc-300 min-w-0 flex-1">
+                    <span className="mt-0.5 shrink-0">{getActivityIcon(row.activityType)}</span>
+                    <span className="line-clamp-2">{row.note}</span>
+                  </p>
+                  <div className="flex flex-col items-end gap-0.5 shrink-0">
+                    <FollowUpStatusBadge status={row.status} />
+                    {!isTeamMember && row.assignedTo && (
+                      <span className="text-[10px] text-slate-400 truncate max-w-[90px]">{row.assignedTo}</span>
+                    )}
+                  </div>
                 </div>
-                {renderActions(row, { compact: false })}
+
+                {/* Row 4: Left Quick Icons | Right Primary Actions */}
+                <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100/80 dark:border-zinc-800/80">
+                  <div className="flex items-center gap-1.5">
+                    {telNumber && (
+                      <a
+                        href={`tel:${telNumber}`}
+                        title={`Call ${row.customerName}`}
+                        aria-label={`Call ${row.customerName}`}
+                        className={`${iconBtn} bg-blue-50 text-blue-600 hover:bg-blue-100 dark:bg-blue-950/40 dark:text-blue-400`}
+                      >
+                        <Phone size={14} />
+                      </a>
+                    )}
+                    {row.phone && (
+                      <button
+                        type="button"
+                        title="Open in WhatsApp Live Chat"
+                        aria-label="Open in WhatsApp Live Chat"
+                        onClick={() => {
+                          saveScrollBeforeWhatsApp();
+                          const { to, state } = buildWhatsAppChatNav(row.phone, location, { returnLabel: 'Follow-ups' });
+                          navigate(to, { state });
+                        }}
+                        className={`${iconBtn} bg-emerald-50 text-emerald-600 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-400`}
+                      >
+                        <MessageSquare size={14} />
+                      </button>
+                    )}
+                    {row.sourceType !== 'chat' && (
+                      <button
+                        type="button"
+                        title={row.sourceType === 'booking' ? 'Edit Booking' : 'Edit Lead'}
+                        aria-label={row.sourceType === 'booking' ? 'Edit Booking' : 'Edit Lead'}
+                        disabled={editLoadingId === row.id}
+                        onClick={() => handleEditClick(row)}
+                        className={`${iconBtn} bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-zinc-800 dark:text-zinc-300 disabled:opacity-50`}
+                      >
+                        {editLoadingId === row.id ? <Loader2 size={14} className="animate-spin" /> : <Pencil size={14} />}
+                      </button>
+                    )}
+                    {row.type !== 'done' && (
+                      <button
+                        type="button"
+                        title="Reschedule Follow-up"
+                        aria-label="Reschedule Follow-up"
+                        disabled={isBusy}
+                        onClick={() => handleDoneClick(row, { isReschedule: true })}
+                        className={`${iconBtn} bg-violet-50 text-violet-600 hover:bg-violet-100 dark:bg-violet-950/40 dark:text-violet-300 disabled:opacity-50`}
+                      >
+                        <CalendarClock size={14} />
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    {row.type !== 'done' && (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handleRetryTomorrow(row)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200/80 hover:bg-amber-100 dark:bg-amber-950/30 dark:text-amber-300 dark:border-amber-900/50 shrink-0 disabled:opacity-50 cursor-pointer"
+                      >
+                        {retryingId === row.id ? <Loader2 size={11} className="animate-spin" /> : <PhoneOff size={11} />}
+                        <span>No Answer</span>
+                      </button>
+                    )}
+                    {row.type !== 'done' ? (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handleDoneClick(row)}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-[11px] font-bold bg-[#F97316] text-white hover:bg-[#ea580c] shrink-0 shadow-sm disabled:opacity-50 cursor-pointer"
+                      >
+                        <Check size={12} /> Done
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handleDoneClick(row, { isReschedule: true })}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-zinc-800 dark:text-zinc-200 shrink-0 disabled:opacity-50 cursor-pointer"
+                      >
+                        <CalendarClock size={11} /> Reschedule
+                      </button>
+                    )}
+                  </div>
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
 
         {!loading && rows.length === 0 && (
           <EmptyState title="No follow-ups found" message="All caught up for this filter segment!" />
         )}
       </div>
+
+      {!loading && queueTruncated && (
+        <p className="text-xs text-slate-500 dark:text-zinc-400">
+          This list is very long, so some customers are not shown. Use the filters to narrow it down.
+        </p>
+      )}
 
       {!loading && (
         <Pagination
@@ -1157,6 +1352,7 @@ export default function FollowUps() {
         onClose={() => setActiveFollowUp(null)}
         followUp={activeFollowUp}
         onCompleted={applyFollowUpUpdate}
+        onConvert={(l) => setConvertingLead(l)}
       />
 
       <LeadViewDrawer
@@ -1175,6 +1371,14 @@ export default function FollowUps() {
         lead={editingLead}
         onClose={() => setEditingLead(null)}
         onSaved={handleDrawerRefresh}
+        onConvert={(l) => setConvertingLead(l)}
+      />
+
+      <ConvertLeadDrawer
+        open={!!convertingLead}
+        lead={convertingLead}
+        onClose={() => setConvertingLead(null)}
+        onConverted={handleDrawerRefresh}
       />
 
       <BookingFormDrawer

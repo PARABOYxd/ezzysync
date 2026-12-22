@@ -12,6 +12,7 @@ import { MEAL_PLAN_OPTIONS, nextDayIso } from '../../services/hotelService';
 import RoomAvailabilityStrip from '../hotel/RoomAvailabilityStrip.jsx';
 import { useToast } from '../../hooks/useToast.jsx';
 import { quotationRef } from '../../utils/quotationRef';
+import { SHARING_TYPE_OPTIONS } from '../../utils/invoiceTemplates';
 
 export default function ConvertLeadDrawer({ open, onClose, lead, onConverted }) {
   const [form, setForm] = useState({
@@ -24,6 +25,7 @@ export default function ConvertLeadDrawer({ open, onClose, lead, onConverted }) 
     paid: 0,
     sourceQuotationId: '',
     pickup: '',
+    sharingType: 'Double',
     sendConfirmation: false,
   });
   const [itineraries, setItineraries] = useState([]);
@@ -58,6 +60,7 @@ export default function ConvertLeadDrawer({ open, onClose, lead, onConverted }) 
         paid: 0,
         sourceQuotationId: '',
         pickup: '',
+        sharingType: 'Double',
         sendConfirmation: false,
       });
       setLargeGroupConfirmed(false);
@@ -257,6 +260,12 @@ export default function ConvertLeadDrawer({ open, onClose, lead, onConverted }) 
       }
     }
 
+    const batchStillMatches = Boolean(
+      lead.batchId &&
+      String(form.departure || '').slice(0, 10) === String(lead.departureDate || '').slice(0, 10) &&
+      String(form.interest || '').trim().toLowerCase() === String(lead.interest || '').trim().toLowerCase()
+    );
+
     setSaving(true);
     try {
       await leadService.convertLeadToBooking(lead.leadId, {
@@ -271,7 +280,9 @@ export default function ConvertLeadDrawer({ open, onClose, lead, onConverted }) 
         sourceQuotationId: form.sourceQuotationId || null,
         customerName: form.customerName,
         paid: Number(form.paid || 0),
+        sharingType: form.sharingType || 'Double',
         sendConfirmation: Boolean(form.sendConfirmation),
+        batchId: batchStillMatches ? lead.batchId : null,
         ...(assignHotel && hotelStay.hotelId ? {
           hotelsStay: [{
             hotelId: hotelStay.hotelId,
@@ -297,9 +308,28 @@ export default function ConvertLeadDrawer({ open, onClose, lead, onConverted }) 
 
   if (!lead) return null;
 
+  const isBatchMatched = Boolean(
+    lead.batchId &&
+    String(form.departure || '').slice(0, 10) === String(lead.departureDate || '').slice(0, 10) &&
+    String(form.interest || '').trim().toLowerCase() === String(lead.interest || '').trim().toLowerCase()
+  );
+
   return (
     <Drawer open={open} onClose={onClose} title="Convert Lead to Booking">
       <form onSubmit={handleSubmit} noValidate className="space-y-5">
+        {lead.batchId && (
+          <div
+            className={`px-3 py-2 rounded-xl border text-xs font-medium ${
+              isBatchMatched
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-800 dark:bg-emerald-950/30 dark:border-emerald-800 dark:text-emerald-200'
+                : 'bg-amber-50 border-amber-200 text-amber-800 dark:bg-amber-950/30 dark:border-amber-800 dark:text-amber-200'
+            }`}
+          >
+            {isBatchMatched
+              ? 'This lead is linked to a Tour Batch — booking will automatically join that batch roster.'
+              : 'Departure date or trip changed — this booking will NOT be linked to the previous Tour Batch.'}
+          </div>
+        )}
         <FormRow>
           <Input label="Customer Name" icon={User} required placeholder="e.g. Rahul Kumar" value={form.customerName} onChange={set('customerName')} />
           <Input label="Email Address (Optional)" icon={Mail} type="email" hint="Only needed if you want invoices emailed" placeholder="e.g. rahul@gmail.com" value={form.email} onChange={set('email')} />
@@ -461,6 +491,17 @@ export default function ConvertLeadDrawer({ open, onClose, lead, onConverted }) 
             }}
             onChange={set('paid')}
           />
+        </FormRow>
+
+        <FormRow>
+          <Select
+            label="Sharing Type"
+            icon={Users}
+            value={form.sharingType || 'Double'}
+            onChange={set('sharingType')}
+            options={SHARING_TYPE_OPTIONS}
+          />
+          <div />
         </FormRow>
 
         {/* Optional Hotel & Room Assignment (syncs to Hotels calendar & availability) */}

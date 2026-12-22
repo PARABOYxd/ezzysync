@@ -1,6 +1,7 @@
 const { body } = require('express-validator');
 
-const PHONE_PATTERN = /^[0-9+\-\s()]{7,15}$/;
+const { isValidPhone } = require('./phone');
+
 // One @, nothing but non-space non-@ either side. \S+@\S+ let "a@@b.com"
 // and "a@b@c.com" through, and the voucher email then bounced.
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -28,12 +29,11 @@ function requiredWhenBooked(field, message, { withDefault }) {
   });
 }
 
-function emailWhenBooked({ withDefault }) {
-  return body('email').custom((value, { req }) => {
-    if (requiresFullDetails(req, { withDefault })) {
-      if (!value || !EMAIL_PATTERN.test(value)) {
-        throw new Error('A valid email is required when status is Booked or Completed.');
-      }
+function optionalEmail() {
+  return body('email').custom((value) => {
+    const trimmed = typeof value === 'string' ? value.trim() : value;
+    if (trimmed && !EMAIL_PATTERN.test(trimmed)) {
+      throw new Error('Enter a valid email address, or leave it blank.');
     }
     return true;
   });
@@ -58,11 +58,21 @@ const advancePaid = body('paid')
   .isFloat({ min: 0, max: 1e12 })
   .withMessage('Amount paid must be a number of 0 or more.');
 
+// Every booking has at least one traveller, whatever its status: a
+// "Confirming" booking for 0 people was saved with a total of 0.
+const travellerCount = body('members')
+  .optional()
+  .custom((value) => Number.isInteger(Number(value)) && Number(value) >= 1)
+  .withMessage('Travelers must be a whole number of at least 1.');
+
 const createBookingValidators = [
+  // Left out entirely means one person, as the booking form defaults to.
+  body('members').default(1),
+  travellerCount,
   advancePaid,
-  body('phone').matches(PHONE_PATTERN).withMessage('A valid phone number is required.'),
+  body('phone').custom(isValidPhone).withMessage('A valid phone number is required.'),
   requiredWhenBooked('customerName', 'Customer name is required when status is Booked or Completed.', { withDefault: true }),
-  emailWhenBooked({ withDefault: true }),
+  optionalEmail(),
   requiredWhenBooked('trip', 'Trip name is required when status is Booked or Completed.', { withDefault: true }),
   requiredWhenBooked('departure', 'Departure date is required when status is Booked or Completed.', { withDefault: true }),
   body('departure').optional({ values: 'falsy' }).custom((value) => {
@@ -80,9 +90,10 @@ const createBookingValidators = [
 ];
 
 const updateBookingValidators = [
+  travellerCount,
   requiredWhenBooked('customerName', 'Customer name is required when status is Booked or Completed.', { withDefault: false }),
-  body('phone').optional().matches(PHONE_PATTERN).withMessage('A valid phone number is required.'),
-  emailWhenBooked({ withDefault: false }),
+  body('phone').optional().custom(isValidPhone).withMessage('A valid phone number is required.'),
+  optionalEmail(),
   numericWhenBooked('members', 1, 'Members must be at least 1 when status is Booked or Completed.', { withDefault: false }),
   numericWhenBooked('pricePerPerson', 0, 'Price per person must be a positive number when status is Booked or Completed.', { withDefault: false }),
 ];

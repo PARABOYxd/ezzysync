@@ -317,6 +317,7 @@ export default function BillingAnalytics() {
             <div className="relative">
               <select
                 value={filterTrip}
+                aria-label="Trip or destination"
                 onChange={(e) => setFilterTrip(e.target.value)}
                 className="w-full bg-slate-50 dark:bg-zinc-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-zinc-700 rounded-xl px-3 py-2 text-xs font-semibold focus:ring-brand-500/20 focus:border-brand-500 outline-none cursor-pointer appearance-none pr-8 shadow-sm"
               >

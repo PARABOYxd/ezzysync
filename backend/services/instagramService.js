@@ -177,8 +177,6 @@ async function processWebhookEvent(body) {
         if (msg.type !== 'text') continue;
         const senderId = msg.from;
         const text = msg.text?.body || '';
-        // eslint-disable-next-line no-console
-        console.log(`[Instagram DM] From: ${senderId} | Account: ${igAccountId} | "${text}"`);
 
         const tenantId = await settingsRepository.getTenantIdByInstagramAccountId(igAccountId);
         if (!tenantId) continue;

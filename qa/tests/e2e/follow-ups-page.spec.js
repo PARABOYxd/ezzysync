@@ -34,8 +34,9 @@ test.describe('Follow-ups page', () => {
   });
 
   test('each task is labelled by how far away it really is', async ({ page }) => {
-    await page.goto('/follow-ups');
     for (const c of cases) {
+      // Pending is today's work; later tasks live under Upcoming.
+      await page.goto(`/follow-ups?segment=${c.offset > 0 ? 'upcoming' : 'pending'}`);
       const row = page.locator('tbody tr', { hasText: c.note });
       await expect(row, c.name).toBeVisible();
       await expect(row.getByText(new RegExp(`^${c.label} ·`))).toBeVisible();
@@ -46,8 +47,8 @@ test.describe('Follow-ups page', () => {
 
   test('on a phone every task is a card with Done on screen', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto('/follow-ups');
-    const card = page.locator('div.p-4', { hasText: cases[1].note });
+    await page.goto('/follow-ups?segment=all');
+    const card = page.locator('div.space-y-2:has(button)', { hasText: cases[1].note }).last();
     await expect(card).toBeVisible();
     const done = card.getByRole('button', { name: 'Done' });
     await expect(done).toBeInViewport();

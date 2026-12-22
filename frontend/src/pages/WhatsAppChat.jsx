@@ -21,6 +21,7 @@ import { buildReminderText, phoneKey } from '../components/whatsapp/workspace/he
 import ItineraryShareModal from '../components/whatsapp/ItineraryShareModal.jsx';
 import StartChatModal from '../components/whatsapp/StartChatModal.jsx';
 import ConvertLeadDrawer from '../components/lead/ConvertLeadDrawer.jsx';
+import LeadTransferModal from '../components/lead/LeadTransferModal.jsx';
 import QuotationFormModal from '../components/quotation/QuotationFormModal.jsx';
 import { getUsers } from '../services/userService';
 import { mergeLatestPage, prependOlderPage, threadKey } from '../utils/chatThreadMerge';
@@ -60,6 +61,9 @@ export default function WhatsAppChat() {
   const toast = useToast();
   // Needed to tell this agent's own messages apart from a colleague's.
   const { user } = useAuth();
+  // Settings is an admin page, so a member sees the status without the link.
+  const canOpenSettings = (user?.role || 'ADMIN') === 'ADMIN';
+  const MasterAiTag = canOpenSettings ? Link : 'div';
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -225,6 +229,7 @@ export default function WhatsAppChat() {
   const [sendingVoucherType, setSendingVoucherType] = useState(null);
   const [sendingReminderType, setSendingReminderType] = useState(null);
   const [convertLeadOpen, setConvertLeadOpen] = useState(false);
+  const [transferLeadTarget, setTransferLeadTarget] = useState(null);
   const [leadToConvert, setLeadToConvert] = useState(null);
   const [loadingLeadToConvert, setLoadingLeadToConvert] = useState(false);
   const [creatingLead, setCreatingLead] = useState(false);
@@ -345,6 +350,34 @@ export default function WhatsAppChat() {
           prev.map((m) => (m.message_id === msg.messageId ? { ...m, status: msg.status } : m))
         );
       }
+    } else if (msg?.type === 'WHATSAPP_MESSAGE_EDITED') {
+      setMessages((prev) =>
+        prev.map((m) =>
+          (msg.id && m.id === msg.id) || (msg.messageId && m.message_id === msg.messageId)
+            ? {
+                ...m,
+                message_text: msg.messageText ?? m.message_text,
+                edited_at: msg.editedAt || new Date().toISOString(),
+              }
+            : m
+        )
+      );
+      loadChats();
+    } else if (msg?.type === 'WHATSAPP_MESSAGE_DELETED') {
+      setMessages((prev) =>
+        prev.map((m) =>
+          (msg.id && m.id === msg.id) || (msg.messageId && m.message_id === msg.messageId)
+            ? {
+                ...m,
+                deleted_at: msg.deletedAt || new Date().toISOString(),
+                message_text: '',
+                media_url: null,
+                media_filename: null,
+              }
+            : m
+        )
+      );
+      loadChats();
     } else if (msg?.type === 'WHATSAPP_MESSAGE_RECEIVED') {
       const eventChatId = msg.chatId || msg.chat?.id;
       if (eventChatId && msg.message?.direction !== 'out' && msg.message?.direction !== 'internal') {
@@ -852,6 +885,30 @@ export default function WhatsAppChat() {
     }
   };
 
+  const handleEditMessage = async (msg, nextText) => {
+    if (!selectedChat?.id || !msg?.id) return;
+    try {
+      const res = await whatsappWebService.editMessage(selectedChat.id, msg.id, nextText);
+      const updated = res?.message;
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === msg.id
+            ? {
+                ...m,
+                message_text: updated?.message_text ?? nextText,
+                edited_at: updated?.edited_at || new Date().toISOString(),
+              }
+            : m
+        )
+      );
+      loadChats();
+      toast.success('Message updated.');
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Could not edit message.');
+      throw err;
+    }
+  };
+
   const handleToggleChatAi = async () => {
     // Guarded because the takeover can send a real WhatsApp message; a double
     // click used to mean the customer got the same reply twice.
@@ -1133,6 +1190,22 @@ export default function WhatsAppChat() {
     }
   };
 
+  const handleSendStayPhotos = async ({ hotelId, photoUrls, caption }) => {
+    if (!selectedChat) return;
+    if (!ensureWhatsappConnected()) return;
+    try {
+      const chatId = await ensureRealChatId();
+      if (!chatId) throw new Error('Could not initialize conversation.');
+      await whatsappWebService.sendStayPhotos(chatId, { hotelId, photoUrls, caption });
+      toast.success(`Sent ${photoUrls.length} stay photo${photoUrls.length > 1 ? 's' : ''} to WhatsApp!`);
+      setItineraryModalOpen(false);
+      await loadChatMessages(chatId);
+      loadChats({ silent: true });
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Could not send stay photos.');
+    }
+  };
+
   const handleInsertExistingLink = (q, pricing = null) => {
     const msg = buildItineraryQuoteMessage(q, pricing, false);
     setInputText((prev) => (prev.trim() ? `${prev}\n\n${msg}` : msg));
@@ -1347,9 +1420,9 @@ export default function WhatsAppChat() {
 
         {/* Right: Master AI Status (Read-only status with link to Settings) */}
         <div className="flex items-center gap-1.5 shrink-0">
-          <Link
-            to="/settings"
-            title="Master AI default for new chats. Click to manage in Settings."
+          <MasterAiTag
+            {...(canOpenSettings ? { to: '/settings' } : {})}
+            title={canOpenSettings ? 'Master AI default for new chats. Click to manage in Settings.' : 'Master AI default for new chats, set by your admin.'}
             className="flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg bg-slate-50 dark:bg-slate-800/80 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 transition"
           >
             <Bot className={`w-3.5 h-3.5 ${session.aiAutopilotEnabled ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-400'}`} />
@@ -1363,7 +1436,7 @@ export default function WhatsAppChat() {
             >
               {session.aiAutopilotEnabled ? 'ON' : 'OFF'}
             </span>
-          </Link>
+          </MasterAiTag>
         </div>
       </div>
 
@@ -1395,6 +1468,8 @@ export default function WhatsAppChat() {
             customerTypingChats={customerTypingChats}
             chatDrafts={chatDrafts}
             currentUserName={user?.name || ''}
+            isAdmin={user?.role !== 'TEAM_MEMBER'}
+            teamUsers={teamUsers || []}
             hasMore={hasMoreChats && chats.length < 200}
             loadingMore={loadingMoreChats}
             onLoadMore={handleLoadMoreChats}
@@ -1447,6 +1522,7 @@ export default function WhatsAppChat() {
                 onCreateLead={handleCreateLead}
                 creatingLead={creatingLead}
                 onConvertToWon={() => handleOpenCreateBooking()}
+                onTransferLead={() => setTransferLeadTarget(selectedChat)}
               />
             }
             hasMore={hasMoreMessages}
@@ -1456,6 +1532,7 @@ export default function WhatsAppChat() {
             onSetReplyingTo={setReplyingTo}
             onForwardMessages={(msgs) => setForwardTargets(msgs || [])}
             onDeleteMessages={handleDeleteMessages}
+            onEditMessage={handleEditMessage}
             onAddInternalNote={handleAddInternalNote}
           />
         </div>
@@ -1499,6 +1576,7 @@ export default function WhatsAppChat() {
               onCreateBooking={handleOpenCreateBooking}
               creatingBooking={loadingLeadToConvert}
               onConvertToWon={() => handleOpenCreateBooking()}
+              onTransferLead={() => setTransferLeadTarget(selectedChat)}
               onCreateLead={handleCreateLead}
               creatingLead={creatingLead}
               onShareQuote={handleSendExistingLink}
@@ -1528,6 +1606,17 @@ export default function WhatsAppChat() {
           if (selectedChat) {
             loadChatMessages(selectedChat.id);
           }
+          loadChats();
+          setWorkspaceRefresh((n) => n + 1);
+        }}
+      />
+
+      <LeadTransferModal
+        open={!!transferLeadTarget}
+        lead={transferLeadTarget}
+        onClose={() => setTransferLeadTarget(null)}
+        onTransferred={() => {
+          refreshChatContext();
           loadChats();
           setWorkspaceRefresh((n) => n + 1);
         }}
@@ -1617,6 +1706,7 @@ export default function WhatsAppChat() {
           setItineraryForm={setItineraryForm}
           sendingItinerary={sendingItinerary}
           onSendItinerary={handleSendItinerary}
+          onSendStayPhotos={handleSendStayPhotos}
         />
       )}
 

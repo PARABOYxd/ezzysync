@@ -73,7 +73,14 @@ function BatchCard({ b, onOpen, onEdit, onDelete, canEdit, canDelete }) {
             <span className="text-[var(--text-primary)] tabular-nums">{b.confirmedSeats}<span className="text-[var(--text-secondary)] font-normal"> / {b.totalCapacity}</span></span>
           </div>
           <ProgressBar value={b.confirmedSeats} max={b.totalCapacity} showLabel />
-          <p className="text-[11px] text-[var(--text-secondary)]">{b.linkedBookingsCount} booking{b.linkedBookingsCount !== 1 ? 's' : ''} linked</p>
+          <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-[var(--text-secondary)]">
+            <span>{b.linkedBookingsCount} booking{b.linkedBookingsCount !== 1 ? 's' : ''} linked</span>
+            {Number(b.pipelineLeadsCount || 0) > 0 && (
+              <span className="font-semibold text-amber-600 dark:text-amber-400">
+                Pipeline: {b.pipelineLeadsCount} lead{b.pipelineLeadsCount !== 1 ? 's' : ''} ({b.pipelineSeats || 0} pax)
+              </span>
+            )}
+          </div>
         </div>
       </div>
 

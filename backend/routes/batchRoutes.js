@@ -10,6 +10,9 @@ router.use(requireAuth);
 
 router.get('/', requirePermission('tourBatches', 'read'), ctrl.list);
 router.get('/:id', requirePermission('tourBatches', 'read'), ctrl.getOne);
+router.get('/:id/candidates', requirePermission('tourBatches', 'read'), ctrl.candidates);
+router.get('/:id/roster/csv', requirePermission('tourBatches', 'read'), ctrl.exportRosterCsv);
+router.post('/:id/broadcast', requirePermission('tourBatches', 'update'), ctrl.broadcast);
 router.post('/', requirePermission('tourBatches', 'create'), batchValidators, validate, ctrl.create);
 router.put('/:id', requirePermission('tourBatches', 'update'), batchValidators, validate, ctrl.update);
 router.delete('/:id', requirePermission('tourBatches', 'delete'), ctrl.remove);

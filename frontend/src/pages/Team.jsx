@@ -47,6 +47,8 @@ function PermissionMatrix({ permissions, onToggle }) {
   );
 }
 
+const SUPPORT_EMAIL = 'support@ezzysync.com';
+
 export default function Team() {
   const { user } = useAuth();
   const toast = useToast();
@@ -318,7 +320,7 @@ export default function Team() {
               {isSoloPlan ? (
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-200/70 dark:border-amber-900/50 font-semibold">
                   <Lock size={12} className="text-amber-600 dark:text-amber-400" />
-                  Upgrade to Pro Plan to access team members
+                  Your plan has 1 login. Upgrade to add team members.
                 </span>
               ) : (
                 <p className="text-xs flex items-center gap-1.5">
@@ -331,9 +333,17 @@ export default function Team() {
                     {planInfo.limits.maxTeamMembers === -1 ? 'logins (unlimited)' : 'logins used'}
                   </span>
                   {seatsFull && (
-                    <span className="px-1.5 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[10px] font-bold">
-                      Limit reached
-                    </span>
+                    <>
+                      <span className="px-1.5 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[10px] font-bold">
+                        Limit reached
+                      </span>
+                      <a
+                        href={`mailto:${SUPPORT_EMAIL}?subject=Extra%20team%20seats`}
+                        className="font-semibold text-slate-600 dark:text-zinc-300 hover:underline"
+                      >
+                        Need more seats?
+                      </a>
+                    </>
                   )}
                 </p>
               )}
@@ -348,9 +358,9 @@ export default function Team() {
           disabled={seatsFull || isSoloPlan}
           title={
             isSoloPlan
-              ? 'Upgrade to Pro Plan to add team members.'
+              ? 'Your plan has 1 login. Upgrade to add team members.'
               : seatsFull
-              ? `Your ${planInfo?.plan?.name} includes ${planInfo?.limits?.maxTeamMembers} login(s). Upgrade to add more.`
+              ? `${planInfo?.plan?.name} includes ${planInfo?.limits?.maxTeamMembers} login(s). Upgrade, or email ${SUPPORT_EMAIL} for extra seats.`
               : 'Add a team member'
           }
           className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-brand-600 hover:bg-brand-700 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-xl font-semibold shadow-md shadow-brand-500/10 transition text-sm self-start sm:self-auto cursor-pointer"
@@ -373,16 +383,16 @@ export default function Team() {
                   Team Management is Locked
                 </h3>
                 <p className="text-xs sm:text-sm text-slate-600 dark:text-zinc-300 mt-0.5">
-                  Upgrade to Pro Plan to access and manage team members.
+                  Your plan has a single login. Starter includes 3 logins and Growth 10.
                 </p>
               </div>
             </div>
             <button
-              onClick={() => navigate('/profile?upgrade=true')}
+              onClick={() => navigate('/profile?upgrade=1')}
               className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs sm:text-sm font-bold shadow-xs transition shrink-0 cursor-pointer"
             >
               <Sparkles size={15} />
-              Upgrade to Pro Plan
+              See plans
             </button>
           </div>
         </div>

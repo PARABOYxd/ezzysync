@@ -101,7 +101,7 @@ export default function Navbar({ crmUrl }) {
         } ${scrolled && !open ? "bg-paper/85 backdrop-blur-md border-b border-line" : "border-b border-transparent"}`}
       >
         <div className="wrap h-[76px] flex items-center justify-between gap-6">
-          <Link href="/" aria-label="EzzySync home" className="flex items-center gap-2.5 min-h-11">
+          <Link href="/" prefetch={pathname === "/" ? false : undefined} aria-label="EzzySync home" className="flex items-center gap-2.5 min-h-11">
             <Image src="/logo-icon.png" alt="EzzySync" width={70} height={32} priority className="h-8 w-auto object-contain" />
             <span aria-hidden="true" className="font-display text-[22px] tracking-[-0.04em] text-ink-900">EzzySync</span>
           </Link>

@@ -13,6 +13,7 @@ router.get('/tenants', ctrl.listTenants);
 router.post('/tenants', createTenantValidators, validate, ctrl.createTenant);
 router.get('/tenants/:id', ctrl.getTenantDetails);
 router.patch('/tenants/:id/plan', ctrl.updatePlan);
+router.post('/tenants/:id/ai-wallet/adjust', ctrl.adjustAiWallet);
 router.patch('/tenants/:id/profile', ctrl.updateProfile);
 router.patch('/tenants/:id/status', ctrl.toggleSuspension);
 router.post('/tenants/:id/impersonate', ctrl.impersonate);

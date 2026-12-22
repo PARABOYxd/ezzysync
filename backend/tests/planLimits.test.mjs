@@ -12,11 +12,13 @@ const { query } = db;
 
 /**
  * What each plan is sold as, enforced:
- *   Solo  ₹999   - every feature, 1 login (the owner), 500 AI actions a month
- *   Growth ₹2,499 - every feature, up to 5 logins, 2,000 AI actions a month
- *   Trial        - everything, up to 5 logins, 500 AI actions
- *   Lapsed FREE  - nothing
- * Bookings and leads are unlimited on both paid plans.
+ *   Starter ₹1,999 - every feature, 3 logins, 2,000 AI credits a month
+ *   Growth  ₹4,499 - every feature, 10 logins, 8,000 AI credits a month
+ *   Trial          - Growth features, 10 logins, 300 AI credits
+ *   Solo / PRO     - legacy plans, unchanged limits (1 / 5 logins)
+ *   Lapsed FREE    - nothing
+ * Bookings and leads are unlimited on every paid plan; extra seats bought via
+ * support add to the included logins.
  */
 
 async function setUsed(tenantId, used) {
@@ -60,10 +62,66 @@ describe('plan limits', () => {
     });
   });
 
-  it('a trial gets everything, on the Solo AI allowance', async () => {
+  describe('Starter (₹1,999)', () => {
+    it('allows three logins, owner included', async () => {
+      const t = await createTenant({ planId: 'STARTER' });
+      await createUser(t.tenantId);
+      expect(await planService.checkUsageLimit(t.tenantId, 'teamMembers')).toBe(true); // 2 of 3
+      await createUser(t.tenantId);
+      expect(await planService.checkUsageLimit(t.tenantId, 'teamMembers')).toBe(false); // 3 of 3
+    });
+
+    it('has every feature and 2,000 AI credits a month', async () => {
+      const t = await createTenant({ planId: 'STARTER' });
+      expect(await planService.getTenantPlanLimits(t.tenantId)).toMatchObject({
+        name: 'Starter', canUseAi: true, canSendWhatsapp: true, canExportReports: true, canViewAuditLogs: true,
+        maxBookings: -1, aiActionsPerMonth: 2000, maxTeamMembers: 3, isLegacy: false,
+      });
+    });
+
+    it('adds extra seats bought through support to the included logins', async () => {
+      const t = await createTenant({ planId: 'STARTER' });
+      await query('UPDATE tenants SET extra_seats = 2 WHERE id = $1', [t.tenantId]);
+      expect(await planService.getTenantPlanLimits(t.tenantId)).toMatchObject({
+        maxTeamMembers: 5, includedTeamMembers: 3, extraSeats: 2,
+      });
+      for (let i = 0; i < 3; i += 1) await createUser(t.tenantId);
+      expect(await planService.checkUsageLimit(t.tenantId, 'teamMembers')).toBe(true); // 4 of 5
+    });
+
+    it('refuses a negative extra-seat count at the database', async () => {
+      const t = await createTenant({ planId: 'STARTER' });
+      await expect(query('UPDATE tenants SET extra_seats = -1 WHERE id = $1', [t.tenantId])).rejects.toThrow();
+    });
+  });
+
+  describe('Growth (₹4,499)', () => {
+    it('allows ten logins and 8,000 AI credits a month', async () => {
+      const t = await createTenant({ planId: 'GROWTH' });
+      expect(await planService.getTenantPlanLimits(t.tenantId)).toMatchObject({
+        name: 'Growth', maxTeamMembers: 10, aiActionsPerMonth: 8000, canUseAi: true,
+      });
+    });
+  });
+
+  it('marks Solo and the old Agency Growth as legacy plans', async () => {
+    const t = await createTenant({ planId: 'PRO' });
+    expect((await planService.getTenantPlanLimits(t.tenantId)).isLegacy).toBe(true);
+  });
+
+  it('a trial gets Growth features: 10 logins and 300 AI credits', async () => {
     const t = await createTenant({ planId: 'FREE' });
     const limits = await planService.getTenantPlanLimits(t.tenantId);
-    expect(limits).toMatchObject({ isTrial: true, canUseAi: true, aiActionsPerMonth: 500, maxTeamMembers: 5 });
+    expect(limits).toMatchObject({ isTrial: true, canUseAi: true, aiActionsPerMonth: 300, maxTeamMembers: 10 });
+    expect(limits.name).toMatch(/^Growth Trial/);
+  });
+
+  it('a trial lasts 14 days by default', async () => {
+    const t = await createTenant({ planId: 'FREE' });
+    await query(`UPDATE tenants SET created_at = now() - interval '13 days' WHERE id = $1`, [t.tenantId]);
+    expect((await planService.getTenantPlanLimits(t.tenantId)).isTrial).toBe(true);
+    await query(`UPDATE tenants SET created_at = now() - interval '15 days' WHERE id = $1`, [t.tenantId]);
+    expect((await planService.getTenantPlanLimits(t.tenantId)).isExpired).toBe(true);
   });
 
   it('a lapsed trial gets no AI at all', async () => {
@@ -103,7 +161,7 @@ describe('AI allowance', () => {
     const t = await createTenant({ planId: 'SOLO' });
     await setUsed(t.tenantId, 500);
     const result = await aiUsageService.tryConsume(t.tenantId);
-    expect(aiUsageService.limitMessage(result)).toMatch(/used all 500 AI actions for this month\. They reset on 1 /);
+    expect(aiUsageService.limitMessage(result)).toMatch(/used your 500 AI credits for this month and your AI Wallet is empty\. Top up your AI Wallet to continue, or wait until 1 /);
     expect(result.resetsOn).toMatch(/^\d{4}-\d{2}-01$/);
   });
 
@@ -116,7 +174,7 @@ describe('AI allowance', () => {
 
     await setUsed(t.tenantId, 500);
     const verdict = await aiPolicy.canAiReply(t.tenantId, chat, {});
-    expect(verdict).toEqual({ allowed: false, reason: 'monthly AI allowance used up' });
+    expect(verdict).toEqual({ allowed: false, reason: 'AI credits used up' });
   });
 
   describe('on AI routes', () => {

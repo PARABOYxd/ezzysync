@@ -1,5 +1,6 @@
 const path = require('path');
 const fs = require('fs');
+const crypto = require('crypto');
 const {
   default: makeWASocket,
   DisconnectReason,
@@ -12,7 +13,10 @@ const {
   isJidNewsletter,
   isLidUser,
   jidNormalizedUser,
+  normalizeMessageContent,
   downloadMediaMessage,
+  WAMessageStubType,
+  proto,
 } = require('@whiskeysockets/baileys');
 const QRCode = require('qrcode');
 const env = require('../config/env');
@@ -206,11 +210,106 @@ function getRawMessage(msg) {
       m.associatedChildMessage?.message ||
       m.botInvokeMessage?.message ||
       m.editedMessage?.message?.protocolMessage?.editedMessage ||
-      m.editedMessage?.message;
+      m.editedMessage?.message ||
+      m.protocolMessage?.editedMessage;
     if (!next) break;
     m = next;
   }
   return m;
+}
+
+const MESSAGE_SECRET_CACHE_LIMIT = 2000;
+const messageSecretsCache = new Map();
+
+function toSecretBuffer(rawSecret) {
+  if (!rawSecret) return null;
+  if (Buffer.isBuffer(rawSecret)) return rawSecret.length >= 16 ? rawSecret : null;
+  if (rawSecret instanceof Uint8Array || Array.isArray(rawSecret)) {
+    const buf = Buffer.from(rawSecret);
+    return buf.length >= 16 ? buf : null;
+  }
+  if (typeof rawSecret === 'string') {
+    const trimmed = rawSecret.trim();
+    if (!trimmed) return null;
+    const buf = Buffer.from(trimmed, 'base64');
+    return buf.length >= 16 ? buf : null;
+  }
+  return null;
+}
+
+function extractMessageSecretBase64(rawMsgContent) {
+  if (!rawMsgContent || typeof rawMsgContent !== 'object') return null;
+  const dsmMsg = rawMsgContent?.deviceSentMessage?.message;
+  const unwrapped = normalizeMessageContent(dsmMsg || rawMsgContent) || rawMsgContent;
+  const secretRaw =
+    rawMsgContent?.messageContextInfo?.messageSecret ||
+    rawMsgContent?.deviceSentMessage?.messageContextInfo?.messageSecret ||
+    dsmMsg?.messageContextInfo?.messageSecret ||
+    unwrapped?.messageContextInfo?.messageSecret ||
+    null;
+  const buf = toSecretBuffer(secretRaw);
+  return buf ? buf.toString('base64') : null;
+}
+
+function cacheMessageSecret(tenantId, messageId, secretB64, jids = []) {
+  if (!tenantId || !messageId || !secretB64) return;
+  const key = `${tenantId}:${messageId}`;
+  if (messageSecretsCache.has(key)) messageSecretsCache.delete(key);
+  messageSecretsCache.set(key, {
+    secretB64,
+    jids: jids.map((j) => (j ? jidNormalizedUser(String(j)) : '')).filter(Boolean),
+  });
+  if (messageSecretsCache.size > MESSAGE_SECRET_CACHE_LIMIT) {
+    const oldestKey = messageSecretsCache.keys().next().value;
+    if (oldestKey) messageSecretsCache.delete(oldestKey);
+  }
+}
+
+/**
+ * Decrypts a WhatsApp `SecretEncryptedMessage` (e.g. SecretEncType.MESSAGE_EDIT = 2)
+ * using the original message's 32-byte `messageSecret` and HKDF/AES-256-GCM.
+ */
+function decryptSecretEncryptedEdit(
+  { encPayload, encIv },
+  { secretBuf, targetMsgId, creatorCandidates = [], senderCandidates = [] }
+) {
+  const payloadBuf = Buffer.isBuffer(encPayload) ? encPayload : Buffer.from(encPayload || []);
+  const ivBuf = Buffer.isBuffer(encIv) ? encIv : Buffer.from(encIv || []);
+  if (payloadBuf.length <= 16 || ivBuf.length < 12 || !secretBuf || !targetMsgId) return null;
+
+  const creators = [...new Set(creatorCandidates.map((j) => (j ? jidNormalizedUser(String(j)) : '')).filter(Boolean))];
+  const senders = [...new Set(senderCandidates.map((j) => (j ? jidNormalizedUser(String(j)) : '')).filter(Boolean))];
+  if (creators.length === 0 || senders.length === 0) return null;
+
+  const key0 = crypto.createHmac('sha256', Buffer.alloc(32)).update(secretBuf).digest();
+  const ciphertext = payloadBuf.subarray(0, payloadBuf.length - 16);
+  const authTag = payloadBuf.subarray(payloadBuf.length - 16);
+
+  for (const creatorJid of creators) {
+    for (const senderJid of senders) {
+      const sign = Buffer.concat([
+        Buffer.from(String(targetMsgId)),
+        Buffer.from(creatorJid),
+        Buffer.from(senderJid),
+        Buffer.from('Message Edit'),
+        Buffer.from([1]),
+      ]);
+      const decKey = crypto.createHmac('sha256', key0).update(sign).digest();
+      const aads = [Buffer.from(`${targetMsgId}\u0000${senderJid}`), Buffer.alloc(0)];
+      for (const aad of aads) {
+        try {
+          const decipher = crypto.createDecipheriv('aes-256-gcm', decKey, ivBuf);
+          decipher.setAAD(aad);
+          decipher.setAuthTag(authTag);
+          const plaintext = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+          return proto.Message.decode(plaintext);
+        } catch {
+          // Wrong JID pair or AAD fails GCM auth tag check; try next candidate.
+        }
+      }
+    }
+  }
+  return null;
 }
 
 /**
@@ -483,8 +582,15 @@ async function initWhatsAppSession(tenantId, forceNew = false, { resetAuth = fal
       markOnlineOnConnect: true,
       getMessage: async (key) => {
         try {
-          const text = await whatsappWebRepository.getMessageTextByMessageId(tenantId, key?.id);
-          return text ? { conversation: text } : undefined;
+          const meta = await whatsappWebRepository.getMessageMetaByWhatsAppId(tenantId, key?.id);
+          if (!meta) return undefined;
+          const result = { conversation: meta.message_text || '' };
+          if (meta.message_secret) {
+            result.messageContextInfo = {
+              messageSecret: Buffer.from(meta.message_secret, 'base64'),
+            };
+          }
+          return result;
         } catch {
           return undefined;
         }
@@ -660,7 +766,45 @@ async function initWhatsAppSession(tenantId, forceNew = false, { resetAuth = fal
           continue;
         }
 
+        const dsmInner = msg.message?.deviceSentMessage?.message || null;
+        const unwrappedMsg = normalizeMessageContent(dsmInner || msg.message) || msg.message;
+        const directEditedWrapper =
+          msg.message?.editedMessage || dsmInner?.editedMessage || null;
+        const protocolMsg =
+          unwrappedMsg?.protocolMessage ||
+          directEditedWrapper?.message?.protocolMessage ||
+          msg.message?.protocolMessage ||
+          dsmInner?.protocolMessage ||
+          null;
+        if (protocolMsg?.type === proto.Message.ProtocolMessage.Type.REVOKE && protocolMsg?.key?.id) {
+          await handleRemoteRevoke(tenantId, protocolMsg.key.id);
+          continue;
+        }
+        if (protocolMsg?.type === proto.Message.ProtocolMessage.Type.MESSAGE_EDIT && (protocolMsg?.key?.id || msg.key?.id)) {
+          await handleRemoteEdit(tenantId, protocolMsg.key?.id || msg.key.id, {
+            editedMessage: { message: protocolMsg.editedMessage },
+          });
+          continue;
+        }
+        const secretEncMsg =
+          unwrappedMsg?.secretEncryptedMessage ||
+          msg.message?.secretEncryptedMessage ||
+          dsmInner?.secretEncryptedMessage ||
+          null;
+        if (
+          secretEncMsg?.targetMessageKey?.id &&
+          secretEncMsg.secretEncType === proto.Message.SecretEncryptedMessage.SecretEncType.MESSAGE_EDIT
+        ) {
+          await handleSecretEncryptedEdit(tenantId, sock, msg, secretEncMsg);
+          continue;
+        }
+        if (directEditedWrapper && msg.key?.id) {
+          await handleRemoteEdit(tenantId, msg.key.id, { editedMessage: directEditedWrapper });
+          continue;
+        }
+
         const { senderJid, altJid, senderPhone, preferredSendJid } = await resolveMessageAddressing(sock, msg.key);
+        const messageSecret = extractMessageSecretBase64(msg.message);
         const messageText = extractMessageText(msg);
         const pushName = String(msg.pushName || '').trim();
         const messageId = (msg.key?.id && String(msg.key.id).trim())
@@ -669,9 +813,19 @@ async function initWhatsAppSession(tenantId, forceNew = false, { resetAuth = fal
         const media = extractMediaInfo(msg);
         const quotedCtx = extractQuotedContext(msg);
 
+        if (messageSecret && messageId) {
+          cacheMessageSecret(tenantId, messageId, messageSecret, [
+            msg.key?.remoteJid,
+            msg.key?.remoteJidAlt,
+            senderJid,
+            altJid,
+            preferredSendJid,
+          ]);
+        }
+
         if (!messageText && !media) {
-          logger.debug(
-            { tenantId, senderPhone, messageKeys: Object.keys(msg.message || {}) },
+          logger.info(
+            { tenantId, senderPhone, messageKeys: Object.keys(msg.message || {}), unwrappedKeys: Object.keys(unwrappedMsg || {}) },
             'Skipping non-renderable WhatsApp message with no text or media'
           );
           continue;
@@ -690,6 +844,7 @@ async function initWhatsAppSession(tenantId, forceNew = false, { resetAuth = fal
               mediaUrl,
               mediaFilename: media?.fileName || null,
               sentAt: msg.messageTimestamp ? Number(msg.messageTimestamp) : null,
+              messageSecret,
               ...quotedCtx,
             });
           } catch (err) {
@@ -726,6 +881,7 @@ async function initWhatsAppSession(tenantId, forceNew = false, { resetAuth = fal
             mediaFilename: media?.fileName || null,
             allowAiReply,
             sentAt: msg.messageTimestamp ? Number(msg.messageTimestamp) : null,
+            messageSecret,
             ad: adReferral.fromBaileys(getRawMessage(msg)),
             ...quotedCtx,
           });
@@ -735,27 +891,75 @@ async function initWhatsAppSession(tenantId, forceNew = false, { resetAuth = fal
       }
     });
 
-    // Handle message status updates (Delivery & Blue Ticks)
+    // Handle message status ticks, edits (MESSAGE_EDIT), and revokes (REVOKE)
     sock.ev.on('messages.update', async (updates) => {
       for (const update of updates) {
+        const targetId = update.key?.id;
+        if (!targetId) continue;
+
         if (update.update?.status) {
           let statusStr = 'sent';
           if (update.update.status === 3) statusStr = 'delivered';
           if (update.update.status === 4) statusStr = 'read'; // Blue Ticks!
 
           try {
-            await whatsappWebRepository.updateMessageStatus(tenantId, update.key.id, statusStr);
+            await whatsappWebRepository.updateMessageStatus(tenantId, targetId, statusStr);
             try {
               const websocketService = require('./websocketService');
               websocketService.broadcastToTenant(tenantId, {
                 type: 'WHATSAPP_MESSAGE_STATUS',
-                messageId: update.key.id,
+                messageId: targetId,
                 status: statusStr,
               });
             } catch {}
           } catch (err) {
-            logger.warn({ err, messageId: update.key.id }, 'Error updating message status');
+            logger.warn({ err, messageId: targetId }, 'Error updating message status');
           }
+        }
+
+        const isRevoke =
+          update.update?.messageStubType === WAMessageStubType.REVOKE ||
+          (update.update?.message === null &&
+            Object.prototype.hasOwnProperty.call(update.update, 'message'));
+        if (isRevoke) {
+          await handleRemoteRevoke(tenantId, targetId);
+          continue;
+        }
+
+        const updateRaw = update.update?.message;
+        const updateDsmInner = updateRaw?.deviceSentMessage?.message || null;
+        const updateUnwrapped = updateRaw
+          ? (normalizeMessageContent(updateDsmInner || updateRaw) || updateRaw)
+          : null;
+        const updateProtocol =
+          updateRaw?.editedMessage?.message?.protocolMessage ||
+          updateRaw?.protocolMessage ||
+          updateUnwrapped?.protocolMessage ||
+          null;
+        const editTargetId = updateProtocol?.key?.id || targetId;
+
+        if (updateProtocol?.type === proto.Message.ProtocolMessage.Type.MESSAGE_EDIT && editTargetId) {
+          await handleRemoteEdit(tenantId, editTargetId, {
+            editedMessage: { message: updateProtocol.editedMessage },
+          });
+          continue;
+        }
+        if (updateRaw?.editedMessage || updateRaw?.protocolMessage?.editedMessage) {
+          await handleRemoteEdit(tenantId, editTargetId, updateRaw);
+          continue;
+        }
+
+        const updateSecretEnc =
+          updateUnwrapped?.secretEncryptedMessage ||
+          updateRaw?.secretEncryptedMessage ||
+          updateDsmInner?.secretEncryptedMessage ||
+          null;
+        if (
+          updateSecretEnc?.targetMessageKey?.id &&
+          updateSecretEnc.secretEncType ===
+            proto.Message.SecretEncryptedMessage.SecretEncType.MESSAGE_EDIT
+        ) {
+          await handleSecretEncryptedEdit(tenantId, sock, { key: update.key }, updateSecretEnc);
         }
       }
     });
@@ -809,7 +1013,7 @@ async function initWhatsAppSession(tenantId, forceNew = false, { resetAuth = fal
  * for every number they message from their phone would fill the CRM with
  * people who are not customers.
  */
-async function recordOwnOutgoingMessage(tenantId, { senderPhone, senderJid = null, altJid = null, messageText, messageId, messageType = 'text', mediaUrl = null, mediaFilename = null, sentAt = null, replyToMessageId = null, quotedSender = null, quotedText = null, isForwarded = false }) {
+async function recordOwnOutgoingMessage(tenantId, { senderPhone, senderJid = null, altJid = null, messageText, messageId, messageType = 'text', mediaUrl = null, mediaFilename = null, sentAt = null, replyToMessageId = null, quotedSender = null, quotedText = null, isForwarded = false, messageSecret = null }) {
   const chat = await whatsappWebRepository.findChatByPhone(tenantId, senderPhone, senderJid, altJid);
   if (!chat) return;
 
@@ -828,11 +1032,17 @@ async function recordOwnOutgoingMessage(tenantId, { senderPhone, senderJid = nul
     quotedSender,
     quotedText,
     isForwarded,
+    messageSecret,
   });
 
   // Nothing inserted means this was the echo of a message the server sent, so
   // the chat row is already up to date and AI state must not be touched.
-  if (!inserted.inserted) return;
+  if (!inserted.inserted) {
+    if (messageSecret) {
+      await whatsappWebRepository.saveMessageSecret(tenantId, messageId, messageSecret).catch(() => {});
+    }
+    return;
+  }
 
   // A human answering from their phone is a human takeover, same as replying
   // in the app - so autopilot stands down and any escalation is cleared.
@@ -904,7 +1114,7 @@ async function isPersonalContact(tenantId, phone) {
   return whatsappWebRepository.isSavedContact(tenantId, phone);
 }
 
-async function processInboundMessage(tenantId, { senderJid, altJid = null, senderPhone, pushName = '', messageText, messageId, sock, messageType = 'text', mediaUrl = null, mediaFilename = null, allowAiReply = true, sentAt = null, ad = null, replyToMessageId = null, quotedSender = null, quotedText = null, isForwarded = false }) {
+async function processInboundMessage(tenantId, { senderJid, altJid = null, senderPhone, pushName = '', messageText, messageId, sock, messageType = 'text', mediaUrl = null, mediaFilename = null, allowAiReply = true, sentAt = null, ad = null, replyToMessageId = null, quotedSender = null, quotedText = null, isForwarded = false, messageSecret = null }) {
   const cleanPushName = String(pushName || '').trim();
   const [savedContactName, isNonLead] = await Promise.all([
     whatsappWebRepository.getSavedContactName(tenantId, senderPhone),
@@ -1006,6 +1216,7 @@ async function processInboundMessage(tenantId, { senderJid, altJid = null, sende
     quotedSender,
     quotedText,
     isForwarded,
+    messageSecret,
   });
 
   // WhatsApp redelivers: the same message id arrives again after a reconnect,
@@ -1014,6 +1225,9 @@ async function processInboundMessage(tenantId, { senderJid, altJid = null, sende
   // redelivered message generated a second AI reply and the customer received
   // the same answer twice.
   if (!stored.inserted) {
+    if (messageSecret) {
+      await whatsappWebRepository.saveMessageSecret(tenantId, messageId, messageSecret).catch(() => {});
+    }
     logger.debug({ tenantId, messageId }, 'Already-stored message redelivered; nothing further to do');
     return;
   }
@@ -1238,14 +1452,29 @@ async function processInboundMessage(tenantId, { senderJid, altJid = null, sende
   // Auto-fill lead details (trip destination, travelers, dates, name, pickup)
   // in BOTH AI Mode and Human Mode. A lightweight pre-filter inside
   // autoFillFromConversation skips greetings/acks ("hi", "ok") at zero AI cost.
+  // Not awaited: the extraction is a model call that can take seconds, and
+  // inbound messages are handled one at a time, so waiting here would hold up
+  // every message behind it. Runs per customer in order, so two quick messages
+  // never update the same lead at once.
   if (messageText && messageText.trim().length > 1) {
-    try {
-      const leadService = require('./leadService');
-      await leadService.autoFillFromChatHistory(tenantId, senderPhone, { latestMessage: messageText });
-    } catch (fillErr) {
-      logger.warn({ err: fillErr }, '[WhatsApp Web] Lead auto-fill from conversation failed');
-    }
+    queueLeadAutoFill(tenantId, senderPhone, messageText);
   }
+}
+
+const autoFillChains = new Map();
+
+function queueLeadAutoFill(tenantId, senderPhone, messageText) {
+  const key = `${tenantId}:${senderPhone}`;
+  const run = () => require('./leadService')
+    .autoFillFromChatHistory(tenantId, senderPhone, { latestMessage: messageText })
+    .catch((fillErr) => {
+      logger.warn({ err: fillErr, tenantId }, '[WhatsApp Web] Lead auto-fill from conversation failed');
+    });
+  const next = (autoFillChains.get(key) || Promise.resolve()).then(run);
+  autoFillChains.set(key, next);
+  next.finally(() => {
+    if (autoFillChains.get(key) === next) autoFillChains.delete(key);
+  });
 }
 
 /**
@@ -1280,7 +1509,7 @@ async function generateAiReplyForChat(tenantId, phone, message) {
   const aiUsageService = require('./aiUsageService');
   const allowance = await aiUsageService.tryConsume(tenantId, 'autopilot_reply');
   if (!allowance.ok) {
-    logger.info({ tenantId }, 'Monthly AI allowance used up - leaving the chat for a person');
+    logger.info({ tenantId }, 'AI credits used up (monthly and wallet) - leaving the chat for a person');
     return { reply: null, needsHuman: false };
   }
 
@@ -1293,11 +1522,11 @@ async function generateAiReplyForChat(tenantId, phone, message) {
 
     const parsed = aiPolicy.parseAiDirectives(reply);
     if (!parsed.reply) {
-      await aiUsageService.refund(tenantId);
+      await aiUsageService.refund(tenantId, allowance.charge);
     }
     return parsed;
   } catch (err) {
-    await aiUsageService.refund(tenantId);
+    await aiUsageService.refund(tenantId, allowance.charge);
     throw err;
   }
 }
@@ -1474,6 +1703,10 @@ async function sendManualMessage(tenantId, {
 
   const messageId = sentResult?.key?.id || `out_${Date.now()}`;
   const isAiBot = sender === 'ai_bot';
+  const outboundSecret = extractMessageSecretBase64(sentResult?.message);
+  if (outboundSecret && messageId) {
+    cacheMessageSecret(tenantId, messageId, outboundSecret, [jid, sentResult?.key?.remoteJid]);
+  }
 
   const inserted = await whatsappWebRepository.insertMessage(tenantId, {
     chatId,
@@ -1492,6 +1725,7 @@ async function sendManualMessage(tenantId, {
     quotedSender,
     quotedText,
     isForwarded,
+    messageSecret: outboundSecret,
   });
 
   // An agent replying is the escalation being handled, so the flag clears here
@@ -1529,10 +1763,9 @@ async function sendManualMessage(tenantId, {
 }
 
 /**
- * Best-effort WhatsApp "Delete for Everyone" over the connected QR socket.
+ * Resolves live socket + canonical recipient JID for message-level actions (revoke / edit).
  */
-async function deleteMessageForEveryone(tenantId, { phone, jid: storedJid, whatsappMessageId, fromMe = true }) {
-  if (!whatsappMessageId) return false;
+async function resolveMessageActionContext(tenantId, { phone, jid: storedJid }) {
   let socketData = activeSockets.get(tenantId);
   if (!socketData?.sock?.user) {
     const stored = await whatsappWebRepository.getSession(tenantId);
@@ -1544,7 +1777,7 @@ async function deleteMessageForEveryone(tenantId, { phone, jid: storedJid, whats
     }
   }
   const sock = socketData?.sock;
-  if (!sock?.user) return false;
+  if (!sock?.user) return null;
 
   const phoneDigits = cleanPhone(phone);
   const normalizedStored = storedJid ? jidNormalizedUser(storedJid) : '';
@@ -1556,11 +1789,167 @@ async function deleteMessageForEveryone(tenantId, { phone, jid: storedJid, whats
     phoneDigits !== cleanPhone(normalizedStored.split('@')[0])
   );
   const jid = (normalizedStored && !storedIsLidForKnownPhone) ? normalizedStored : getJidFromPhone(phone);
+  return { sock, jid };
+}
+
+/**
+ * Syncs a remote WhatsApp revoke (from phone or customer) into CRM storage and live UI.
+ */
+async function handleRemoteRevoke(tenantId, whatsappMessageId) {
+  if (!whatsappMessageId) return null;
+  try {
+    const deleted = await whatsappWebRepository.softDeleteByWhatsAppMessageId(tenantId, whatsappMessageId);
+    if (!deleted) return null;
+    try {
+      const websocketService = require('./websocketService');
+      websocketService.broadcastToTenant(tenantId, {
+        type: 'WHATSAPP_MESSAGE_DELETED',
+        chatId: deleted.chat_id,
+        id: deleted.id,
+        messageId: deleted.message_id,
+        deletedAt: deleted.deleted_at,
+      });
+    } catch {}
+    return deleted;
+  } catch (err) {
+    logger.warn({ err, tenantId, whatsappMessageId }, 'Error syncing WhatsApp message revoke');
+    return null;
+  }
+}
+
+/**
+ * Decrypts and applies an incoming SecretEncryptedMessage edit (MESSAGE_EDIT = 2)
+ * using the original message's stored `messageSecret`.
+ */
+async function handleSecretEncryptedEdit(tenantId, sock, msg, secretEnc) {
+  const targetKey = secretEnc?.targetMessageKey;
+  const targetMsgId = targetKey?.id ? String(targetKey.id).trim() : '';
+  if (!targetMsgId || !secretEnc?.encPayload || !secretEnc?.encIv) return null;
 
   try {
-    await sock.sendMessage(jid, {
+    const cacheEntry = messageSecretsCache.get(`${tenantId}:${targetMsgId}`);
+    const dbMeta = await whatsappWebRepository.getMessageMetaByWhatsAppId(tenantId, targetMsgId);
+    const secretBuf = toSecretBuffer(cacheEntry?.secretB64 || dbMeta?.message_secret);
+    if (!secretBuf) {
+      logger.warn(
+        { tenantId, targetMsgId },
+        'Received SecretEncryptedMessage edit but messageSecret is not stored for target message'
+      );
+      return null;
+    }
+
+    const lidMap = sock?.signalRepository?.lidMapping;
+    const expandJids = async (jids = []) => {
+      const expanded = [];
+      for (const raw of jids) {
+        if (!raw) continue;
+        expanded.push(raw);
+        const norm = jidNormalizedUser(String(raw));
+        if (!norm) continue;
+        expanded.push(norm);
+        if (isLidUser(norm)) {
+          const pn = await lidMap?.getPNForLID?.(norm).catch(() => null);
+          if (pn) expanded.push(pn, jidNormalizedUser(pn));
+        } else {
+          const lid = await lidMap?.getLIDForPN?.(norm).catch(() => null);
+          if (lid) expanded.push(lid, jidNormalizedUser(lid));
+        }
+      }
+      return [...new Set(expanded.filter(Boolean))];
+    };
+
+    const remoteJids = [
+      ...(cacheEntry?.jids || []),
+      dbMeta?.chat_jid,
+      dbMeta?.chat_phone ? getJidFromPhone(dbMeta.chat_phone) : null,
+      msg?.key?.remoteJid,
+      msg?.key?.remoteJidAlt,
+      targetKey?.remoteJid,
+      targetKey?.remoteJidAlt,
+      targetKey?.participant,
+      msg?.key?.participant,
+      msg?.key?.participantAlt,
+    ];
+
+    const meJidsRaw = [
+      sock?.user?.id,
+      sock?.user?.lid,
+      sock?.authState?.creds?.me?.id,
+      sock?.authState?.creds?.me?.lid,
+    ];
+
+    const [expandedRemote, meJids] = await Promise.all([
+      expandJids(remoteJids),
+      expandJids(meJidsRaw),
+    ]);
+
+    const targetFromMe = Boolean(targetKey?.fromMe || dbMeta?.direction === 'outbound');
+    const creatorCandidates = targetFromMe ? [...meJids, ...expandedRemote] : [...expandedRemote, ...meJids];
+    const senderCandidates = (msg?.key?.fromMe || targetFromMe) ? [...meJids, ...expandedRemote] : [...expandedRemote, ...meJids];
+
+    const decoded = decryptSecretEncryptedEdit(
+      { encPayload: secretEnc.encPayload, encIv: secretEnc.encIv },
+      { secretBuf, targetMsgId, creatorCandidates, senderCandidates }
+    );
+    if (!decoded) {
+      logger.warn(
+        { tenantId, targetMsgId, creatorCount: creatorCandidates.length, senderCount: senderCandidates.length },
+        'Could not decrypt SecretEncryptedMessage edit with stored messageSecret'
+      );
+      return null;
+    }
+
+    return handleRemoteEdit(tenantId, targetMsgId, decoded);
+  } catch (err) {
+    logger.warn({ err, tenantId, targetMsgId }, 'Error handling SecretEncryptedMessage edit');
+    return null;
+  }
+}
+
+/**
+ * Syncs a remote WhatsApp message edit (from phone or customer) into CRM storage and live UI.
+ */
+async function handleRemoteEdit(tenantId, whatsappMessageId, rawMessageContent) {
+  if (!whatsappMessageId || !rawMessageContent) return null;
+  try {
+    const nextText = extractMessageText({ message: rawMessageContent });
+    if (!nextText && nextText !== '') return null;
+    const updated = await whatsappWebRepository.updateMessageTextByWhatsAppId(tenantId, whatsappMessageId, nextText);
+    if (!updated) {
+      logger.info({ tenantId, whatsappMessageId }, 'Remote WhatsApp edit target message was not found in CRM DB');
+      return null;
+    }
+    try {
+      const websocketService = require('./websocketService');
+      websocketService.broadcastToTenant(tenantId, {
+        type: 'WHATSAPP_MESSAGE_EDITED',
+        chatId: updated.chat_id,
+        id: updated.id,
+        messageId: updated.message_id,
+        messageText: updated.message_text,
+        editedAt: updated.edited_at,
+      });
+    } catch {}
+    logger.info({ tenantId, chatId: updated.chat_id, whatsappMessageId }, 'Synced remote WhatsApp message edit');
+    return updated;
+  } catch (err) {
+    logger.warn({ err, tenantId, whatsappMessageId }, 'Error syncing WhatsApp message edit');
+    return null;
+  }
+}
+
+/**
+ * Best-effort WhatsApp "Delete for Everyone" over the connected QR socket.
+ */
+async function deleteMessageForEveryone(tenantId, { phone, jid: storedJid, whatsappMessageId, fromMe = true }) {
+  if (!whatsappMessageId) return false;
+  const ctx = await resolveMessageActionContext(tenantId, { phone, jid: storedJid });
+  if (!ctx) return false;
+
+  try {
+    await ctx.sock.sendMessage(ctx.jid, {
       delete: {
-        remoteJid: jid,
+        remoteJid: ctx.jid,
         fromMe: Boolean(fromMe),
         id: String(whatsappMessageId),
       },
@@ -1569,6 +1958,40 @@ async function deleteMessageForEveryone(tenantId, { phone, jid: storedJid, whats
   } catch (err) {
     logger.warn({ err, tenantId, whatsappMessageId }, 'Failed to revoke WhatsApp message for everyone');
     return false;
+  }
+}
+
+/**
+ * Sends a WhatsApp text edit protocol message over the connected QR socket.
+ */
+async function editSentMessage(tenantId, { phone, jid: storedJid, whatsappMessageId, newText, fromMe = true }) {
+  if (!whatsappMessageId) {
+    const err = new Error('This message cannot be edited on WhatsApp.');
+    err.status = 400;
+    throw err;
+  }
+  const ctx = await resolveMessageActionContext(tenantId, { phone, jid: storedJid });
+  if (!ctx) {
+    const err = new Error('WhatsApp session is disconnected. Connect WhatsApp first to edit messages.');
+    err.status = 503;
+    throw err;
+  }
+
+  try {
+    await ctx.sock.sendMessage(ctx.jid, {
+      text: String(newText),
+      edit: {
+        remoteJid: ctx.jid,
+        fromMe: Boolean(fromMe),
+        id: String(whatsappMessageId),
+      },
+    });
+    return true;
+  } catch (err) {
+    logger.warn({ err, tenantId, whatsappMessageId }, 'Failed to edit WhatsApp message');
+    const outErr = new Error(err?.message || 'WhatsApp could not edit this message.');
+    outErr.status = 502;
+    throw outErr;
   }
 }
 
@@ -1965,6 +2388,11 @@ module.exports = {
   disconnectSession,
   sendManualMessage,
   deleteMessageForEveryone,
+  editSentMessage,
+  handleRemoteRevoke,
+  handleRemoteEdit,
+  decryptSecretEncryptedEdit,
+  handleSecretEncryptedEdit,
   sendAiCatchUpMessage,
   catchUpWaitingChats,
   autoInitConnectedSessions,

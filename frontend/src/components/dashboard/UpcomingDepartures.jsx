@@ -25,7 +25,7 @@ function TripThumb({ src }) {
   );
 }
 
-export default function UpcomingDepartures({ departures }) {
+export default function UpcomingDepartures({ departures, total }) {
   if (!departures?.length) {
     return (
       <div className="flex flex-col h-full justify-between">
@@ -95,7 +95,7 @@ export default function UpcomingDepartures({ departures }) {
           to="/upcoming-trips"
           className="text-center text-xs font-bold text-slate-600 dark:text-zinc-300 hover:text-brand-600 dark:hover:text-brand-400 py-2 px-3 rounded-xl border border-slate-200/80 dark:border-zinc-700/80 bg-slate-50 dark:bg-zinc-800/40 hover:bg-slate-100 dark:hover:bg-zinc-800 transition flex items-center justify-center gap-1.5 shadow-sm"
         >
-          View All Upcoming Trips ({departures.length})
+          View All Upcoming Trips ({total ?? departures.length})
         </Link>
       </div>
     </div>

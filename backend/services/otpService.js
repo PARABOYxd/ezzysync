@@ -33,4 +33,23 @@ function registrationOtpMatches(email, otp, digest) {
   return given.length === expected.length && crypto.timingSafeEqual(given, expected);
 }
 
-module.exports = { generateOTP, registrationOtpDigest, registrationOtpMatches };
+/**
+ * Password-reset codes are stored as this digest, never as the code, so a
+ * leaked users table does not hand out working reset codes.
+ */
+function resetOtpDigest(email, otp) {
+  const env = require('../config/env');
+  return crypto
+    .createHmac('sha256', env.otpSecret)
+    .update(`reset:${String(email).toLowerCase()}:${otp}`)
+    .digest('hex');
+}
+
+function resetOtpMatches(email, otp, digest) {
+  if (typeof digest !== 'string' || digest.length !== 64) return false;
+  const expected = Buffer.from(resetOtpDigest(email, otp), 'hex');
+  const given = Buffer.from(digest, 'hex');
+  return given.length === expected.length && crypto.timingSafeEqual(given, expected);
+}
+
+module.exports = { generateOTP, registrationOtpDigest, registrationOtpMatches, resetOtpDigest, resetOtpMatches };

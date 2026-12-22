@@ -62,7 +62,7 @@ async function insertUser(tenantId, email, passwordHash, name, role, permissions
 
 async function updateUserOTP(email, otp, expiryISOString) {
   const { rowCount } = await query(
-    `UPDATE users SET reset_otp = $1, reset_otp_expiry = $2 WHERE email = $3`,
+    `UPDATE users SET reset_otp = $1, reset_otp_expiry = $2, reset_otp_attempts = 0 WHERE email = $3`,
     [otp, expiryISOString, email.toLowerCase()]
   );
   return rowCount > 0;
@@ -70,8 +70,21 @@ async function updateUserOTP(email, otp, expiryISOString) {
 
 async function updateUserPassword(email, passwordHash) {
   await query(
-    `UPDATE users SET password_hash = $1, reset_otp = NULL, reset_otp_expiry = NULL WHERE email = $2`,
+    `UPDATE users SET password_hash = $1, reset_otp = NULL, reset_otp_expiry = NULL, reset_otp_attempts = 0 WHERE email = $2`,
     [passwordHash, email.toLowerCase()]
+  );
+}
+
+const MAX_RESET_OTP_ATTEMPTS = 5;
+
+/** Counts a wrong reset code; the code is cleared on the last allowed miss. */
+async function recordResetOtpFailure(email) {
+  await query(
+    `UPDATE users
+        SET reset_otp_attempts = reset_otp_attempts + 1,
+            reset_otp = CASE WHEN reset_otp_attempts + 1 >= $2 THEN NULL ELSE reset_otp END
+      WHERE email = $1`,
+    [email.toLowerCase(), MAX_RESET_OTP_ATTEMPTS]
   );
 }
 
@@ -232,4 +245,5 @@ module.exports = {
   findUserByGoogleId,
   linkGoogleAccount,
   insertGoogleUser,
+  recordResetOtpFailure,
 };
