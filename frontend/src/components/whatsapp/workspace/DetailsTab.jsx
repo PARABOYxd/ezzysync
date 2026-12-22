@@ -4,7 +4,7 @@ import * as leadService from '../../../services/leadService';
 import * as quotationService from '../../../services/quotationService';
 import { useToast } from '../../../hooks/useToast.jsx';
 import { isValidPhone } from '../../../utils/validators';
-import { inputCls, sectionTitleCls } from './helpers';
+import { chatBooking, inputCls, sectionTitleCls } from './helpers';
 import { resolveChatDisplayName } from '../../../utils/whatsappMessageFormatters';
 
 function todayLocal() {
@@ -90,7 +90,7 @@ export default function DetailsTab({
         if (alive) setLoadingLead(false);
       });
     return () => { alive = false; };
-  }, [leadId, refreshToken, chat?.lead_stage, chat?.lead_interest, chat?.customer_name]);
+  }, [leadId, refreshToken, chat?.lead_stage, chat?.lead_interest, chat?.customer_name, chat?.lead_converted_booking_id]);
 
   // Populate form from lead (or chat fallback) when not actively edited.
   useEffect(() => {
@@ -215,10 +215,7 @@ export default function DetailsTab({
     .filter(Boolean);
   const uniqueTripNames = Array.from(new Set(tripNames));
 
-  const hasLinkedBooking = Boolean(
-    chat?.booking_uuid || chat?.formatted_booking_id || chat?.booking_trip || chat?.lead_converted_booking_id || lead?.convertedBookingId
-  );
-  const bookingCode = chat?.formatted_booking_id || lead?.convertedBookingId || chat?.lead_converted_booking_id || '';
+  const { linked: hasLinkedBooking, isOther: hasOtherBooking, code: bookingCode } = chatBooking(chat, lead);
 
   return (
     <form onSubmit={handleSubmit} noValidate className="space-y-3 pb-2">
@@ -359,6 +356,11 @@ export default function DetailsTab({
         ) : (
           <p className="text-[11px] text-center text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-950/30 border border-teal-200 dark:border-teal-800 rounded-lg py-1.5 px-2 font-medium">
             Booking linked{bookingCode ? `: ${bookingCode}` : ''}{chat?.booking_trip ? ` (${chat.booking_trip})` : ''}
+          </p>
+        )}
+        {hasOtherBooking && (
+          <p className="text-[11px] text-center text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-lg py-1.5 px-2">
+            Customer&apos;s other booking{bookingCode ? `: ${bookingCode}` : ''}{chat?.booking_trip ? ` (${chat.booking_trip})` : ''}
           </p>
         )}
       </div>

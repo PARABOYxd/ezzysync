@@ -3,7 +3,7 @@ import { Loader2, Flame, Plus, ArrowRightLeft } from 'lucide-react';
 import * as leadService from '../../../services/leadService';
 import { whatsappWebService } from '../../../services/whatsappWebService';
 import { useToast } from '../../../hooks/useToast.jsx';
-import { LEAD_STAGES, STAGE_STYLES } from './helpers';
+import { chatBooking, LEAD_STAGES, STAGE_STYLES } from './helpers';
 
 /**
  * Stage and owner for the chat's lead, changeable in place. Shown in the chat
@@ -20,15 +20,10 @@ export default function LeadQuickControls({ chat, users, onChanged, onCreateLead
 
   const stage = chat.lead_stage || 'New';
   const owner = chat.lead_assigned_to || chat.assigned_to || '';
-  const hasLinkedBooking = Boolean(
-    chat?.booking_uuid || chat?.formatted_booking_id || chat?.booking_trip || chat?.lead_converted_booking_id
-  );
+  const { linked: hasLinkedBooking } = chatBooking(chat);
   const canTransfer = Boolean(leadId && onTransferLead && !hasLinkedBooking && !['Won', 'Lost'].includes(stage));
 
   const save = async (field, value) => {
-    const hasLinkedBooking = Boolean(
-      chat?.booking_uuid || chat?.formatted_booking_id || chat?.booking_trip || chat?.lead_converted_booking_id
-    );
     if (field === 'stage' && value === 'Won' && !hasLinkedBooking && onConvertToWon) {
       onConvertToWon();
       return;

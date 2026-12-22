@@ -360,6 +360,13 @@ async function updateBooking(tenantId, bookingId, updates, updatedByUser) {
 
     if (deletedChanged && updates.deleted) {
       logMsg += `Lead deleted/archived.\n`;
+      let releasedLeads = [];
+      try {
+        const leadRepository = require('../repositories/leadRepository');
+        releasedLeads = await leadRepository.releaseLeadsOfDeletedBooking(tenantId, existing.bookingId, updatedByUser);
+      } catch (err) {
+        logger.error({ err, bookingId: existing.bookingId }, 'Failed to release the lead of a deleted booking');
+      }
       try {
         const { query } = require('../config/db');
         await query(
@@ -371,6 +378,9 @@ async function updateBooking(tenantId, bookingId, updates, updatedByUser) {
           type: 'WHATSAPP_CHATS_UPDATED',
           bookingId: existing.id,
         });
+        for (const l of releasedLeads) {
+          websocketService.broadcastToTenant(tenantId, { type: 'LEAD_UPDATED', leadId: l.id, leadCode: l.lead_id });
+        }
       } catch (e) {}
     } else {
       if (statusChanged) {
@@ -410,8 +420,9 @@ async function updateBooking(tenantId, bookingId, updates, updatedByUser) {
     }
     await autoGenerateExpensesFromTemplate(tenantId, updatedBooking, updatedByUser);
   }
-  // Keep linked leads and WhatsApp chat context in sync when booking details change
-  if (
+  // Keep linked leads and WhatsApp chat context in sync when booking details
+  // change. Never for a deleted booking: that would tie its lead to it again.
+  if (!updatedBooking.deleted && (
     updates.members !== undefined ||
     updates.departure !== undefined ||
     updates.trip !== undefined ||
@@ -421,7 +432,7 @@ async function updateBooking(tenantId, bookingId, updates, updatedByUser) {
     updates.teamMember !== undefined ||
     updates.travelStatus !== undefined ||
     updates.batchId !== undefined
-  ) {
+  )) {
     try {
       await syncBookingWithLeadAndChat(tenantId, updatedBooking, {
         isCreate: false,

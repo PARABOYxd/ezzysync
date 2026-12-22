@@ -393,6 +393,30 @@ async function listLeadsWithoutFollowUp(params) {
   return rows;
 }
 
+/**
+ * Reopens the lead behind a booking that was just deleted: drops the dead
+ * booking id, moves Won back to Negotiating, and notes it on the timeline.
+ * One statement, so a lead is never released without its note.
+ */
+async function releaseLeadsOfDeletedBooking(tenantId, bookingId, actor = '') {
+  const { rows } = await query(
+    `WITH released AS (
+       UPDATE leads
+          SET converted_booking_id = NULL,
+              stage = CASE WHEN stage = 'Won' THEN 'Negotiating' ELSE stage END,
+              updated_at = now()
+        WHERE tenant_id = $1 AND converted_booking_id = $2 AND deleted IS NOT TRUE
+       RETURNING id, tenant_id, lead_id
+     ), logged AS (
+       INSERT INTO follow_up_logs (tenant_id, lead_id, note, activity_type, created_by, status, completed_at)
+       SELECT tenant_id, id, $3, 'note', $4, 'done', now() FROM released
+     )
+     SELECT id, lead_id FROM released`,
+    [tenantId, bookingId, `Booking #${bookingId} was deleted. Lead is open again.`, actor || 'System']
+  );
+  return rows;
+}
+
 async function updateStage(tenantId, leadId, stage) {
   const { rows } = await query(
     `UPDATE leads SET stage = $1, updated_at = now() WHERE tenant_id = $2 AND lead_id = $3 RETURNING *`,
@@ -933,6 +957,7 @@ module.exports = {
   listLeadsForPipeline,
   listPipelinePage,
   listLeadsWithoutFollowUp,
+  releaseLeadsOfDeletedBooking,
   updateStage,
   listFollowUps,
   insertFollowUp,

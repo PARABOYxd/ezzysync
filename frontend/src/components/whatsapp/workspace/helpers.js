@@ -21,6 +21,26 @@ export const STAGE_STYLES = {
   Lost: 'bg-slate-100 text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700',
 };
 
+/**
+ * Which booking the chat's panels should treat as this lead's own.
+ *
+ * The chat also carries any booking found by phone number. For a repeat
+ * customer that can be an earlier trip, which must not hide "Convert to
+ * booking" on their new, still open lead.
+ */
+export function chatBooking(chat, lead = null) {
+  const code = chat?.formatted_booking_id || '';
+  const convertedId = chat?.lead_converted_booking_id || '';
+  const found = Boolean(chat?.booking_uuid || code || chat?.booking_trip);
+  const linkedToChat = Boolean(chat?.booking_id) && String(chat.booking_id) === String(chat.booking_uuid);
+  const isOther = found && Boolean(chat?.formatted_lead_id) && !convertedId && !linkedToChat && chat?.lead_stage !== 'Won';
+  return {
+    linked: !isOther && (found || Boolean(convertedId || lead?.convertedBookingId)),
+    isOther,
+    code: code || convertedId || lead?.convertedBookingId || '',
+  };
+}
+
 export const inr = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
 
 /** Last ten digits - customers are stored without the 91 prefix chats carry. */
