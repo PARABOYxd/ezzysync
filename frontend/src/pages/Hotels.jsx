@@ -222,6 +222,40 @@ export default function Hotels() {
                     </div>
                   )}
 
+                  {(() => {
+                    const gallery = [
+                      ...new Set([
+                        ...(Array.isArray(h.gallery_images) ? h.gallery_images : []),
+                        ...(h.rooms_and_rates || []).flatMap((r) => (Array.isArray(r?.imageUrls) ? r.imageUrls : r?.imageUrl ? [r.imageUrl] : [])),
+                      ]),
+                    ];
+                    if (gallery.length === 0) return null;
+                    return (
+                      <div className="space-y-1.5 pt-1">
+                        <h5 className="text-[11px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1">
+                          <ImageIcon size={11} /> Stay Gallery ({gallery.length})
+                        </h5>
+                        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                          {gallery.slice(0, 6).map((url, idx) => (
+                            <button
+                              key={`${url}-${idx}`}
+                              type="button"
+                              onClick={() => setLightboxImage({ url, title: `${h.name} · Photo ${idx + 1}` })}
+                              className="w-12 h-12 rounded-lg overflow-hidden border border-slate-200 dark:border-zinc-700 shrink-0 cursor-pointer hover:opacity-90 transition"
+                            >
+                              <img src={url} alt={`${h.name} ${idx + 1}`} className="w-full h-full object-cover" />
+                            </button>
+                          ))}
+                          {gallery.length > 6 && (
+                            <span className="text-[11px] font-semibold text-slate-400 px-1.5 shrink-0">
+                              +{gallery.length - 6}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })()}
+
                   {h.rooms_and_rates?.length > 0 && (
                     <div className="space-y-1.5 pt-1">
                       <h5 className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">

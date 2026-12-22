@@ -1,6 +1,6 @@
 const { query } = require('../config/db');
 const { appendDepartureDateFilter } = require('../utils/departureFilterSql');
-const { escapeLike, buildTokenPredicate, canonicalPhone, phoneLast10 } = require('../utils/sqlSearch');
+const { escapeLike, buildTokenPredicate, buildAssignedPredicate, canonicalPhone, phoneLast10 } = require('../utils/sqlSearch');
 
 async function getBookingById(tenantId, bookingId) {
   const { rows } = await query(
@@ -350,11 +350,9 @@ async function updateBooking(tenantId, bookingId, merged, totalAmount, remaining
   return rows[0];
 }
 
-async function listBookingsPaged(params) {
+function buildBookingFilterClause(params) {
   const {
     tenantId,
-    page = 1,
-    limit = 10,
     search = '',
     status = '',
     trip = '',
@@ -364,14 +362,13 @@ async function listBookingsPaged(params) {
     departureTo = '',
     createdFrom = '',
     createdTo = '',
-    sort = 'newest',
-    includeDeleted = false
+    includeDeleted = false,
   } = params;
 
   const values = [tenantId];
   let paramIndex = 2;
 
-  let whereClauses = ['b.tenant_id = $1'];
+  const whereClauses = ['b.tenant_id = $1'];
 
   if (!includeDeleted) {
     whereClauses.push('b.deleted = FALSE');
@@ -396,9 +393,14 @@ async function listBookingsPaged(params) {
     values.push(`%${escapeLike(trip)}%`);
   }
 
-  if (teamMember) {
-    whereClauses.push(`b.team_member ILIKE $${paramIndex++} ESCAPE '\\'`);
-    values.push(`%${escapeLike(teamMember)}%`);
+  const teamPredicate = buildAssignedPredicate({
+    columnExpr: 'b.team_member',
+    value: teamMember,
+    values,
+    nextParamIndex: () => paramIndex++,
+  });
+  if (teamPredicate) {
+    whereClauses.push(teamPredicate);
   }
 
   const prevDepLen = values.length;
@@ -437,14 +439,20 @@ async function listBookingsPaged(params) {
     whereClauses.push(`(${searchConditions.join(' AND ')})`);
   }
 
-  const whereSql = whereClauses.join(' AND ');
+  return { whereSql: whereClauses.join(' AND '), values, nextParamIndex: paramIndex };
+}
 
-  let orderSql = 'ORDER BY b.booking_timestamp DESC';
-  if (sort === 'oldest') {
-    orderSql = 'ORDER BY b.booking_timestamp ASC';
-  } else if (sort === 'departure_asc') {
-    orderSql = 'ORDER BY b.departure ASC';
-  }
+function bookingOrderSql(sort) {
+  if (sort === 'oldest') return 'ORDER BY b.booking_timestamp ASC';
+  if (sort === 'departure_asc') return 'ORDER BY b.departure ASC';
+  return 'ORDER BY b.booking_timestamp DESC';
+}
+
+async function listBookingsPaged(params) {
+  const { page = 1, limit = 10, sort = 'newest' } = params;
+  const { whereSql, values, nextParamIndex } = buildBookingFilterClause(params);
+  let paramIndex = nextParamIndex;
+  const orderSql = bookingOrderSql(sort);
 
   // Exact total matching count query
   const countRes = await query(`SELECT COUNT(*)::int as count FROM bookings b WHERE ${whereSql}`, values);
@@ -475,6 +483,26 @@ async function listBookingsPaged(params) {
   };
 }
 
+/**
+ * Returns every non-deleted booking matching active filters without pagination limits
+ * for CSV export.
+ */
+async function listBookingsForExport(params) {
+  const { sort = 'newest' } = params;
+  const { whereSql, values } = buildBookingFilterClause(params);
+  const orderSql = bookingOrderSql(sort);
+
+  const { rows } = await query(
+    `SELECT b.*, tb.name AS batch_name, tb.batch_id AS batch_custom_id
+     FROM bookings b
+     LEFT JOIN tour_batches tb ON b.batch_id = tb.id
+     WHERE ${whereSql}
+     ${orderSql}`,
+    values
+  );
+  return rows;
+}
+
 async function listFollowUps(tenantId, bookingIdText) {
   const { rows } = await query(
     `SELECT f.* 
@@ -487,7 +515,7 @@ async function listFollowUps(tenantId, bookingIdText) {
   return rows;
 }
 
-async function insertFollowUp(tenantId, bookingIdText, note, activityType, nextFollowUpDate, createdBy) {
+async function insertFollowUp(tenantId, bookingIdText, note, activityType, nextFollowUpDate, createdBy, { markDone = false } = {}) {
   const { rows: bRows } = await query(
     `SELECT id FROM bookings WHERE tenant_id = $1 AND booking_id = $2`,
     [tenantId, bookingIdText]
@@ -506,11 +534,12 @@ async function insertFollowUp(tenantId, bookingIdText, note, activityType, nextF
     await followUpRepository.supersedePendingScheduledFollowUps(tenantId, { bookingUuid });
   }
 
+  const isDone = Boolean(markDone && !nextFollowUpDate);
   const { rows: fRows } = await query(
-    `INSERT INTO follow_up_logs (tenant_id, booking_id, note, activity_type, next_follow_up_date, created_by)
-     VALUES ($1, $2, $3, $4, $5, $6)
+    `INSERT INTO follow_up_logs (tenant_id, booking_id, note, activity_type, next_follow_up_date, created_by, status, completed_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
      RETURNING *`,
-    [tenantId, bookingUuid, note, activityType, nextFollowUpDate || null, createdBy || '']
+    [tenantId, bookingUuid, note, activityType, nextFollowUpDate || null, createdBy || '', isDone ? 'done' : 'pending', isDone ? new Date().toISOString() : null]
   );
 
   if (nextFollowUpDate) {
@@ -771,6 +800,7 @@ module.exports = {
   insertBooking,
   updateBooking,
   listBookingsPaged,
+  listBookingsForExport,
   listFollowUps,
   insertFollowUp,
   getBookingBySourceQuotation,

@@ -1,26 +1,42 @@
 const leadService = require('../services/leadService');
+const leadTransferService = require('../services/leadTransferService');
 const { withoutProtectedFields } = require('../utils/protectedFields');
 const { pageParams } = require('../utils/pagination');
 const auditService = require('../services/auditService');
 const broadcastService = require('../services/broadcastService');
 const { shouldScopeToSelf } = require('../config/permissions');
+const { buildCsv } = require('../utils/csv');
+
+function extractLeadFilterQuery(req) {
+  const {
+    stage, stages, priority, search, sort,
+    createdFrom, createdTo,
+    departureDate, departureFrom, departureTo,
+    tripName, missingTrip, missingDate, departureWindow,
+  } = req.query;
+  const assignedTo = shouldScopeToSelf(req.user, 'leads') ? req.user.name : req.query.assignedTo;
+
+  return {
+    stage, stages, priority, assignedTo, search, sort,
+    createdFrom, createdTo,
+    departureDate, departureFrom, departureTo,
+    tripName, missingTrip, missingDate, departureWindow,
+  };
+}
+
+function formatDateOnly(val) {
+  if (!val) return '';
+  const d = new Date(val);
+  return Number.isFinite(d.getTime()) ? d.toISOString().slice(0, 10) : String(val).slice(0, 10);
+}
 
 async function list(req, res, next) {
   try {
     const { page, limit } = pageParams(req.query);
-    const {
-      stage, priority, search, sort,
-      createdFrom, createdTo,
-      departureDate, departureFrom, departureTo,
-      tripName, missingTrip, missingDate, departureWindow,
-    } = req.query;
-    const assignedTo = shouldScopeToSelf(req.user, 'leads') ? req.user.name : req.query.assignedTo;
+    const filterParams = extractLeadFilterQuery(req);
 
     const result = await leadService.listLeadsPaged(req.user.tenantId, {
-      page, limit, stage, priority, assignedTo, search, sort,
-      createdFrom, createdTo,
-      departureDate, departureFrom, departureTo,
-      tripName, missingTrip, missingDate, departureWindow,
+      page, limit, ...filterParams,
     });
 
     res.json({
@@ -32,6 +48,45 @@ async function list(req, res, next) {
         limit,
       },
     });
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function exportCSV(req, res, next) {
+  try {
+    const filterParams = extractLeadFilterQuery(req);
+    const leads = await leadService.listLeadsForExport(req.user.tenantId, filterParams);
+
+    const headers = [
+      'Lead ID', 'Customer Name', 'Phone', 'Email', 'Trip / Interest',
+      'Departure Date', 'Travelers', 'Budget', 'Stage', 'Priority',
+      'Source', 'Assigned To', 'Next Follow-up', 'Converted Booking ID',
+      'Notes', 'Created At',
+    ];
+    const rows = leads.map((l) => [
+      l.leadId,
+      l.customerName,
+      l.phone,
+      l.email,
+      l.interest,
+      l.departureDate,
+      l.travelers === '' ? '' : Number(l.travelers),
+      l.budget,
+      l.stage,
+      l.priority,
+      l.source,
+      l.assignedTo,
+      formatDateOnly(l.nextFollowUpDate),
+      l.convertedBookingId || '',
+      l.notes,
+      formatDateOnly(l.createdAt),
+    ]);
+
+    const today = new Date().toISOString().slice(0, 10);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="leads-${today}.csv"`);
+    res.send(buildCsv(headers, rows, { bom: true }));
   } catch (err) {
     next(err);
   }
@@ -73,6 +128,10 @@ async function create(req, res, next) {
 async function update(req, res, next) {
   try {
     const updates = withoutProtectedFields(req.body, ['leadId', 'lead_id', 'convertedBookingId', 'converted_booking_id', 'customerId', 'customer_id']);
+    if (req.user.role === 'TEAM_MEMBER') {
+      delete updates.assignedTo;
+      delete updates.assigned_to;
+    }
     const lead = await leadService.updateLead(req.user.tenantId, req.params.id, updates, req.user.name || req.user.email);
     await auditService.logAction(req, 'UPDATE_LEAD_ENTRY', { leadId: req.params.id, updates: Object.keys(req.body) });
     res.json({ lead });
@@ -157,10 +216,10 @@ async function listFollowUps(req, res, next) {
 
 async function createFollowUp(req, res, next) {
   try {
-    const { note, activityType, nextFollowUpDate } = req.body;
+    const { note, activityType, nextFollowUpDate, markDone } = req.body;
     if (!note) return res.status(400).json({ message: 'Note content is required.' });
     const log = await leadService.addFollowUp(req.user.tenantId, req.params.id, {
-      note, activityType: activityType || 'note', nextFollowUpDate, createdBy: req.user.name,
+      note, activityType: activityType || 'note', nextFollowUpDate, createdBy: req.user.name, markDone: Boolean(markDone),
     });
     await auditService.logAction(req, 'CREATE_LEAD_FOLLOW_UP_LOG', { leadId: req.params.id, activityType });
     res.status(201).json({ followUp: log });
@@ -171,8 +230,8 @@ async function createFollowUp(req, res, next) {
 
 async function listPool(req, res, next) {
   try {
-    const leads = await leadService.getLeadPool(req.user.tenantId);
-    res.json({ leads });
+    const { leads, transfers, totalCount } = await leadTransferService.getCombinedLeadPool(req.user.tenantId);
+    res.json({ leads, transfers, totalCount });
   } catch (err) {
     next(err);
   }
@@ -182,15 +241,90 @@ async function claimLead(req, res, next) {
   try {
     const lead = await leadService.claimLead(req.user.tenantId, req.params.id, req.user.name || req.user.email);
     await auditService.logAction(req, 'CLAIM_LEAD', { leadId: req.params.id });
-
-    const websocketService = require('../services/websocketService');
-    const poolLeads = await leadService.getLeadPool(req.user.tenantId);
-    websocketService.broadcastToTenant(req.user.tenantId, {
-      type: 'LEAD_POOL_UPDATED',
-      count: poolLeads.length
-    });
-
+    await leadTransferService.broadcastPoolUpdated(req.user.tenantId);
     res.json({ lead });
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function listTransferCandidates(req, res, next) {
+  try {
+    const candidates = await leadTransferService.listCandidates(req.user.tenantId);
+    res.json({ candidates });
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function requestTransfer(req, res, next) {
+  try {
+    const { toUserId, toUserName, reason } = req.body || {};
+    const result = await leadTransferService.requestTransfer(
+      req.user.tenantId,
+      req.params.id,
+      { toUserId, toUserName, reason },
+      req.user
+    );
+    await auditService.logAction(req, 'REQUEST_LEAD_TRANSFER', {
+      leadId: req.params.id,
+      from: result.transfer.fromUserName,
+      to: result.transfer.toUserName || 'Open Pool',
+      reason: result.transfer.reason,
+    });
+    res.status(201).json(result);
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function acceptTransfer(req, res, next) {
+  try {
+    const result = await leadTransferService.acceptTransfer(req.user.tenantId, req.params.id, req.user);
+    await auditService.logAction(req, 'ACCEPT_LEAD_TRANSFER', {
+      leadId: req.params.id,
+      from: result.transfer.fromUserName,
+      intendedTo: result.transfer.toUserName || 'Open Pool',
+      acceptedBy: result.transfer.acceptedByName,
+      reason: result.transfer.reason,
+    });
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function declineTransfer(req, res, next) {
+  try {
+    const { reason } = req.body || {};
+    const result = await leadTransferService.declineTransfer(
+      req.user.tenantId,
+      req.params.id,
+      { reason },
+      req.user
+    );
+    await auditService.logAction(req, 'DECLINE_LEAD_TRANSFER', {
+      leadId: req.params.id,
+      from: result.transfer.fromUserName,
+      declinedBy: req.user.name || req.user.email,
+      reason: result.transfer.declineReason,
+    });
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function cancelTransfer(req, res, next) {
+  try {
+    const result = await leadTransferService.cancelTransfer(req.user.tenantId, req.params.id, req.user);
+    await auditService.logAction(req, 'CANCEL_LEAD_TRANSFER', {
+      leadId: req.params.id,
+      from: result.transfer.fromUserName,
+      to: result.transfer.toUserName || 'Open Pool',
+      cancelledBy: req.user.name || req.user.email,
+    });
+    res.json(result);
   } catch (err) {
     next(err);
   }
@@ -298,10 +432,12 @@ async function getBroadcastDetail(req, res, next) {
 }
 
 module.exports = {
-  list, pipeline, getOne, create, update, updateStage, remove,
+  list, exportCSV, pipeline, getOne, create, update, updateStage, remove,
   markNotALead, listNotALeads, restoreLead,
   convert,
-  listFollowUps, createFollowUp, listPool, claimLead, bulkImport, broadcast,
+  listFollowUps, createFollowUp, listPool, claimLead,
+  listTransferCandidates, requestTransfer, acceptTransfer, declineTransfer, cancelTransfer,
+  bulkImport, broadcast,
   cancelBroadcast, getBroadcastCandidates,
   listBroadcasts, getBroadcastDetail, getBroadcastQuota,
 };

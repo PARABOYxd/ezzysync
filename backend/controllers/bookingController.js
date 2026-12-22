@@ -7,25 +7,21 @@ const invoiceService = require('../services/invoiceService');
 const logger = require('../utils/logger').child({ module: 'bookingController' });
 const { shouldScopeToSelf } = require('../config/permissions');
 
+function extractBookingFilterQuery(req) {
+  const { status, trip, departureDate, departureFrom, departureTo, createdFrom, createdTo, search, sort } = req.query;
+  const teamMember = shouldScopeToSelf(req.user, 'bookings') ? req.user.name : req.query.teamMember;
+  return { status, trip, teamMember, departureDate, departureFrom, departureTo, createdFrom, createdTo, search, sort };
+}
+
 async function list(req, res, next) {
   try {
     const { page, limit } = pageParams(req.query);
-    const { status, trip, departureDate, departureFrom, departureTo, createdFrom, createdTo, search, sort } = req.query;
-    const teamMember = shouldScopeToSelf(req.user, 'bookings') ? req.user.name : req.query.teamMember;
+    const filterParams = extractBookingFilterQuery(req);
 
     const result = await bookingService.listBookingsPaged(req.user.tenantId, {
       page,
       limit,
-      status,
-      trip,
-      teamMember,
-      departureDate,
-      departureFrom,
-      departureTo,
-      createdFrom,
-      createdTo,
-      search,
-      sort,
+      ...filterParams,
     });
 
     res.json({
@@ -122,42 +118,23 @@ async function remove(req, res, next) {
   }
 }
 
-/**
- * One quoted CSV cell.
- *
- * Text a customer or agent typed is neutralised if it starts like a formula:
- * a customer named `=HYPERLINK("http://evil","Click")` would otherwise become a
- * live formula in whoever opens the export in Excel or Sheets. Numbers are
- * left alone so a negative amount stays a number.
- */
-function csvCell(value) {
-  let text = value == null ? '' : String(value);
-  if (typeof value !== 'number' && /^[=+\-@\t\r]/.test(text)) text = `'${text}`;
-  return `"${text.replace(/"/g, '""')}"`;
-}
+const { buildCsv } = require('../utils/csv');
 
 async function exportCSV(req, res, next) {
   try {
-    let bookings = await bookingService.listBookings(req.user.tenantId);
-    if (shouldScopeToSelf(req.user, 'bookings')) {
-      bookings = bookings.filter((b) => b.teamMember === req.user.name);
-    }
+    const filterParams = extractBookingFilterQuery(req);
+    const bookings = await bookingService.listBookingsForExport(req.user.tenantId, filterParams);
     const headers = [
       'Booking ID', 'Customer', 'Email', 'Phone', 'Trip', 'Departure', 'Members',
       'Total Amount', 'Paid', 'Remaining', 'Travel Status', 'Payment Status',
     ];
-    const lines = [headers.join(',')];
-    bookings.forEach((b) => {
-      lines.push(
-        [b.bookingId, b.customerName, b.email, b.phone, b.trip, b.departure, b.members,
-          b.totalAmount, b.paid, b.remaining, b.travelStatus, b.paymentStatus]
-          .map(csvCell)
-          .join(',')
-      );
-    });
-    res.setHeader('Content-Type', 'text/csv');
+    const rows = bookings.map((b) => [
+      b.bookingId, b.customerName, b.email, b.phone, b.trip, b.departure, b.members,
+      b.totalAmount, b.paid, b.remaining, b.travelStatus, b.paymentStatus,
+    ]);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="bookings.csv"');
-    res.send(lines.join('\n'));
+    res.send(buildCsv(headers, rows));
   } catch (err) {
     next(err);
   }
@@ -178,7 +155,7 @@ async function listFollowUps(req, res, next) {
 
 async function createFollowUp(req, res, next) {
   try {
-    const { note, activityType, nextFollowUpDate } = req.body;
+    const { note, activityType, nextFollowUpDate, markDone } = req.body;
     if (!note) {
       return res.status(400).json({ message: 'Note content is required.' });
     }
@@ -187,6 +164,7 @@ async function createFollowUp(req, res, next) {
       activityType: activityType || 'note',
       nextFollowUpDate,
       createdBy: req.user.name,
+      markDone: Boolean(markDone),
     });
     
     await auditService.logAction(req, 'CREATE_FOLLOW_UP_LOG', { bookingId: req.params.id, activityType });

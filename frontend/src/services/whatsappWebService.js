@@ -101,6 +101,11 @@ export const whatsappWebService = {
     return res.data;
   },
 
+  editMessage: async (chatId, messageId, messageText) => {
+    const res = await api.patch(`/whatsapp-web/chats/${chatId}/messages/${messageId}`, { messageText });
+    return res.data;
+  },
+
   pinChat: async (chatId, pinned = true) => {
     const res = await api.patch(`/whatsapp-web/chats/${chatId}/pin`, { pinned });
     return res.data;
@@ -133,6 +138,11 @@ export const whatsappWebService = {
 
   sendItineraryPdf: async (chatId, tripName, itineraryText = '', quotationId = null) => {
     const res = await api.post('/whatsapp-web/send-itinerary-pdf', { chatId, tripName, itineraryText, quotationId });
+    return res.data;
+  },
+
+  sendStayPhotos: async (chatId, { hotelId, photoUrls, caption = '' }) => {
+    const res = await api.post(`/whatsapp-web/chats/${chatId}/send-stay-photos`, { hotelId, photoUrls, caption });
     return res.data;
   },
 

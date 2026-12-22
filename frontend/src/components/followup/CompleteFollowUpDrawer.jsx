@@ -5,7 +5,7 @@ import Select from '../ui/Select.jsx';
 import Textarea from '../ui/Textarea.jsx';
 import FormRow from '../ui/FormRow.jsx';
 import Button from '../ui/Button.jsx';
-import { Calendar, Clock, FileText, MapPin, Users, Ban } from 'lucide-react';
+import { Calendar, Clock, FileText, MapPin, Users, CheckCircle2, CalendarPlus } from 'lucide-react';
 import * as leadService from '../../services/leadService';
 import * as bookingService from '../../services/bookingService';
 import * as followUpService from '../../services/followUpService';
@@ -71,11 +71,12 @@ function formatLocalHm(dateValue) {
   return `${hh}:${min}`;
 }
 
-export default function CompleteFollowUpDrawer({ open, onClose, followUp, onCompleted }) {
+export default function CompleteFollowUpDrawer({ open, onClose, followUp, onCompleted, onConvert = null }) {
   const [outcomeNote, setOutcomeNote] = useState('');
-  // 'auto' = tomorrow if left untouched, 'custom' = user picked chip/date/time, 'close' = no next reminder
-  const [nextMode, setNextMode] = useState('auto');
-  const [selectedChipKey, setSelectedChipKey] = useState('');
+  // 'done_only' = mark current task done without adding a duplicate Auto-reminder;
+  // 'custom' = mark done and explicitly schedule a next follow-up.
+  const [nextMode, setNextMode] = useState('done_only');
+  const [selectedChipKey, setSelectedChipKey] = useState('done_only');
   const [nextTask, setNextTask] = useState({
     activityType: 'call',
     nextFollowUpDate: '',
@@ -110,8 +111,8 @@ export default function CompleteFollowUpDrawer({ open, onClose, followUp, onComp
     }
 
     setOutcomeNote('');
-    setNextMode(followUp.isReschedule ? 'custom' : 'auto');
-    setSelectedChipKey('');
+    setNextMode(followUp.isReschedule ? 'custom' : 'done_only');
+    setSelectedChipKey(followUp.isReschedule ? 'custom_date' : 'done_only');
     setNextTask({
       activityType: existingPending?.activity_type || 'call',
       nextFollowUpDate: initialDate,
@@ -212,8 +213,8 @@ export default function CompleteFollowUpDrawer({ open, onClose, followUp, onComp
     ev.preventDefault();
 
     const todayStr = localDateOffsetYmd(0);
-    if (nextMode !== 'close' && followUp.source_type === 'chat' && !UUID_RE.test(String(followUp.chat_id || ''))) {
-      toast.error('This WhatsApp chat thread is no longer active; please close this task or follow up from Leads.');
+    if (nextMode === 'custom' && followUp.source_type === 'chat' && !UUID_RE.test(String(followUp.chat_id || ''))) {
+      toast.error('This WhatsApp chat thread is no longer active; please mark done without rescheduling or follow up from Leads.');
       return;
     }
 
@@ -239,11 +240,17 @@ export default function CompleteFollowUpDrawer({ open, onClose, followUp, onComp
     try {
       let updatedLead = originalLead;
       if (followUp.source_type === 'lead' && originalLead) {
+        const wantsConversion =
+          leadForm.stage === 'Won' &&
+          originalLead.stage !== 'Won' &&
+          !originalLead.convertedBookingId;
+
+        const targetStage = wantsConversion ? originalLead.stage : leadForm.stage;
         const leadChanged =
           (leadForm.interest || '') !== (originalLead.interest || '') ||
           (leadForm.departureDate || '') !== (originalLead.departureDate ? String(originalLead.departureDate).slice(0, 10) : '') ||
           String(leadForm.travelers || '') !== String(originalLead.travelers || '') ||
-          (leadForm.stage || '') !== (originalLead.stage || '');
+          (targetStage || '') !== (originalLead.stage || '');
 
         if (leadChanged) {
           updatedLead = await leadService.updateLead(followUp.source_id, {
@@ -251,8 +258,15 @@ export default function CompleteFollowUpDrawer({ open, onClose, followUp, onComp
             interest: leadForm.interest,
             departureDate: leadForm.departureDate,
             travelers: leadForm.travelers === '' ? '' : Number(leadForm.travelers),
-            stage: leadForm.stage,
+            stage: targetStage,
           });
+        }
+
+        if (wantsConversion && onConvert) {
+          toast.info('Please complete the booking conversion to mark this lead as Won.');
+          onClose();
+          onConvert(updatedLead || originalLead);
+          return;
         }
       }
 
@@ -267,27 +281,33 @@ export default function CompleteFollowUpDrawer({ open, onClose, followUp, onComp
 
       let createdFollowUp = null;
       let payload = null;
-      const shouldClose = nextMode === 'close';
+      const shouldScheduleNext = nextMode === 'custom';
 
-      if (shouldClose && canInPlaceReschedule) {
-        await followUpService.markFollowUpDone(existingPendingId, {
-          outcomeNote: outcomeNote.trim() || 'Follow-up closed',
-        });
-      } else if (!shouldClose) {
-        const tomorrowStr = localDateOffsetYmd(1);
+      if (!shouldScheduleNext) {
+        if (canInPlaceReschedule) {
+          await followUpService.markFollowUpDone(existingPendingId, {
+            outcomeNote: outcomeNote.trim() || 'Follow-up completed',
+          });
+        } else if (!followUp.id) {
+          // System Daily / Nurturing item with no DB row yet: log as done today atomically
+          // so it appears in "All -> Follow-up Done" and does not bounce back into Pending today.
+          payload = {
+            note: outcomeNote.trim() || followUp.note || 'Follow-up completed',
+            activityType: 'call',
+            markDone: true,
+          };
+          const createdRes = await addFollowUpToSource(followUp, payload);
+          createdFollowUp = createdRes?.followUp || (createdRes?.id ? createdRes : null);
+        }
+      } else {
         const fallbackPrefix = followUp.id ? 'Follow-up check-in' : 'Nurturing check-in';
-        const isCustom = nextMode === 'custom';
-        const nextIso = isCustom
-          ? localDateTimeToIso(nextTask.nextFollowUpDate, nextTask.nextFollowUpTime)
-          : localDateTimeToIso(tomorrowStr, '');
+        const nextIso = localDateTimeToIso(nextTask.nextFollowUpDate, nextTask.nextFollowUpTime);
 
         payload = {
-          note: isCustom
-            ? (nextTask.note.trim() || outcomeNote.trim() || fallbackPrefix)
-            : `Auto-reminder: ${outcomeNote.trim() || fallbackPrefix}`,
-          activityType: isCustom ? nextTask.activityType : 'call',
+          note: nextTask.note.trim() || outcomeNote.trim() || fallbackPrefix,
+          activityType: nextTask.activityType,
           nextFollowUpDate: nextIso,
-          assignedTo: isCustom ? nextTask.assignedTo : (followUp.assigned_to || ''),
+          assignedTo: nextTask.assignedTo,
         };
 
         if (canInPlaceReschedule) {
@@ -299,11 +319,11 @@ export default function CompleteFollowUpDrawer({ open, onClose, followUp, onComp
       }
 
       toast.success(
-        shouldClose
-          ? 'Follow-up closed.'
+        !shouldScheduleNext
+          ? 'Follow-up marked done.'
           : followUp.isReschedule
             ? 'Follow-up rescheduled.'
-            : 'Follow-up updated successfully.'
+            : 'Follow-up completed & next reminder scheduled.'
       );
       onCompleted?.({
         isReschedule: Boolean(followUp.isReschedule),
@@ -317,7 +337,7 @@ export default function CompleteFollowUpDrawer({ open, onClose, followUp, onComp
         },
         createdFollowUp,
         payload,
-        closed: shouldClose,
+        closed: !shouldScheduleNext,
         outcomeNote: outcomeNote.trim(),
       });
       window.dispatchEvent(new Event('followups:updated'));
@@ -341,8 +361,14 @@ export default function CompleteFollowUpDrawer({ open, onClose, followUp, onComp
           {followUp.note && <p className="text-slate-600 dark:text-zinc-400 italic">"{followUp.note}"</p>}
         </div>
 
-        {/* Section 1: Quick Outcome Chips + Note */}
-        <div className="space-y-2">
+        {/* Section 1: Quick Outcome Chips + Call Note */}
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <label className="text-xs font-bold uppercase tracking-wide text-slate-600 dark:text-zinc-300">
+              1. Call Outcome
+            </label>
+            <span className="text-[11px] text-slate-400">Tap quick option or type note</span>
+          </div>
           <div className="flex flex-wrap items-center gap-1.5">
             {OUTCOME_CHIPS.map((chip) => {
               const active = outcomeNote.trim() === chip.text;
@@ -351,50 +377,66 @@ export default function CompleteFollowUpDrawer({ open, onClose, followUp, onComp
                   key={chip.key}
                   type="button"
                   onClick={() => {
-                    setOutcomeNote(chip.text);
-                    if (chip.closesFollowUp) {
-                      setNextMode('close');
-                      setSelectedChipKey('close');
+                    setOutcomeNote(active ? '' : chip.text);
+                    if (chip.closesFollowUp && !active) {
+                      setNextMode('done_only');
+                      setSelectedChipKey('done_only');
                     }
                   }}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
+                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
                     active
-                      ? 'bg-[#FFF7ED] border-[#F97316] text-[#EA580C] dark:bg-orange-950/40 dark:text-orange-300'
-                      : 'bg-white dark:bg-zinc-800 border-slate-200 dark:border-zinc-700 text-slate-600 dark:text-zinc-300 hover:border-brand-300'
+                      ? 'bg-[#FFF7ED] border-[#F97316] text-[#EA580C] shadow-xs dark:bg-orange-950/40 dark:text-orange-300'
+                      : 'bg-slate-50 dark:bg-zinc-800 border-slate-200 dark:border-zinc-700 text-slate-600 dark:text-zinc-300 hover:border-brand-300 hover:bg-white'
                   }`}
                 >
-                  {chip.label}
+                  {active ? `✓ ${chip.label}` : `+ ${chip.label}`}
                 </button>
               );
             })}
           </div>
           <Textarea
-            label="Outcome Summary (Optional)"
+            label="Call / Discussion Note (Optional)"
             rows={2}
-            placeholder="What was discussed? (e.g. Call connected, asked to call at 6 PM...)"
+            placeholder="What was discussed? (e.g. Shared pricing, customer will reply by evening)"
             value={outcomeNote}
             onChange={(e) => setOutcomeNote(e.target.value)}
           />
         </div>
 
-        {/* Section 2: Next Follow-up Time / Date */}
+        {/* Section 2: Optional Next Follow-up Schedule */}
         <div className="space-y-2.5 pt-1">
-          <div className="flex items-center justify-between">
-            <label className="text-xs font-bold uppercase tracking-wide text-slate-500 dark:text-zinc-400">
-              Next Follow-up Schedule
+          <div className="flex items-center justify-between gap-2">
+            <label className="text-xs font-bold uppercase tracking-wide text-slate-600 dark:text-zinc-300">
+              2. Schedule Next Follow-up?
             </label>
-            {nextMode === 'auto' && (
-              <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
-                Auto-reminds tomorrow if untouched
-              </span>
-            )}
+            <span className="text-[11px] text-slate-400">
+              {nextMode === 'done_only' ? 'No auto-reminder added' : 'Schedules 1 next reminder'}
+            </span>
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
+            {!followUp.isReschedule && (
+              <button
+                type="button"
+                onClick={() => {
+                  setNextMode('done_only');
+                  setSelectedChipKey('done_only');
+                }}
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
+                  nextMode === 'done_only'
+                    ? 'bg-emerald-600 border-emerald-600 text-white shadow-xs'
+                    : 'bg-white dark:bg-zinc-800 border-slate-200 dark:border-zinc-700 text-slate-700 dark:text-zinc-300 hover:border-emerald-400'
+                }`}
+              >
+                <CheckCircle2 size={12} />
+                <span>Done Only (No Next Task)</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => applyQuickSchedule('in2hrs')}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
+              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
                 nextMode === 'custom' && selectedChipKey === 'in2hrs'
                   ? 'bg-emerald-50 border-emerald-500 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300'
                   : 'bg-slate-50 dark:bg-zinc-800/70 border-slate-200 dark:border-zinc-700 text-slate-700 dark:text-zinc-300 hover:border-emerald-400'
@@ -407,7 +449,7 @@ export default function CompleteFollowUpDrawer({ open, onClose, followUp, onComp
               <button
                 type="button"
                 onClick={() => applyQuickSchedule('evening')}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
+                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
                   nextMode === 'custom' && selectedChipKey === 'evening'
                     ? 'bg-emerald-50 border-emerald-500 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300'
                     : 'bg-slate-50 dark:bg-zinc-800/70 border-slate-200 dark:border-zinc-700 text-slate-700 dark:text-zinc-300 hover:border-emerald-400'
@@ -428,7 +470,7 @@ export default function CompleteFollowUpDrawer({ open, onClose, followUp, onComp
                   key={chip.key}
                   type="button"
                   onClick={() => applyQuickSchedule(chip.key)}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
+                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
                     active
                       ? 'bg-emerald-50 border-emerald-500 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300'
                       : 'bg-slate-50 dark:bg-zinc-800/70 border-slate-200 dark:border-zinc-700 text-slate-600 dark:text-zinc-300 hover:border-emerald-400'
@@ -442,22 +484,25 @@ export default function CompleteFollowUpDrawer({ open, onClose, followUp, onComp
             <button
               type="button"
               onClick={() => {
-                setNextMode((prev) => (prev === 'close' ? 'auto' : 'close'));
-                setSelectedChipKey('close');
+                setNextMode('custom');
+                setSelectedChipKey('custom_date');
+                if (!nextTask.nextFollowUpDate) {
+                  setNextTask((p) => ({ ...p, nextFollowUpDate: localDateOffsetYmd(1) }));
+                }
               }}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
-                nextMode === 'close'
-                  ? 'bg-rose-50 border-rose-400 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300'
-                  : 'bg-white dark:bg-zinc-800 border-slate-200 dark:border-zinc-700 text-slate-600 dark:text-zinc-300 hover:border-rose-300'
+              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
+                nextMode === 'custom' && selectedChipKey === 'custom_date'
+                  ? 'bg-emerald-50 border-emerald-500 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300'
+                  : 'bg-white dark:bg-zinc-800 border-slate-200 dark:border-zinc-700 text-slate-600 dark:text-zinc-300 hover:border-emerald-400'
               }`}
             >
-              <Ban size={11} />
-              <span>Close (No Reminder)</span>
+              <CalendarPlus size={12} />
+              <span>Custom Date</span>
             </button>
           </div>
 
-          {nextMode !== 'close' && (
-            <div className="space-y-3 p-3.5 rounded-xl border border-slate-100 dark:border-zinc-800/80 bg-slate-50/40 dark:bg-zinc-900/20">
+          {nextMode === 'custom' && (
+            <div className="space-y-3 p-3.5 rounded-xl border border-emerald-200/70 dark:border-zinc-800/80 bg-emerald-50/30 dark:bg-zinc-900/20">
               <FormRow>
                 <Input
                   label="Next Date"
@@ -482,32 +527,28 @@ export default function CompleteFollowUpDrawer({ open, onClose, followUp, onComp
                 />
               </FormRow>
 
-              {nextMode === 'custom' && (
-                <>
-                  <FormRow>
-                    <Select
-                      label="Activity Type"
-                      value={nextTask.activityType}
-                      onChange={setNext('activityType')}
-                      options={ACTIVITY_TYPES}
-                    />
-                    <Select
-                      label="Assigned To"
-                      value={nextTask.assignedTo}
-                      onChange={setNext('assignedTo')}
-                      options={[{ value: '', label: '-- Keep Current --' }, ...teamMembers.map((m) => ({ value: m.name, label: m.name }))]}
-                    />
-                  </FormRow>
+              <FormRow>
+                <Select
+                  label="Activity Type"
+                  value={nextTask.activityType}
+                  onChange={setNext('activityType')}
+                  options={ACTIVITY_TYPES}
+                />
+                <Select
+                  label="Assigned To"
+                  value={nextTask.assignedTo}
+                  onChange={setNext('assignedTo')}
+                  options={[{ value: '', label: '-- Keep Current --' }, ...teamMembers.map((m) => ({ value: m.name, label: m.name }))]}
+                />
+              </FormRow>
 
-                  <Input
-                    label="Next Action Note (Optional)"
-                    icon={FileText}
-                    placeholder="e.g. Call back to confirm departure dates"
-                    value={nextTask.note}
-                    onChange={setNext('note')}
-                  />
-                </>
-              )}
+              <Input
+                label="Next Reminder Note (Optional)"
+                icon={FileText}
+                placeholder="Reminder for next time (e.g. Confirm departure & advance)"
+                value={nextTask.note}
+                onChange={setNext('note')}
+              />
             </div>
           )}
         </div>
@@ -541,9 +582,9 @@ export default function CompleteFollowUpDrawer({ open, onClose, followUp, onComp
                     onChange={(e) => {
                       const nextStage = e.target.value;
                       setLeadForm((p) => ({ ...p, stage: nextStage }));
-                      if (nextStage === 'Won' || nextStage === 'Lost') {
-                        setNextMode('close');
-                        setSelectedChipKey('close');
+                      if (nextStage === 'Won' || nextStage === 'Lost' || nextStage === 'Future Plan') {
+                        setNextMode('done_only');
+                        setSelectedChipKey('done_only');
                       }
                     }}
                     options={LEAD_STAGE_OPTIONS}
@@ -578,13 +619,11 @@ export default function CompleteFollowUpDrawer({ open, onClose, followUp, onComp
           <Button type="submit" disabled={saving}>
             {saving
               ? 'Saving...'
-              : nextMode === 'close'
-                ? (followUp.isReschedule ? 'Close Reminder' : 'Mark Completed & Close')
-                : followUp.isReschedule
-                  ? 'Save New Schedule'
-                  : nextMode === 'custom'
-                    ? 'Save & Schedule'
-                    : 'Complete (Remind Tomorrow)'}
+              : followUp.isReschedule
+                ? 'Save Schedule'
+                : nextMode === 'custom'
+                  ? 'Mark Done & Schedule Next'
+                  : 'Mark Done'}
           </Button>
         </div>
       </form>

@@ -1,6 +1,8 @@
 import api from './api';
 
 export const getLeads = (params) => api.get('/leads', { params }).then((r) => r.data);
+export const exportLeadsCSV = (params) =>
+  api.get('/leads/export/csv', { params, responseType: 'blob' }).then((r) => r.data);
 export const getLeadsForPipeline = () => api.get('/leads/pipeline').then((r) => r.data.leads);
 export const getLead = (id) => api.get(`/leads/${id}`).then((r) => r.data.lead);
 export const createLead = (payload) => api.post('/leads', payload).then((r) => r.data.lead);
@@ -15,9 +17,28 @@ export const convertLeadToBooking = (id, payload) => api.post(`/leads/${id}/conv
 export const getLeadFollowUps = (id) => api.get(`/leads/${id}/follow-ups`).then((r) => r.data.followUps);
 export const addLeadFollowUp = (id, payload) => api.post(`/leads/${id}/follow-ups`, payload).then((r) => r.data.followUp);
 
-/** Unassigned leads available for anyone on the team to claim. */
-export const getLeadPool = () => api.get('/leads/pool').then((r) => r.data.leads || []);
+/** Unassigned leads available for anyone on the team to claim + pending transfers. */
+export const getLeadPoolOverview = () =>
+  api.get('/leads/pool').then((r) => ({
+    leads: r.data.leads || [],
+    transfers: r.data.transfers || [],
+    totalCount:
+      r.data.totalCount ??
+      ((r.data.leads?.length || 0) + (r.data.transfers?.length || 0)),
+  }));
+export const getLeadPool = () => getLeadPoolOverview().then((d) => d.leads);
 export const claimLead = (id) => api.post(`/leads/${id}/claim`).then((r) => r.data);
+
+export const getTransferCandidates = () =>
+  api.get('/leads/transfer-candidates').then((r) => r.data.candidates || []);
+export const requestLeadTransfer = (id, payload) =>
+  api.post(`/leads/${id}/transfer`, payload).then((r) => r.data);
+export const acceptLeadTransfer = (id) =>
+  api.post(`/leads/${id}/transfer/accept`).then((r) => r.data);
+export const declineLeadTransfer = (id, payload = {}) =>
+  api.post(`/leads/${id}/transfer/decline`, payload).then((r) => r.data);
+export const cancelLeadTransfer = (id) =>
+  api.post(`/leads/${id}/transfer/cancel`).then((r) => r.data);
 
 export const bulkImportLeads = (rows) => api.post('/leads/bulk-import', { rows }).then((r) => r.data);
 export const broadcastToLeads = (leadIds, templateId) =>

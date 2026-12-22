@@ -248,17 +248,22 @@ async function sendInvoiceEmail({
   pdfBuffer,
   bookingSummaryHtml,
   invoiceFileName,
+  subject,
+  html,
 }) {
+  const defaultSubject = `Your Invoice for ${tripName}`;
+  const defaultHtml = `
+      <p>Hello ${customerName},</p>
+      <p>Thank you for booking with us.</p>
+      ${bookingSummaryHtml || ''}
+      <p>Please find your invoice attached.</p>
+    `;
+
   return sendMail({
     tenantId,
     to,
-    subject: `Your Invoice for ${tripName}`,
-    html: `
-      <p>Hello ${customerName},</p>
-      <p>Thank you for booking with us.</p>
-      ${bookingSummaryHtml}
-      <p>Please find your invoice attached.</p>
-    `,
+    subject: subject || defaultSubject,
+    html: html || defaultHtml,
     attachments: [
       {
         filename: invoiceFileName,

@@ -9,6 +9,7 @@ import FormRow from '../ui/FormRow.jsx';
 import RoomAvailabilityStrip from '../hotel/RoomAvailabilityStrip.jsx';
 import { MEAL_PLAN_OPTIONS, nextDayIso } from '../../services/hotelService';
 import { quotationRef } from '../../utils/quotationRef';
+import { SHARING_TYPE_OPTIONS } from '../../utils/invoiceTemplates';
 
 const TRAVEL_STATUSES = ['Confirming', 'Booked', 'Completed', 'Cancelled', 'Refunded'];
 
@@ -37,7 +38,15 @@ export default function TripDetailsTab({
   onStayAvailabilityChange = null,
   largeGroupConfirmed = false,
   setLargeGroupConfirmed,
+  showHotels = false,
+  setShowHotels,
+  showTransports = false,
+  setShowTransports,
 }) {
+  const linkedHotelsCount = (form.hotelsStay || []).filter((s) => s?.hotelId).length;
+  const linkedTransportsCount = (form.transports || []).filter(
+    (t) => t?.vehicleType || t?.driverName || t?.vehicleNumber || t?.pickupLocation
+  ).length;
   // A batch groups bookings that share one fixed departure - linking one
   // pins trip/departure to the batch's values so the roster can't drift out
   // of sync. Picking "No Batch Linked" just unlocks them again.
@@ -334,8 +343,47 @@ export default function TripDetailsTab({
         />
       </FormRow>
 
+      {/* Toggle Buttons for Optional Hotel Stay & Cab / Driver (Web & Mobile Clean UI) */}
+      <div className="pt-3 border-t border-slate-100 space-y-2">
+        <div className="flex flex-wrap gap-2.5">
+          <button
+            type="button"
+            onClick={() => setShowHotels?.(!showHotels)}
+            className="text-xs font-bold text-teal-700 hover:text-teal-800 bg-teal-50 hover:bg-teal-100/80 border border-teal-200 rounded-xl px-4 py-2.5 flex items-center gap-1.5 shadow-sm transition active:scale-[0.98]"
+          >
+            <Home size={14} />
+            <span>
+              {showHotels
+                ? 'Hide Hotel Stays'
+                : linkedHotelsCount > 0
+                  ? `Hotel Stays (${linkedHotelsCount})`
+                  : 'Add Hotel Stay'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowTransports?.(!showTransports)}
+            className="text-xs font-bold text-teal-700 hover:text-teal-800 bg-teal-50 hover:bg-teal-100/80 border border-teal-200 rounded-xl px-4 py-2.5 flex items-center gap-1.5 shadow-sm transition active:scale-[0.98]"
+          >
+            <Car size={14} />
+            <span>
+              {showTransports
+                ? 'Hide Cab / Driver'
+                : linkedTransportsCount > 0
+                  ? `Cab & Driver (${linkedTransportsCount})`
+                  : 'Add Cab / Driver'}
+            </span>
+          </button>
+        </div>
+        {!showHotels && errors.hotelsStay && (
+          <p className="text-xs font-medium text-rose-600">{errors.hotelsStay}</p>
+        )}
+      </div>
+
       {/* Hotel Stays & Accommodations Repeater */}
-      <div className="pt-2 border-t border-slate-100 space-y-3">
+      {showHotels && (
+      <div className="pt-3 border-t border-slate-100 space-y-3 animate-[fadeIn_0.15s_ease-out]">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Home size={15} className="text-teal-600" />
@@ -349,7 +397,7 @@ export default function TripDetailsTab({
             className="inline-flex items-center gap-1 text-[11px] font-bold text-teal-700 bg-teal-50 hover:bg-teal-100 border border-teal-200 px-2.5 py-1 rounded-lg transition shadow-sm"
           >
             <Plus size={12} />
-            <span>Add Hotel Stay</span>
+            <span>Add Stay</span>
           </button>
         </div>
 
@@ -537,6 +585,7 @@ export default function TripDetailsTab({
           })
         )}
       </div>
+      )}
 
       {/* Row 3: Sharing Type & Travel Status */}
       <FormRow>
@@ -545,12 +594,7 @@ export default function TripDetailsTab({
           icon={Users}
           value={form.sharingType || 'Double'}
           onChange={set('sharingType')}
-          options={[
-            { value: 'Double', label: 'Double Sharing' },
-            { value: 'Triple', label: 'Triple Sharing' },
-            { value: 'Quad', label: 'Quad Sharing' },
-            { value: 'Other', label: 'Other' },
-          ]}
+          options={SHARING_TYPE_OPTIONS}
         />
         <Select
           label="Travel Status"
@@ -598,7 +642,8 @@ export default function TripDetailsTab({
       </FormRow>
 
       {/* Transport & Chauffeur Voucher Details */}
-      <div className="pt-3 border-t border-slate-100 space-y-3">
+      {showTransports && (
+      <div className="pt-3 border-t border-slate-100 space-y-3 animate-[fadeIn_0.15s_ease-out]">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Car size={15} className="text-teal-600" />
@@ -714,6 +759,7 @@ export default function TripDetailsTab({
           ))
         )}
       </div>
+      )}
     </div>
   );
 }

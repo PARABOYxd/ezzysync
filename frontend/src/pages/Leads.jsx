@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { useSearchParams, useNavigate, useLocation } from 'react-router-dom';
 import { buildWhatsAppChatNav } from '../utils/whatsappMessageFormatters';
-import { Plus, List, LayoutGrid, Phone, Mail, UserCheck, Upload, Send, History, AlertTriangle, Loader2, UserX } from 'lucide-react';
+import { Plus, List, LayoutGrid, Phone, Mail, UserCheck, Upload, Download, Send, History, AlertTriangle, Loader2, UserX } from 'lucide-react';
 import { DragDropContext, Droppable, Draggable } from '@hello-pangea/dnd';
 import LeadFilters from '../components/lead/LeadFilters.jsx';
 import LeadTable from '../components/lead/LeadTable.jsx';
@@ -13,6 +13,7 @@ import ImportLeadsDrawer from '../components/lead/ImportLeadsDrawer.jsx';
 import BroadcastLeadsDrawer from '../components/lead/BroadcastLeadsDrawer.jsx';
 import BroadcastHistoryDrawer from '../components/lead/BroadcastHistoryDrawer.jsx';
 import NotALeadDrawer from '../components/lead/NotALeadDrawer.jsx';
+import LeadTransferModal from '../components/lead/LeadTransferModal.jsx';
 import Pagination from '../components/common/Pagination.jsx';
 import { LeadPriorityBadge } from '../components/common/StatusBadge.jsx';
 import * as leadService from '../services/leadService';
@@ -88,6 +89,7 @@ export default function Leads() {
   const [editingLead, setEditingLead] = useState(null);
   const [savedNewDraft, setSavedNewDraft] = useState(null);
   const [viewingLead, setViewingLead] = useState(null);
+  const [transferTarget, setTransferTarget] = useState(null);
   const [convertingLead, setConvertingLead] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
@@ -117,6 +119,7 @@ export default function Leads() {
   const socketRef = useRef(null);
 
   const [importOpen, setImportOpen] = useState(false);
+  const [exportingCsv, setExportingCsv] = useState(false);
   const [broadcastOpen, setBroadcastOpen] = useState(false);
   const [broadcastHistoryOpen, setBroadcastHistoryOpen] = useState(false);
   const [notALeadDrawerOpen, setNotALeadDrawerOpen] = useState(false);
@@ -234,6 +237,36 @@ export default function Leads() {
     }
   };
 
+  const handleExportCsv = async () => {
+    if (exportingCsv) return;
+    setExportingCsv(true);
+    try {
+      const exportParams = {};
+      if (viewMode === 'table') {
+        Object.entries(filters).forEach(([k, v]) => {
+          if (k === 'page' || k === 'limit') return;
+          if (v !== '' && v !== null && v !== undefined) exportParams[k] = v;
+        });
+      }
+      const blob = await leadService.exportLeadsCSV(exportParams);
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const today = new Date().toISOString().slice(0, 10);
+      const isFiltered = Object.keys(exportParams).some((k) => k !== 'sort');
+      a.href = url;
+      a.download = isFiltered ? `leads-filtered-${today}.csv` : `leads-${today}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(url);
+      toast.success(isFiltered ? 'Filtered leads exported.' : 'All leads exported.');
+    } catch {
+      toast.error('Could not export leads.');
+    } finally {
+      setExportingCsv(false);
+    }
+  };
+
   const changeViewMode = (mode) => {
     setViewMode(mode);
     localStorage.setItem('leads_view_mode', mode);
@@ -272,6 +305,7 @@ export default function Leads() {
   useEffect(() => {
     const handlePoolClaimed = () => loadRef.current?.();
     window.addEventListener('lead-pool:claimed', handlePoolClaimed);
+    window.addEventListener('lead-transfers:updated', handlePoolClaimed);
 
     const wsUrl = resolveWebSocketUrl();
     const socket = new WebSocket(wsUrl);
@@ -298,6 +332,7 @@ export default function Leads() {
 
     return () => {
       window.removeEventListener('lead-pool:claimed', handlePoolClaimed);
+      window.removeEventListener('lead-transfers:updated', handlePoolClaimed);
       socket.close();
     };
   }, [user?.tenantId]);
@@ -448,6 +483,16 @@ export default function Leads() {
           <button
             type="button"
             className="btn-secondary"
+            onClick={handleExportCsv}
+            disabled={exportingCsv}
+            title="Export all matching leads to CSV"
+          >
+            {exportingCsv ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />}
+            <span className="hidden sm:inline">{exportingCsv ? 'Exporting...' : 'Export CSV'}</span>
+          </button>
+          <button
+            type="button"
+            className="btn-secondary"
             onClick={() => setNotALeadDrawerOpen(true)}
             title="View & restore contacts marked as Not a Lead"
           >
@@ -540,6 +585,7 @@ export default function Leads() {
             onEdit={(l) => { setEditingLead(l); setFormOpen(true); }}
             onDelete={setDeleteTarget}
             onNotALead={setNotALeadTarget}
+            onTransfer={setTransferTarget}
             onOpenChat={handleOpenChat}
             onStageChange={handleQuickStageChange}
           />
@@ -656,11 +702,21 @@ export default function Leads() {
         onClose={() => setViewingLead(null)}
         onRefresh={load}
         onNotALead={setNotALeadTarget}
+        onTransfer={(l) => {
+          setViewingLead(null);
+          setTransferTarget(l);
+        }}
         onEdit={(l) => {
           setViewingLead(null);
           setEditingLead(l);
           setFormOpen(true);
         }}
+      />
+      <LeadTransferModal
+        open={!!transferTarget}
+        lead={transferTarget}
+        onClose={() => setTransferTarget(null)}
+        onTransferred={load}
       />
       <ConvertLeadDrawer 
         open={!!convertingLead} 

@@ -12,9 +12,9 @@ function normalizeUnitLabels(raw, totalRooms = 1) {
   return unique.slice(0, Math.max(unique.length, Number(totalRooms || 1), 100));
 }
 
-function normalizeImageUrls(raw) {
+function normalizeImageUrls(raw, max = 20) {
   if (!Array.isArray(raw)) return [];
-  return raw.map((u) => String(u || '').trim()).filter(Boolean).slice(0, 8);
+  return [...new Set(raw.map((u) => String(u || '').trim()).filter(Boolean))].slice(0, max);
 }
 
 function normalizeRoomsAndRates(raw) {
@@ -51,13 +51,15 @@ function normalizePropertyType(val) {
 async function createHotel(tenantId, {
   name, city, rating, address, contactPerson, contactPhone,
   roomsAndRates, contacts, propertyType = 'vendor', description = '',
+  galleryImages = [],
 }) {
   const normalizedRooms = normalizeRoomsAndRates(roomsAndRates);
+  const normalizedGallery = normalizeImageUrls(galleryImages, 20);
   const { rows } = await query(
     `INSERT INTO hotels (
       tenant_id, name, city, rating, address, contact_person, contact_phone,
-      rooms_and_rates, contacts, property_type, description
-     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING *`,
+      rooms_and_rates, contacts, property_type, description, gallery_images
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb) RETURNING *`,
     [
       tenantId,
       name,
@@ -70,6 +72,7 @@ async function createHotel(tenantId, {
       JSON.stringify(contacts || []),
       normalizePropertyType(propertyType),
       String(description || '').trim(),
+      JSON.stringify(normalizedGallery),
     ]
   );
   return rows[0];
@@ -128,8 +131,11 @@ async function getHotelById(tenantId, id) {
 async function updateHotel(tenantId, id, {
   name, city, rating, address, contactPerson, contactPhone,
   roomsAndRates, contacts, propertyType, description,
+  galleryImages,
 }) {
   const normalizedRooms = normalizeRoomsAndRates(roomsAndRates);
+  const normalizedGalleryJson =
+    galleryImages !== undefined ? JSON.stringify(normalizeImageUrls(galleryImages, 20)) : null;
   const { rows } = await query(
     `UPDATE hotels
      SET name = $3,
@@ -142,6 +148,7 @@ async function updateHotel(tenantId, id, {
          contacts = $10,
          property_type = COALESCE($11, property_type),
          description = COALESCE($12, description),
+         gallery_images = COALESCE($13::jsonb, gallery_images),
          updated_at = now()
      WHERE tenant_id = $1 AND id = $2 RETURNING *`,
     [
@@ -157,6 +164,7 @@ async function updateHotel(tenantId, id, {
       JSON.stringify(contacts || []),
       propertyType !== undefined ? normalizePropertyType(propertyType) : null,
       description !== undefined ? String(description || '').trim() : null,
+      normalizedGalleryJson,
     ]
   );
   return rows[0];

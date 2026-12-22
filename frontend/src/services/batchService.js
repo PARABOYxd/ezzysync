@@ -6,6 +6,15 @@ export const getBatches = () =>
 export const getBatchById = (id) =>
   api.get(`/batches/${id}`).then((r) => r.data);
 
+export const getBatchCandidates = (id, search = '') =>
+  api.get(`/batches/${id}/candidates`, { params: search ? { search } : {} }).then((r) => r.data);
+
+export const exportRosterCsv = (id) =>
+  api.get(`/batches/${id}/roster/csv`, { responseType: 'blob' }).then((r) => r.data);
+
+export const broadcastBatch = (id, { audience = 'roster', templateId }) =>
+  api.post(`/batches/${id}/broadcast`, { audience, templateId }).then((r) => r.data);
+
 export const createBatch = (data) =>
   api.post('/batches', data).then((r) => r.data.batch);
 
@@ -15,8 +24,12 @@ export const updateBatch = (id, data) =>
 export const deleteBatch = (id) =>
   api.delete(`/batches/${id}`);
 
-export const linkBooking = (batchId, bookingId, force = false) =>
-  api.post(`/batches/${batchId}/link`, { bookingId, force }).then((r) => r.data.booking);
+export const linkBooking = (batchId, bookingId, opts = false) => {
+  const payload = typeof opts === 'object' && opts !== null
+    ? { bookingId, force: !!opts.force, syncTrip: !!opts.syncTrip }
+    : { bookingId, force: !!opts, syncTrip: false };
+  return api.post(`/batches/${batchId}/link`, payload).then((r) => r.data.booking);
+};
 
 export const unlinkBooking = (batchId, bookingId) =>
   api.post(`/batches/${batchId}/unlink`, { bookingId }).then((r) => r.data.booking);

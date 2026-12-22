@@ -1,8 +1,9 @@
-import React, { useMemo, useState } from 'react';
-import { X, Layers, Edit3, Search, Compass, ExternalLink, FileText, Copy, Loader2, Calculator } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { X, Layers, Edit3, Search, Compass, ExternalLink, FileText, Copy, Loader2, Calculator, Building2, Check, Eye, Image as ImageIcon, Send } from 'lucide-react';
 import { formatCurrency } from '../../utils/formatters';
 import { getItineraryImage } from '../../utils/whatsappMessageFormatters';
 import { useMobileViewport, scrollFocusedInputIntoView } from '../../hooks/useMobileViewport.js';
+import * as hotelService from '../../services/hotelService';
 
 function CatalogQuotationCard({
   q,
@@ -265,9 +266,90 @@ export default function ItineraryShareModal({
   setItineraryForm,
   sendingItinerary,
   onSendItinerary,
+  onSendStayPhotos,
 }) {
   const viewportBox = useMobileViewport();
+  const [stayHotels, setStayHotels] = useState([]);
+  const [loadingHotels, setLoadingHotels] = useState(false);
+  const [selectedHotelId, setSelectedHotelId] = useState('');
+  const [selectedPhotos, setSelectedPhotos] = useState([]);
+  const [stayCaption, setStayCaption] = useState('');
+  const [sendingStay, setSendingStay] = useState(false);
+  const [previewPhotoUrl, setPreviewPhotoUrl] = useState(null);
+
+  useEffect(() => {
+    if (!open || itineraryTab !== 'stay') return;
+    let active = true;
+    setLoadingHotels(true);
+    hotelService
+      .getHotels()
+      .then((list) => {
+        if (!active) return;
+        const normalized = (list || []).map((h) => {
+          const legacyRoomPhotos = (h.rooms_and_rates || []).flatMap((r) =>
+            Array.isArray(r?.imageUrls) ? r.imageUrls : r?.imageUrl ? [r.imageUrl] : []
+          );
+          const gallery = [...new Set([...(Array.isArray(h.gallery_images) ? h.gallery_images : []), ...legacyRoomPhotos])];
+          return { ...h, resolvedGallery: gallery };
+        });
+        normalized.sort((a, b) => (b.resolvedGallery.length - a.resolvedGallery.length) || String(a.name || '').localeCompare(String(b.name || '')));
+        setStayHotels(normalized);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoadingHotels(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [open, itineraryTab]);
+
+  useEffect(() => {
+    if (!open) {
+      setSelectedHotelId('');
+      setSelectedPhotos([]);
+      setStayCaption('');
+      setPreviewPhotoUrl(null);
+    }
+  }, [open]);
+
   if (!open) return null;
+
+  const selectedHotel = stayHotels.find((h) => String(h.id) === String(selectedHotelId)) || null;
+  const hotelGallery = selectedHotel?.resolvedGallery || [];
+
+  const handleSelectHotel = (hotelId) => {
+    setSelectedHotelId(hotelId);
+    setPreviewPhotoUrl(null);
+    const h = stayHotels.find((x) => String(x.id) === String(hotelId));
+    if (h) {
+      setSelectedPhotos(h.resolvedGallery || []);
+      setStayCaption(`🏨 *${h.name}*${h.city ? `, ${h.city}` : ''}`);
+    } else {
+      setSelectedPhotos([]);
+      setStayCaption('');
+    }
+  };
+
+  const togglePhoto = (url) => {
+    setSelectedPhotos((prev) => (prev.includes(url) ? prev.filter((u) => u !== url) : [...prev, url]));
+  };
+
+  const allSelected = hotelGallery.length > 0 && selectedPhotos.length === hotelGallery.length;
+
+  const handleSendStay = async () => {
+    if (!selectedHotel || selectedPhotos.length === 0 || !onSendStayPhotos || sendingStay) return;
+    setSendingStay(true);
+    try {
+      await onSendStayPhotos({
+        hotelId: selectedHotel.id,
+        photoUrls: selectedPhotos,
+        caption: stayCaption.trim(),
+      });
+    } finally {
+      setSendingStay(false);
+    }
+  };
 
   const filteredQuotations = catalogQuotations.filter((q) => {
     if (!catalogSearch.trim()) return true;
@@ -338,10 +420,191 @@ export default function ItineraryShareModal({
             <Edit3 size={13} />
             <span>Create Custom PDF</span>
           </button>
+          <button
+            type="button"
+            onClick={() => setItineraryTab('stay')}
+            className={`pb-2.5 px-2.5 sm:px-3 text-[11px] sm:text-xs font-semibold flex items-center gap-1.5 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              itineraryTab === 'stay'
+                ? 'border-emerald-600 text-emerald-600 dark:text-emerald-400'
+                : 'border-transparent text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200'
+            }`}
+          >
+            <Building2 size={13} />
+            <span>Share Stay</span>
+          </button>
         </div>
 
         {/* Modal Body */}
-        {itineraryTab === 'catalog' ? (
+        {itineraryTab === 'stay' ? (
+          <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+            <div className="p-3.5 sm:p-5 space-y-4 flex-1 overflow-y-auto">
+              {/* Step 1: Select Hotel (Hotel Name + City) */}
+              <div className="space-y-1.5">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  1. Select Hotel / Stay
+                </label>
+                <select
+                  value={selectedHotelId}
+                  onChange={(e) => handleSelectHotel(e.target.value)}
+                  disabled={loadingHotels}
+                  className="w-full px-3 py-2 text-[13px] sm:text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                >
+                  <option value="">{loadingHotels ? 'Loading hotels...' : '-- Select hotel (Name & City) --'}</option>
+                  {stayHotels.map((h) => (
+                    <option key={h.id} value={h.id}>
+                      {`${h.property_type === 'own' ? '[Own] ' : ''}${h.name}${h.city ? ` — ${h.city}` : ''} (${h.resolvedGallery.length} photo${h.resolvedGallery.length === 1 ? '' : 's'})`}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Step 2: Stay Gallery Picker */}
+              {!selectedHotel ? (
+                <div className="text-center py-10 px-4 text-slate-400 border border-dashed border-slate-200 dark:border-slate-800 rounded-2xl">
+                  <Building2 className="w-9 h-9 mx-auto mb-2 opacity-40" />
+                  <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                    Choose a hotel above to open its Stay Gallery
+                  </p>
+                  <p className="text-[11px] text-slate-400 mt-1">
+                    Select all or specific photos, verify, and send directly on WhatsApp without duplicate R2 storage.
+                  </p>
+                </div>
+              ) : hotelGallery.length === 0 ? (
+                <div className="text-center py-8 px-4 text-slate-400 border border-dashed border-slate-200 dark:border-slate-800 rounded-2xl">
+                  <ImageIcon className="w-8 h-8 mx-auto mb-2 opacity-40" />
+                  <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                    No photos in {selectedHotel.name} gallery yet
+                  </p>
+                  <p className="text-[11px] text-slate-400 mt-1">
+                    Upload stay photos once in the Hotels page, then share them with any customer here.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      2. Select Photos ({selectedPhotos.length}/{hotelGallery.length})
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedPhotos(allSelected ? [] : [...hotelGallery])}
+                        className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 cursor-pointer"
+                      >
+                        {allSelected ? 'Clear All' : 'Select All'}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
+                    {hotelGallery.map((url, idx) => {
+                      const isChecked = selectedPhotos.includes(url);
+                      return (
+                        <div
+                          key={`${url}-${idx}`}
+                          onClick={() => togglePhoto(url)}
+                          className={`relative aspect-square rounded-xl overflow-hidden border-2 cursor-pointer transition-all group ${
+                            isChecked
+                              ? 'border-emerald-500 ring-2 ring-emerald-500/20'
+                              : 'border-slate-200 dark:border-slate-700 opacity-75 hover:opacity-100'
+                          }`}
+                        >
+                          <img src={url} alt={`${selectedHotel.name} ${idx + 1}`} className="w-full h-full object-cover" />
+                          <span
+                            className={`absolute top-1.5 left-1.5 w-5 h-5 rounded-full flex items-center justify-center border text-white transition ${
+                              isChecked
+                                ? 'bg-emerald-600 border-emerald-600'
+                                : 'bg-black/45 border-white/80'
+                            }`}
+                          >
+                            {isChecked && <Check size={11} />}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setPreviewPhotoUrl(url);
+                            }}
+                            title="Preview photo"
+                            className="absolute bottom-1.5 right-1.5 w-6 h-6 rounded-full bg-black/65 text-white flex items-center justify-center opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition cursor-pointer"
+                          >
+                            <Eye size={12} />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Step 3: Verify & Caption */}
+                  <div className="space-y-1.5 pt-1">
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      3. Message Caption (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={stayCaption}
+                      onChange={(e) => setStayCaption(e.target.value)}
+                      placeholder={`e.g. 🏨 *${selectedHotel.name}*, ${selectedHotel.city}`}
+                      className="w-full px-3 py-2 text-[13px] sm:text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {previewPhotoUrl && (
+                <div
+                  className="fixed inset-0 z-[60] bg-black/85 flex items-center justify-center p-4"
+                  onClick={() => setPreviewPhotoUrl(null)}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setPreviewPhotoUrl(null)}
+                    className="absolute top-4 right-4 p-2 rounded-full bg-white/15 text-white hover:bg-white/25"
+                  >
+                    <X size={18} />
+                  </button>
+                  <img
+                    src={previewPhotoUrl}
+                    alt="Stay preview"
+                    className="max-w-full max-h-[85vh] rounded-xl object-contain"
+                    onClick={(e) => e.stopPropagation()}
+                  />
+                </div>
+              )}
+            </div>
+
+            {/* Footer Verify & Send */}
+            <div className="px-3.5 py-3 sm:px-5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0 bg-slate-50/40 dark:bg-slate-900">
+              <span className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                {selectedHotel && selectedPhotos.length > 0
+                  ? `Verify: ${selectedPhotos.length} photo${selectedPhotos.length > 1 ? 's' : ''} of ${selectedHotel.name}`
+                  : 'Select hotel & photos to send'}
+              </span>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="px-3.5 py-2 text-xs font-medium text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={!selectedHotel || selectedPhotos.length === 0 || sendingStay}
+                  onClick={handleSendStay}
+                  className="px-4 py-2 text-xs font-semibold bg-emerald-600 text-white rounded-xl hover:bg-emerald-500 disabled:opacity-50 flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer"
+                >
+                  {sendingStay ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} />}
+                  <span>
+                    {sendingStay
+                      ? 'Sending...'
+                      : `Send${selectedPhotos.length > 0 ? ` (${selectedPhotos.length})` : ''}`}
+                  </span>
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : itineraryTab === 'catalog' ? (
           <div className="flex-1 min-h-0 overflow-hidden flex flex-col p-3 sm:p-5">
             {/* Search Bar */}
             <div className="relative mb-3 shrink-0">
