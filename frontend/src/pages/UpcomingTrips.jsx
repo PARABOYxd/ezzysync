@@ -10,6 +10,7 @@ import { TravelStatusBadge } from '../components/common/StatusBadge.jsx';
 import { SkeletonTableRows } from '../components/common/Skeleton.jsx';
 import { Table, Thead, Tbody, Tr, Th, Td } from '../components/common/Table.jsx';
 import EmptyState from '../components/common/EmptyState.jsx';
+import Pagination from '../components/common/Pagination.jsx';
 import BookingViewDrawer from '../components/booking/BookingViewDrawer.jsx';
 
 const getTodayString = () => {
@@ -93,15 +94,13 @@ export default function UpcomingTrips() {
   const handleReset = () => {
     setTripFilter('');
     setDateFilter('');
-    setFilters({
-      status: 'Booked',
+    setFilters((prev) => ({
+      ...prev,
       trip: '',
       departureFrom: getTodayString(),
       departureTo: '',
-      sort: 'departure_asc',
       page: 1,
-      limit: 10,
-    });
+    }));
   };
 
   const handleCopyDetails = async () => {
@@ -436,46 +435,17 @@ export default function UpcomingTrips() {
       </div>
 
       {/* Pagination Controls */}
-      {!loading && bookings.length > 0 && (
-        <div className="flex flex-col sm:flex-row justify-between items-center gap-4 mt-4 pt-4 border-t border-slate-100 text-xs text-slate-500 bg-white dark:bg-zinc-900 p-4 rounded-xl shadow-sm">
-          <div>
-            Showing <span className="font-semibold text-slate-700 dark:text-zinc-300">{Math.min((filters.page - 1) * filters.limit + 1, pagination.totalCount)}</span> to{' '}
-            <span className="font-semibold text-slate-700 dark:text-zinc-300">{Math.min(filters.page * filters.limit, pagination.totalCount)}</span> of{' '}
-            <span className="font-semibold text-slate-700 dark:text-zinc-300">{pagination.totalCount}</span> trips
-          </div>
-          <div className="flex items-center gap-1">
-            <button
-              disabled={filters.page <= 1}
-              onClick={() => setFilters(prev => ({ ...prev, page: prev.page - 1 }))}
-              className="btn-secondary px-3 py-1.5 disabled:opacity-50 disabled:cursor-not-allowed text-xs"
-            >
-              Previous
-            </button>
-            {Array.from({ length: pagination.totalPages }, (_, index) => {
-              const p = index + 1;
-              return (
-                <button
-                  key={p}
-                  onClick={() => setFilters(prev => ({ ...prev, page: p }))}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
-                    filters.page === p
-                      ? 'bg-brand-600 text-white'
-                      : 'bg-white hover:bg-slate-50 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-zinc-700'
-                  }`}
-                >
-                  {p}
-                </button>
-              );
-            })}
-            <button
-              disabled={filters.page >= pagination.totalPages}
-              onClick={() => setFilters(prev => ({ ...prev, page: prev.page + 1 }))}
-              className="btn-secondary px-3 py-1.5 disabled:opacity-50 disabled:cursor-not-allowed text-xs"
-            >
-              Next
-            </button>
-          </div>
-        </div>
+      {!loading && (
+        <Pagination
+          currentPage={filters.page}
+          totalPages={pagination.totalPages}
+          totalCount={pagination.totalCount}
+          limit={filters.limit}
+          itemName="trips"
+          onPageChange={(p) => setFilters((prev) => ({ ...prev, page: p }))}
+          onLimitChange={(nextLimit) => setFilters((prev) => ({ ...prev, limit: nextLimit, page: 1 }))}
+          className="mt-4 bg-white dark:bg-zinc-900 p-4 rounded-xl border border-slate-100 dark:border-zinc-800 shadow-sm"
+        />
       )}
 
       {/* Booking View Detail Drawer */}

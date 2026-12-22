@@ -70,3 +70,6 @@ qa/generated-tests/
 
 # WhatsApp Web (QR) login keys, one folder per tenant. Credentials - never commit.
 backend/sessions/
+
+# Local-only bulk test data script
+backend/scripts/seedBulkData.js
