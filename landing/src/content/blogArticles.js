@@ -35,7 +35,7 @@ export const articlesData = {
                   "name": "Which is the best CRM software for travel agencies in India?",
                   "acceptedAnswer": {
                     "@type": "Answer",
-                    "text": `It depends on your team size and how much of your sales happens on WhatsApp. EzzySync is built specifically for Indian travel agencies and tour operators, with 1-click WhatsApp Business API, AI day-wise itinerary builder, GST invoice generator, multi-agent chat inbox, and supplier cost management starting at ${PLAN_PRICE_LABEL.SOLO}/mo.`
+                    "text": `It depends on your team size and how much of your sales happens on WhatsApp. EzzySync is built specifically for Indian travel agencies and tour operators, with 1-click WhatsApp Business API, AI day-wise itinerary builder, GST invoice generator, multi-agent chat inbox, and supplier cost management starting at ${PLAN_PRICE_LABEL.STARTER}/mo.`
                   }
                 },
                 {
@@ -51,7 +51,7 @@ export const articlesData = {
                   "name": "How much does a travel CRM cost in India?",
                   "acceptedAnswer": {
                     "@type": "Answer",
-                    "text": `Travel CRMs in India range from ${PLAN_PRICE_MONTHLY.SOLO} for solo agents (like EzzySync Solo) to ${PLAN_PRICE_MONTHLY.PRO} for growing agencies with 5+ team logins and unlimited bookings.`
+                    "text": `Travel CRMs in India range from ${PLAN_PRICE_MONTHLY.STARTER} for small teams (like EzzySync Starter, 3 logins) to ${PLAN_PRICE_MONTHLY.GROWTH} for growing agencies with 10 team logins and unlimited bookings.`
                   }
                 }
               ]
@@ -90,7 +90,7 @@ export const articlesData = {
                 <td className="p-3">Indian Travel Agencies & DMCs</td>
                 <td className="p-3 text-emerald-600 font-bold">✓ Native Multi-Agent</td>
                 <td className="p-3 text-emerald-600 font-bold">✓ Built-in AI</td>
-                <td className="p-3 text-orange-600 font-bold">{PLAN_PRICE_LABEL.SOLO} /mo</td>
+                <td className="p-3 text-orange-600 font-bold">{PLAN_PRICE_LABEL.STARTER} /mo</td>
               </tr>
               <tr>
                 <td className="p-3 font-semibold">2. TeleCRM</td>

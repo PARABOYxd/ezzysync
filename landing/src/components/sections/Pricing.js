@@ -6,9 +6,11 @@ import {
   TRIAL_LABEL,
   TRIAL_AI_CREDITS,
   PRICE_GST_NOTE,
-  AI_ACTION_NOTE,
+  AI_CREDIT_COSTS,
   AI_WALLET_PACKS,
-  EXTRA_SEAT_PRICE_LABEL,
+  TRIAL_PLAN_NAME,
+  INCLUDED_FEATURES,
+  BROADCAST_NOTE,
 } from "@/data/plans";
 import { getTrialUrl } from "@/lib/crmUrl";
 
@@ -27,7 +29,7 @@ export default function Pricing({ crmUrl, index = "06", compact = false }) {
             index={index}
             label="Pricing"
             title="Travel CRM pricing: simple monthly plans"
-            intro={`Every plan starts with a ${TRIAL_LABEL} (${TRIAL_AI_CREDITS} AI Credits included). No credit card, cancel or switch plans anytime.`}
+            intro={`Every feature is on every plan. Plans differ only in team size, AI Credits and storage. Start with a ${TRIAL_LABEL} of ${TRIAL_PLAN_NAME} with ${TRIAL_AI_CREDITS} AI Credits, no credit card.`}
           />
         )}
 
@@ -55,18 +57,19 @@ export default function Pricing({ crmUrl, index = "06", compact = false }) {
                   <span className={`text-[15px] ${featured ? "text-white/75" : "text-ink-600"}`}>{plan.period}</span>
                 </div>
                 {!isContact && (
-                  <p className={`mt-2 text-[14px] ${featured ? "text-white/75" : "text-ink-600"}`}>{PRICE_GST_NOTE}</p>
+                  <p className={`mt-2 text-[14px] ${featured ? "text-white/75" : "text-ink-600"}`}>
+                    {PRICE_GST_NOTE}
+                    {plan.annual && <span className="block mt-1">{plan.annual}</span>}
+                  </p>
                 )}
 
-                <ul className={`mt-8 sm:mt-10 flex-1 border-t ${featured ? "border-white/15" : "border-line"}`}>
+                {plan.featuresIntro && (
+                  <p className={`mt-8 sm:mt-10 t-label ${featured ? "text-white/70" : "text-ink-600"}`}>{plan.featuresIntro}</p>
+                )}
+                <ul className={`${plan.featuresIntro ? "mt-3" : "mt-8 sm:mt-10"} flex-1 border-t ${featured ? "border-white/15" : "border-line"}`}>
                   {plan.features.map((f) => (
                     <li key={f} className={`py-3 border-b text-[14px] sm:text-[15px] ${featured ? "border-white/15 text-white/85" : "border-line text-ink-800"}`}>
                       {f}
-                      {/AI [Cc]redits|AI actions/.test(f) && (
-                        <span className={`mt-1 block text-[12.5px] sm:text-[14px] leading-snug ${featured ? "text-white/70" : "text-ink-600"}`}>
-                          {AI_ACTION_NOTE}
-                        </span>
-                      )}
                     </li>
                   ))}
                 </ul>
@@ -83,7 +86,23 @@ export default function Pricing({ crmUrl, index = "06", compact = false }) {
           })}
         </div>
 
-        <div className="mt-10 rounded-[var(--radius-panel)] overflow-hidden border border-ink-900/20 bg-paper">
+        <div className="mt-10 rounded-[var(--radius-panel)] border border-line bg-paper-100 p-5 sm:p-8">
+          <p className="t-label text-ink-600">Included in every plan</p>
+          <h3 className="mt-2 font-display text-[clamp(22px,2vw,30px)] tracking-[-0.03em] leading-tight text-ink-900">
+            No locked features. Starter gets everything Growth gets.
+          </h3>
+          <ul className="mt-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-8 border-t border-line">
+            {INCLUDED_FEATURES.map((f) => (
+              <li key={f} className="py-3 border-b border-line text-[14px] sm:text-[15px] text-ink-800 flex gap-2.5">
+                <span aria-hidden="true" className="text-accent">✓</span>
+                {f}
+              </li>
+            ))}
+          </ul>
+          <p className="mt-4 text-[13.5px] text-ink-600 leading-relaxed max-w-3xl">{BROADCAST_NOTE}</p>
+        </div>
+
+        <div className="mt-6 rounded-[var(--radius-panel)] overflow-hidden border border-ink-900/20 bg-paper">
           <div className="p-5 sm:p-8 flex flex-col lg:flex-row lg:items-end lg:justify-between gap-4">
             <div>
               <p className="t-label text-ink-600">AI Credits Wallet</p>
@@ -91,13 +110,21 @@ export default function Pricing({ crmUrl, index = "06", compact = false }) {
                 Top up AI Credits anytime — wallet credits never expire
               </h3>
               <p className="mt-2 text-[15px] text-ink-600 max-w-2xl">
-                Monthly plan credits reset on the 1st of each month (IST). Your core CRM, leads, quotes, and manual WhatsApp chats never stop if monthly AI credits finish.
+                Your plan&apos;s monthly credits are used first and reset on the 1st of each month (IST); wallet credits are used after that. If AI credits run out, your CRM, leads, quotes and manual WhatsApp chats keep working.
               </p>
             </div>
-            <p className="text-[14px] text-ink-700 shrink-0">
-              Extra team seat (Agency Growth): <strong className="text-ink-900 whitespace-nowrap">{EXTRA_SEAT_PRICE_LABEL}</strong>
-            </p>
           </div>
+
+          <dl className="grid grid-cols-2 lg:grid-cols-4 border-t border-line">
+            {AI_CREDIT_COSTS.map((c) => (
+              <div key={c.action} className="px-5 py-4 sm:px-7 border-b lg:border-b-0 border-r last:border-r-0 [&:nth-child(2)]:border-r-0 lg:[&:nth-child(2)]:border-r border-line">
+                <dt className="text-[13px] text-ink-600 leading-snug">{c.action}</dt>
+                <dd className="mt-1 font-display text-[18px] sm:text-[20px] tracking-[-0.02em] text-ink-900 tabular-nums">
+                  {c.credits} {c.credits === 1 ? "credit" : "credits"}
+                </dd>
+              </div>
+            ))}
+          </dl>
 
           <div className="grid grid-cols-1 lg:grid-cols-3 border-t border-line">
             {AI_WALLET_PACKS.map((pack) => (
@@ -130,7 +157,7 @@ export default function Pricing({ crmUrl, index = "06", compact = false }) {
         </div>
 
         <p className="mt-8 text-[14px] text-ink-600 measure">
-          Prices in INR, {PRICE_GST_NOTE}. Solo Agent and Agency Growth are billed monthly after the {TRIAL_LABEL}. Payments via Razorpay. Each agency&apos;s data is isolated from every other
+          Prices in INR, exclusive of 18% GST. Starter and Growth are billed monthly, or yearly with 2 months free, after the {TRIAL_LABEL}. Payments via Razorpay. Each agency&apos;s data is isolated from every other
           account, and you can export your bookings to CSV whenever you want.
         </p>
       </div>

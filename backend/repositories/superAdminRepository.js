@@ -1,4 +1,11 @@
 const { query } = require('../config/db');
+const env = require('../config/env');
+const { PAID_PLAN_IDS } = require('../config/planCatalog');
+
+// Built from constants (never from input), so inlining them is safe; they
+// keep these long reporting queries readable.
+const PAID_IN = PAID_PLAN_IDS.map((id) => `'${id}'`).join(', ');
+const TRIAL_DAYS = Math.max(0, Math.trunc(Number(env.defaultTrialDays) || 14));
 
 async function getStats() {
   const [tenantsRes, bookingsRes, leadsRes] = await Promise.all([
@@ -8,7 +15,7 @@ async function getStats() {
         COUNT(*) FILTER (
           WHERE is_suspended = FALSE 
             AND is_paused = FALSE 
-            AND plan_id IN ('SOLO', 'PRO', 'PRO_ACTIVE') 
+            AND plan_id IN (${PAID_IN}) 
             AND (plan_expires_at IS NULL OR plan_expires_at > NOW())
         ) AS active_paid,
         COUNT(*) FILTER (
@@ -17,7 +24,7 @@ async function getStats() {
             AND (plan_id IS NULL OR plan_id IN ('FREE', 'TRIAL')) 
             AND (
               (plan_expires_at IS NOT NULL AND plan_expires_at > NOW())
-              OR (plan_expires_at IS NULL AND (NOW() - created_at) < ((30 + COALESCE(trial_extended_days, 0)) * INTERVAL '1 day'))
+              OR (plan_expires_at IS NULL AND (NOW() - created_at) < ((${TRIAL_DAYS} + COALESCE(trial_extended_days, 0)) * INTERVAL '1 day'))
             )
         ) AS trialing,
         COUNT(*) FILTER (
@@ -26,8 +33,8 @@ async function getStats() {
             AND (
               (plan_expires_at IS NOT NULL AND plan_expires_at <= NOW())
               OR (plan_expires_at IS NULL AND (
-                (plan_id IN ('SOLO', 'PRO', 'PRO_ACTIVE') AND plan_expires_at <= NOW())
-                OR ((plan_id IS NULL OR plan_id IN ('FREE', 'TRIAL')) AND (NOW() - created_at) >= ((30 + COALESCE(trial_extended_days, 0)) * INTERVAL '1 day'))
+                (plan_id IN (${PAID_IN}) AND plan_expires_at <= NOW())
+                OR ((plan_id IS NULL OR plan_id IN ('FREE', 'TRIAL')) AND (NOW() - created_at) >= ((${TRIAL_DAYS} + COALESCE(trial_extended_days, 0)) * INTERVAL '1 day'))
               ))
             )
         ) AS expired,
@@ -91,11 +98,11 @@ async function listTenants({ search = '', status = 'all', page = 1, limit = 50 }
 
   // Filter conditions
   if (status === 'paid') {
-    whereClauses.push(`t.is_suspended = FALSE AND t.is_paused = FALSE AND t.plan_id IN ('SOLO', 'PRO', 'PRO_ACTIVE') AND (t.plan_expires_at IS NULL OR t.plan_expires_at > NOW())`);
+    whereClauses.push(`t.is_suspended = FALSE AND t.is_paused = FALSE AND t.plan_id IN (${PAID_IN}) AND (t.plan_expires_at IS NULL OR t.plan_expires_at > NOW())`);
   } else if (status === 'trial') {
-    whereClauses.push(`t.is_suspended = FALSE AND t.is_paused = FALSE AND (t.plan_id IS NULL OR t.plan_id IN ('FREE', 'TRIAL')) AND ( (t.plan_expires_at IS NOT NULL AND t.plan_expires_at > NOW()) OR (t.plan_expires_at IS NULL AND (NOW() - t.created_at) < ((30 + COALESCE(t.trial_extended_days, 0)) * INTERVAL '1 day')) )`);
+    whereClauses.push(`t.is_suspended = FALSE AND t.is_paused = FALSE AND (t.plan_id IS NULL OR t.plan_id IN ('FREE', 'TRIAL')) AND ( (t.plan_expires_at IS NOT NULL AND t.plan_expires_at > NOW()) OR (t.plan_expires_at IS NULL AND (NOW() - t.created_at) < ((${TRIAL_DAYS} + COALESCE(t.trial_extended_days, 0)) * INTERVAL '1 day')) )`);
   } else if (status === 'expired') {
-    whereClauses.push(`t.is_suspended = FALSE AND t.is_paused = FALSE AND ( (t.plan_expires_at IS NOT NULL AND t.plan_expires_at <= NOW()) OR (t.plan_expires_at IS NULL AND ( (t.plan_id IN ('SOLO', 'PRO', 'PRO_ACTIVE') AND t.plan_expires_at <= NOW()) OR ((t.plan_id IS NULL OR t.plan_id IN ('FREE', 'TRIAL')) AND (NOW() - t.created_at) >= ((30 + COALESCE(t.trial_extended_days, 0)) * INTERVAL '1 day')) )) )`);
+    whereClauses.push(`t.is_suspended = FALSE AND t.is_paused = FALSE AND ( (t.plan_expires_at IS NOT NULL AND t.plan_expires_at <= NOW()) OR (t.plan_expires_at IS NULL AND ( (t.plan_id IN (${PAID_IN}) AND t.plan_expires_at <= NOW()) OR ((t.plan_id IS NULL OR t.plan_id IN ('FREE', 'TRIAL')) AND (NOW() - t.created_at) >= ((${TRIAL_DAYS} + COALESCE(t.trial_extended_days, 0)) * INTERVAL '1 day')) )) )`);
   } else if (status === 'suspended') {
     whereClauses.push(`t.is_suspended = TRUE`);
   } else if (status === 'paused') {
@@ -122,6 +129,8 @@ async function listTenants({ search = '', status = 'all', page = 1, limit = 50 }
       COALESCE(t.is_suspended, FALSE) AS is_suspended,
       COALESCE(t.is_paused, FALSE) AS is_paused,
       COALESCE(t.trial_extended_days, 0) AS trial_extended_days,
+      COALESCE(t.extra_seats, 0) AS extra_seats,
+      COALESCE((SELECT w.balance FROM ai_wallets w WHERE w.tenant_id = t.id), 0) AS ai_wallet_balance,
       COALESCE(t.admin_notes, '') AS admin_notes,
       s.gst_number,
       s.address,
@@ -149,7 +158,7 @@ async function listTenants({ search = '', status = 'all', page = 1, limit = 50 }
   const enrichedRows = rows.map((r) => {
     const isSuspended = r.is_suspended;
     const isPaused = r.is_paused;
-    const isPaid = ['SOLO', 'PRO', 'PRO_ACTIVE'].includes(r.plan_id);
+    const isPaid = PAID_PLAN_IDS.includes(r.plan_id);
 
     let status = 'TRIAL';
     let daysLeft = 0;
@@ -172,7 +181,7 @@ async function listTenants({ search = '', status = 'all', page = 1, limit = 50 }
       daysLeft = 30; // Lifetime/active without set expiry
     } else {
       // Fallback for default trials with no explicit expiration date
-      const totalTrialDays = 30 + (Number(r.trial_extended_days) || 0);
+      const totalTrialDays = TRIAL_DAYS + (Number(r.trial_extended_days) || 0);
       const createdMs = new Date(r.created_at).getTime();
       const trialEndMs = createdMs + totalTrialDays * 24 * 60 * 60 * 1000;
       const diffMs = trialEndMs - Date.now();
@@ -205,6 +214,7 @@ async function getTenantDetails(tenantId) {
     SELECT
       t.*,
       p.name AS plan_name,
+      COALESCE((SELECT w.balance FROM ai_wallets w WHERE w.tenant_id = t.id), 0) AS ai_wallet_balance,
       s.company_logo_url,
       s.gst_number,
       s.address,
@@ -232,7 +242,8 @@ async function getTenantDetails(tenantId) {
       ORDER BY created_at ASC
     `, [tenantId]),
     query(`
-      SELECT id, order_id, payment_id, plan_id, amount, currency, status, created_at 
+      SELECT id, order_id, payment_id, plan_id, kind, billing_cycle, credits, base_amount, gst_amount,
+             amount, currency, status, created_at
       FROM payments 
       WHERE tenant_id = $1 
       ORDER BY created_at DESC 
@@ -255,7 +266,7 @@ async function getTenantDetails(tenantId) {
   };
 }
 
-async function updateTenantPlan(tenantId, { planId, planExpiresAt, trialExtendedDays, isPaused }) {
+async function updateTenantPlan(tenantId, { planId, planExpiresAt, trialExtendedDays, isPaused, extraSeats }) {
   const fields = [];
   const params = [tenantId];
   let idx = 2;
@@ -275,6 +286,10 @@ async function updateTenantPlan(tenantId, { planId, planExpiresAt, trialExtended
   if (isPaused !== undefined) {
     fields.push(`is_paused = $${idx++}`);
     params.push(Boolean(isPaused));
+  }
+  if (extraSeats !== undefined) {
+    fields.push(`extra_seats = $${idx++}`);
+    params.push(Number(extraSeats));
   }
 
   if (fields.length === 0) return null;

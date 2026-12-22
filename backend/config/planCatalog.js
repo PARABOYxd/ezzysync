@@ -28,44 +28,104 @@ function formatPaise(paise) {
   return inr.format(Math.round(paise / 100));
 }
 
+/**
+ * Prices are before GST. Razorpay is charged price + 18% GST (see withGst),
+ * and every price label says "+ GST" so the card and the checkout agree.
+ */
+const GST_RATE = 0.18;
+
+/** Paise -> { base, gst, total }, GST rounded to the nearest paisa. */
+function withGst(basePaise) {
+  const base = Math.round(Number(basePaise));
+  const gst = Math.round(base * GST_RATE);
+  return { base, gst, total: base + gst };
+}
+
+const ALL_FEATURES_NOTE = { label: 'Every feature included', included: true };
+
 const PLANS = [
   {
-    id: 'SOLO',
-    name: 'Solo Agent',
+    id: 'STARTER',
+    name: 'Starter',
     // Ordering, not just labelling: a paid plan is never silently replaced by
     // one that ranks lower. See getPlanRank below.
-    rank: 1,
-    tagline: 'Core travel CRM for one independent travel consultant.',
-    priceInPaise: 99900,
+    rank: 2,
+    tagline: 'Every feature, for small agencies with a team of up to 3.',
+    priceInPaise: 199900,
+    annualPriceInPaise: 1999000,
     period: 'month',
+    seats: 3,
+    maxSeats: 5,
+    extraSeatLabel: '₹499 / user / month',
+    aiCreditsPerMonth: 2000,
     highlight: false,
     features: [
-      { label: '1 Login (just you)', included: true },
-      { label: 'Unlimited Leads & Bookings', included: true },
-      { label: 'WhatsApp Live Chat (1-on-1)', included: true },
-      { label: 'Itineraries, Quotes & Invoices', included: true },
-      { label: '500 AI Credits / month ⚡', included: true },
-      { label: 'Razorpay Payments Matched', included: true },
-      { label: 'Team members & AI Autopilot', included: false },
+      ALL_FEATURES_NOTE,
+      { label: '3 team logins (extra ₹499/user, up to 5)', included: true },
+      { label: '2,000 AI Credits / month', included: true },
+      { label: 'WhatsApp AI Autopilot & broadcasts', included: true },
+      { label: 'Group tours, hotels & supplier costing', included: true },
+      { label: '5 GB document storage', included: true },
+    ],
+  },
+  {
+    id: 'GROWTH',
+    name: 'Growth',
+    rank: 4,
+    tagline: 'Every feature, with room for a bigger team and heavy AI use.',
+    priceInPaise: 449900,
+    annualPriceInPaise: 3999000,
+    period: 'month',
+    seats: 10,
+    maxSeats: null,
+    extraSeatLabel: '₹399 / user / month',
+    aiCreditsPerMonth: 8000,
+    highlight: true,
+    badge: 'Most Popular',
+    features: [
+      ALL_FEATURES_NOTE,
+      { label: '10 team logins (extra ₹399/user)', included: true },
+      { label: '8,000 AI Credits / month (4× Starter)', included: true },
+      { label: 'WhatsApp AI Autopilot & broadcasts', included: true },
+      { label: 'Group tours, hotels & supplier costing', included: true },
+      { label: '25 GB storage · priority WhatsApp support', included: true },
+    ],
+  },
+  {
+    // Legacy plans: no longer sold, but a tenant already on one keeps renewing
+    // it at the price they signed up for (see canBuyPlan). Their limits live
+    // in the plans table exactly as before.
+    id: 'SOLO',
+    name: 'Solo Agent',
+    rank: 1,
+    legacy: true,
+    tagline: 'Legacy plan: core travel CRM for one consultant.',
+    priceInPaise: 99900,
+    annualPriceInPaise: null,
+    period: 'month',
+    seats: 1,
+    aiCreditsPerMonth: 500,
+    highlight: false,
+    features: [
+      { label: '1 login', included: true },
+      { label: '500 AI Credits / month', included: true },
     ],
   },
   {
     id: 'PRO',
-    name: 'Agency Growth',
-    rank: 2,
-    tagline: 'Full AI automation & team inbox for growing agencies.',
+    name: 'Agency Growth (legacy)',
+    rank: 3,
+    legacy: true,
+    tagline: 'Legacy plan: up to 5 logins.',
     priceInPaise: 249900,
+    annualPriceInPaise: null,
     period: 'month',
-    highlight: true,
-    badge: 'Most Popular',
+    seats: 5,
+    aiCreditsPerMonth: 2000,
+    highlight: false,
     features: [
-      { label: 'Up to 5 Team Logins (₹399/user/mo extra)', included: true },
-      { label: '2,000 AI Credits / month ⚡', included: true },
-      { label: 'WhatsApp AI Auto-Reply (Autopilot)', included: true },
-      { label: 'Bulk WhatsApp Broadcasts', included: true },
-      { label: 'Group Tours & Supplier Costing', included: true },
-      { label: 'Meta Lead Ads & Google Sheets Auto-Sync', included: true },
-      { label: 'Branded PDFs, GST Quotes & Invoices', included: true },
+      { label: 'Up to 5 logins', included: true },
+      { label: '2,000 AI Credits / month', included: true },
     ],
   },
   {
@@ -73,48 +133,143 @@ const PLANS = [
     // sales instead. `priceInPaise: null` is what marks it unbuyable; nothing
     // downstream should special-case the id.
     id: 'ENTERPRISE',
-    name: 'Enterprise & DMCs',
-    rank: 3,
-    tagline: 'For corporate travel & DMCs.',
+    name: 'Enterprise',
+    rank: 5,
+    tagline: 'For DMCs, high-volume operators and multi-branch agencies.',
     priceInPaise: null,
+    annualPriceInPaise: null,
     priceLabel: 'Custom',
     period: 'year',
     highlight: false,
     contactUrl:
       'https://wa.me/918104665986?text=Hi%2C%20I%20want%20to%20discuss%20EzzySync%20Enterprise%20Plan',
     features: [
-      { label: 'Unlimited Agent Logins', included: true },
-      { label: 'Multi-Branch Management', included: true },
-      { label: 'Custom WhatsApp Flows', included: true },
-      { label: 'Dedicated Account Manager', included: true },
-      { label: '24/7 Priority Support', included: true },
+      ALL_FEATURES_NOTE,
+      { label: 'Unlimited logins & custom roles', included: true },
+      { label: 'Multi-branch management', included: true },
+      { label: 'Custom AI Credit limits', included: true },
+      { label: 'Dedicated onboarding', included: true },
     ],
   },
 ];
 
+/** Every plan id that is a paid subscription, legacy included (for admin/reporting queries). */
+const PAID_PLAN_IDS = ['STARTER', 'GROWTH', 'SOLO', 'PRO', 'PRO_ACTIVE', 'ENTERPRISE'];
+
+/** Plan ids a super admin may assign. */
+// Ids a super admin may set. PRO_ACTIVE stays in PAID_PLAN_IDS only so an old
+// row would still read as paid; it has no plans row, so it is not assignable.
+const ASSIGNABLE_PLAN_IDS = ['FREE', 'STARTER', 'GROWTH', 'SOLO', 'PRO', 'ENTERPRISE'];
+
+const BILLING_CYCLES = ['month', 'year'];
+
+/**
+ * Prepaid AI Credit packs for the AI Wallet. Ids and prices mirror
+ * landing/src/data/plans.js (checked by scripts/check-plan-prices.mjs).
+ */
+const AI_WALLET_PACKS = [
+  { id: 'pack_500', credits: 500, priceInPaise: 29900 },
+  { id: 'pack_1000', credits: 1000, priceInPaise: 49900, popular: true },
+  { id: 'pack_2500', credits: 2500, priceInPaise: 99900 },
+];
+
+/**
+ * What each AI action costs in credits. Anything not listed costs 1.
+ * Keys are the `feature` names passed to aiUsageService.tryConsume.
+ */
+const AI_CREDIT_COSTS = {
+  autopilot_reply: 1,
+  reply_draft: 1,
+  whatsapp_reply: 1,
+  lead_autofill: 1,
+  ticket_parse: 2,
+  itinerary_pdf: 2,
+  pdf_extract: 2,
+  itinerary_generate: 5,
+};
+
+function getAiCreditCost(feature) {
+  const cost = AI_CREDIT_COSTS[feature];
+  return Number.isInteger(cost) && cost > 0 ? cost : 1;
+}
+
 /**
  * The catalog as the frontend consumes it: every plan already carries the
- * exact string to print, so no client has to know that prices are stored in
- * paise or that Indian digit grouping is 2,499 rather than 2,499.
+ * exact strings to print, so no client has to know that prices are stored in
+ * paise, how GST is added, or that Indian digit grouping is 2,499.
  */
 function getPlanCatalog() {
-  return PLANS.map((plan) => ({
-    ...plan,
-    priceLabel:
-      plan.priceLabel || (plan.priceInPaise === null ? 'Custom' : formatPaise(plan.priceInPaise)),
-    purchasable: plan.priceInPaise !== null,
-  }));
+  return PLANS.map((plan) => {
+    const purchasable = plan.priceInPaise !== null;
+    const monthly = purchasable ? withGst(plan.priceInPaise) : null;
+    const annual = plan.annualPriceInPaise ? withGst(plan.annualPriceInPaise) : null;
+    return {
+      ...plan,
+      legacy: plan.legacy === true,
+      priceLabel: plan.priceLabel || (purchasable ? formatPaise(plan.priceInPaise) : 'Custom'),
+      totalWithGstLabel: monthly ? formatPaise(monthly.total) : null,
+      annualPriceLabel: annual ? formatPaise(plan.annualPriceInPaise) : null,
+      annualTotalWithGstLabel: annual ? formatPaise(annual.total) : null,
+      gstNote: purchasable ? '+ 18% GST' : null,
+      purchasable,
+    };
+  });
 }
 
-/** The amount Razorpay should charge, or null for a plan that isn't sold online. */
-function getPlanPricePaise(planId) {
-  const plan = PLANS.find((p) => p.id === planId);
-  return plan ? plan.priceInPaise : null;
+/** Wallet packs as the frontend prints them. */
+function getWalletPackCatalog() {
+  return AI_WALLET_PACKS.map((pack) => {
+    const { gst, total } = withGst(pack.priceInPaise);
+    return {
+      ...pack,
+      popular: pack.popular === true,
+      priceLabel: formatPaise(pack.priceInPaise),
+      gstLabel: formatPaise(gst),
+      totalWithGstLabel: formatPaise(total),
+      perCreditLabel: `₹${(pack.priceInPaise / 100 / pack.credits).toFixed(2)} / credit`,
+    };
+  });
 }
 
-/** Plan ids a customer can actually check out with. */
+function findPlan(planId) {
+  return PLANS.find((p) => p.id === planId) || null;
+}
+
+/**
+ * The amount (before GST) for one billing cycle of a plan, or null when the
+ * plan isn't sold online or isn't sold on that cycle (legacy plans are
+ * monthly only).
+ */
+function getPlanPricePaise(planId, cycle = 'month') {
+  const plan = findPlan(planId);
+  if (!plan) return null;
+  if (cycle === 'year') return plan.annualPriceInPaise ?? null;
+  if (cycle === 'month') return plan.priceInPaise;
+  return null;
+}
+
+/** Plan ids a new customer can check out with (legacy plans excluded). */
 function getPurchasablePlanIds() {
-  return PLANS.filter((p) => p.priceInPaise !== null).map((p) => p.id);
+  return PLANS.filter((p) => p.priceInPaise !== null && !p.legacy).map((p) => p.id);
+}
+
+function isLegacyPlan(planId) {
+  return findPlan(planId)?.legacy === true;
+}
+
+/**
+ * Whether a tenant may check out this plan. Legacy plans can only be renewed
+ * by a tenant that is (or was, before lapsing) on that same plan.
+ */
+function canBuyPlan(planId, { currentPlanId = null, lapsedPlanId = null } = {}) {
+  const plan = findPlan(planId);
+  if (!plan || plan.priceInPaise === null) return false;
+  if (!plan.legacy) return true;
+  return currentPlanId === planId || lapsedPlanId === planId;
+}
+
+function getWalletPack(packId) {
+  return AI_WALLET_PACKS.find((p) => p.id === packId) || null;
 }
 
 /**
@@ -136,8 +291,21 @@ function getPlanRank(planId) {
 
 module.exports = {
   getPlanCatalog,
+  getWalletPackCatalog,
   getPlanPricePaise,
   getPurchasablePlanIds,
   getPlanRank,
   formatPaise,
+  withGst,
+  findPlan,
+  isLegacyPlan,
+  canBuyPlan,
+  getWalletPack,
+  getAiCreditCost,
+  GST_RATE,
+  PAID_PLAN_IDS,
+  ASSIGNABLE_PLAN_IDS,
+  BILLING_CYCLES,
+  AI_WALLET_PACKS,
+  AI_CREDIT_COSTS,
 };

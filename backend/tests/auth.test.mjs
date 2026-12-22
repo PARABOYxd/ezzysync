@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { db, appRequire, helpers } from './app.mjs';
 
 const { query } = db;
@@ -7,6 +7,7 @@ const { requireAuth } = appRequire('../middleware/authMiddleware');
 const userService = appRequire('../services/userService');
 const tokenService = appRequire('../services/tokenService');
 const otpService = appRequire('../services/otpService');
+const emailService = appRequire('../services/emailService');
 const env = appRequire('../config/env');
 const jwt = appRequire('jsonwebtoken');
 const { authHeaderFor, resetTenantData, unique } = helpers;
@@ -182,19 +183,39 @@ describe('Auth', () => {
   });
 
   describe('password reset', () => {
+    // The stored value is a digest, so the code is read from the email the
+    // way a real user gets it.
+    const requestCode = async (email) => {
+      let sent = null;
+      const spy = vi.spyOn(emailService, 'sendOTPEmail').mockImplementation(async ({ otp }) => { sent = otp; });
+      try {
+        await authController.forgotPassword({ body: { email } }, mockRes(), () => {});
+      } finally {
+        spy.mockRestore();
+      }
+      return sent;
+    };
+    const reset = async (email, otp, newPassword = 'NewPassword456') => {
+      const res = mockRes();
+      await authController.resetPassword(
+        { body: { email, otp, newPassword } },
+        res,
+        (err) => res.status(err.status || 500).json({ message: err.message })
+      );
+      return res;
+    };
+
     it('stores an OTP that resetPassword accepts, and lets the new password log in', async () => {
       const email = `${unique('forgot')}@example.com`;
       await userService.createUser({ email, password: 'OldPassword123', name: 'F', companyName: 'Co' });
 
-      await authController.forgotPassword({ body: { email } }, mockRes(), () => {});
+      const otp = await requestCode(email);
+      expect(otp).toMatch(/^\d{6}$/);
 
       const { rows } = await query('SELECT reset_otp FROM users WHERE email = $1', [email]);
-      const otp = rows[0].reset_otp;
-      expect(otp).toBeTruthy();
+      expect(rows[0].reset_otp).not.toBe(otp);
 
-      const res = mockRes();
-      await authController.resetPassword({ body: { email, otp, newPassword: 'NewPassword456' } }, res, () => {});
-      expect(res.statusCode).toBe(200);
+      expect((await reset(email, otp)).statusCode).toBe(200);
 
       const login = mockRes();
       await authController.login({ body: { email, password: 'NewPassword456' } }, login, () => {});
@@ -205,37 +226,57 @@ describe('Auth', () => {
       const res = mockRes();
       await authController.forgotPassword({ body: { email: 'ghost@example.com' } }, res, () => {});
       expect(res.statusCode).toBe(200);
+      expect((await reset('ghost@example.com', '123456')).statusCode).toBe(400);
     });
 
     it('rejects a wrong OTP', async () => {
       const email = `${unique('badotp')}@example.com`;
       await userService.createUser({ email, password: 'OldPassword123', name: 'F', companyName: 'Co' });
-      await authController.forgotPassword({ body: { email } }, mockRes(), () => {});
-
-      const res = mockRes();
-      await authController.resetPassword(
-        { body: { email, otp: '000000', newPassword: 'NewPassword456' } },
-        res,
-        (err) => res.status(err.status || 500).json({ message: err.message })
-      );
-      expect(res.statusCode).toBe(400);
+      const otp = await requestCode(email);
+      const wrong = otp === '000000' ? '111111' : '000000';
+      expect((await reset(email, wrong)).statusCode).toBe(400);
     });
 
     it('rejects an OTP past its expiry', async () => {
       const email = `${unique('expiredotp')}@example.com`;
       await userService.createUser({ email, password: 'OldPassword123', name: 'F', companyName: 'Co' });
-      await authController.forgotPassword({ body: { email } }, mockRes(), () => {});
+      const otp = await requestCode(email);
 
       await query(`UPDATE users SET reset_otp_expiry = now() - interval '1 hour' WHERE email = $1`, [email]);
-      const { rows } = await query('SELECT reset_otp FROM users WHERE email = $1', [email]);
+      expect((await reset(email, otp)).statusCode).toBe(400);
+    });
 
-      const res = mockRes();
-      await authController.resetPassword(
-        { body: { email, otp: rows[0].reset_otp, newPassword: 'NewPassword456' } },
-        res,
-        (err) => res.status(err.status || 500).json({ message: err.message })
-      );
-      expect(res.statusCode).toBe(400);
+    it('throws the code away after five wrong guesses, even the right one after that', async () => {
+      const email = `${unique('guess')}@example.com`;
+      await userService.createUser({ email, password: 'OldPassword123', name: 'F', companyName: 'Co' });
+      const otp = await requestCode(email);
+      const wrong = otp === '000000' ? '111111' : '000000';
+
+      for (let i = 0; i < 5; i += 1) {
+        expect((await reset(email, wrong)).statusCode).toBe(400);
+      }
+      expect((await reset(email, otp)).statusCode).toBe(400);
+
+      // A fresh code starts the count again.
+      const fresh = await requestCode(email);
+      expect((await reset(email, fresh)).statusCode).toBe(200);
+    });
+
+    it('signs out every existing session once the password is reset', async () => {
+      const email = `${unique('signout')}@example.com`;
+      await userService.createUser({ email, password: 'OldPassword123', name: 'F', companyName: 'Co' });
+
+      const login = mockRes();
+      await authController.login({ body: { email, password: 'OldPassword123' } }, login, () => {});
+      const { refreshToken } = login.body;
+      expect(refreshToken).toBeTruthy();
+
+      const otp = await requestCode(email);
+      expect((await reset(email, otp)).statusCode).toBe(200);
+
+      const refreshed = mockRes();
+      await authController.refresh({ body: { refreshToken } }, refreshed);
+      expect(refreshed.statusCode).toBe(401);
     });
   });
 

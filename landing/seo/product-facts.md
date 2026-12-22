@@ -9,16 +9,29 @@ must not claim it. Update this file when the product changes.
 - Web app, works on laptop and phone browser. Nothing to install.
 - Website: https://www.ezzysync.com — free trial, no credit card.
 
-## Plans (monthly, INR)
-- Solo Agent — ₹999/month: every Agency Growth feature for one person — 1 login, unlimited leads and bookings, your own number on the official Meta WhatsApp Cloud API, day-wise itineraries, quotations and invoices, Razorpay payments, 500 AI actions a month.
-- Agency Growth — ₹2,499/month: up to 5 team logins, unlimited leads and bookings, your own number on the official Meta WhatsApp Cloud API, team inbox on one shared number, 2,000 AI actions a month, Razorpay payments matched to bookings, your letterhead on quotes and PDFs.
-- Enterprise & DMCs — custom pricing, billed annually: unlimited logins and roles, multiple branches, custom WhatsApp workflows, help migrating Excel/CSV data, dedicated onboarding.
-- 30-day free trial with full Pro access. Cancel or switch plans any time.
+## Plans (INR, prices + 18% GST)
+- Every feature is included on every plan. Plans differ only in team logins, monthly AI Credits and storage.
+- Starter — ₹1,999/month or ₹19,990/year: 3 team logins (extra user ₹499/month, up to 5), 2,000 AI Credits a month, 5 GB storage.
+- Growth — ₹4,499/month or ₹39,990/year: 10 team logins (extra user ₹399/month), 8,000 AI Credits a month, 25 GB storage, priority WhatsApp support.
+- Enterprise — custom pricing, billed annually: unlimited logins and custom roles, multiple branches, custom AI Credit limits, help migrating Excel/CSV data, dedicated onboarding.
+- Yearly billing gives 2 months free.
+- 14-day free trial with full Growth access and 300 AI Credits. No credit card. Nothing is charged automatically.
+
+## AI Credits and AI Wallet
+- AI reply, Autopilot reply, message draft or lead auto-fill = 1 credit; PDF or ticket extraction = 2 credits; full AI day-wise itinerary = 5 credits.
+- Monthly plan credits reset on the 1st of each month (IST) and are used first; AI Wallet credits are used after that.
+- AI Wallet top-ups never expire: 500 credits ₹299, 1,000 credits ₹499, 2,500 credits ₹999 (+ GST).
+- If AI credits run out, the CRM, leads, quotes and manual WhatsApp chats keep working.
+
+## WhatsApp broadcasts
+- Bulk WhatsApp broadcasts on every plan, up to 200 recipients per broadcast.
+- Safety limits: 200 messages per rolling 24 hours on WhatsApp QR, 1,000 per 24 hours on the official Cloud API.
+- Messages go out with a 5–10 second gap between each, to protect the agency's number from WhatsApp bans.
 
 ## Leads and pipeline
-- Captured automatically: WhatsApp messages (including from click-to-WhatsApp ads), Instagram DMs, and the agency's website form.
-- Added manually or by Excel/CSV import: everything else (walk-ins, phone calls, referrals, Facebook lead forms, Google Ads). The lead's source can be tagged.
-- There is NO direct integration with Facebook/Meta lead-ad forms or Google Ads lead forms.
+- Captured automatically: WhatsApp messages (including from click-to-WhatsApp ads), Instagram DMs, Meta (Facebook/Instagram) Lead Ads forms, Google Sheets rows, and the agency's website form.
+- Added manually or by Excel/CSV import: everything else (walk-ins, phone calls, referrals, Google Ads). The lead's source can be tagged.
+- There is NO direct integration with Google Ads lead forms.
 - Each lead has source, destination, budget and an assigned agent.
 - Kanban pipeline with drag-and-drop stages (e.g. New, Contacted, Requirements gathered, Won, Lost) and total value per stage.
 - Filter by agent, customer, phone, package or source. Reassign leads.
@@ -30,8 +43,8 @@ must not claim it. Update this file when the product changes.
 - The agent sends follow-up messages; EzzySync reminds and opens the chat. It does not auto-send follow-ups.
 
 ## WhatsApp
-- Official Meta WhatsApp Cloud API with your own business number (Agency Growth), shared team inbox, chats linked to leads.
-- Solo users can start on EzzySync's shared number or link WhatsApp by QR code.
+- Official Meta WhatsApp Cloud API with your own business number, or link WhatsApp by QR code; shared team inbox on every plan, chats linked to leads.
+- WhatsApp AI Auto-Reply (Autopilot) answers incoming chats; each reply uses 1 AI Credit.
 - Share itinerary links, quote PDFs and invoices to the client's WhatsApp.
 - EzzySync adds no per-message markup; Meta's own conversation charges apply to Cloud API numbers.
 
@@ -40,7 +53,7 @@ must not claim it. Update this file when the product changes.
 - Duplicate any itinerary to reuse it.
 - Quotes calculate GST (tour operator SAC 998555) and totals; per-person price for groups.
 - Share as a mobile web link or a PDF on your letterhead; track whether the client accepted.
-- AI itinerary generator (Agency Growth): destination, days and travel style in, editable day-wise draft out.
+- AI itinerary generator (every plan, 5 AI Credits): destination, days and travel style in, editable day-wise draft out.
 - A free itinerary builder on the website needs no login: https://www.ezzysync.com/free-itinerary-builder
 
 ## Hotels, bookings, operations
@@ -53,10 +66,10 @@ must not claim it. Update this file when the product changes.
 ## Payments and invoices
 - Record advance and instalments per booking; see balance due.
 - GST invoices with custom invoice prefix and footer terms; download PDF, send by email or WhatsApp.
-- Razorpay payments matched to bookings on Agency Growth.
+- Razorpay payment links; payments matched to bookings.
 
 ## Team and data
-- Staff logins with per-login permissions. Reassign a staff member's leads before removing them.
+- Staff logins with roles and per-login permissions, a shared lead pool, lead transfer and audit logs. Reassign a staff member's leads before removing them.
 - Each agency's data is isolated from other accounts.
 - Bookings export to CSV.
 - Dashboard: bookings, monthly revenue, pending payments.

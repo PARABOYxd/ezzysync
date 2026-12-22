@@ -36,6 +36,17 @@ import { superAdminService } from '../services/superAdminService';
 import { useToast } from '../hooks/useToast.jsx';
 import { useConfirm } from '../hooks/useConfirm.jsx';
 
+// Kept in step with backend/config/planCatalog.js PAID_PLAN_IDS.
+const PAID_PLAN_IDS = ['STARTER', 'GROWTH', 'SOLO', 'PRO', 'PRO_ACTIVE', 'ENTERPRISE'];
+const PLAN_LABELS = {
+  STARTER: 'Starter',
+  GROWTH: 'Growth',
+  ENTERPRISE: 'Enterprise',
+  SOLO: 'Solo (legacy)',
+  PRO: 'Agency Growth (legacy)',
+  PRO_ACTIVE: 'Pro Active (legacy)',
+};
+
 export default function SuperAdmin() {
   const toast = useToast();
   const confirm = useConfirm();
@@ -62,9 +73,12 @@ export default function SuperAdmin() {
     planId: 'TRIAL',
     planExpiresAt: '',
     trialExtendedDays: 0,
+    extraSeats: 0,
     isPaused: false,
   });
   const [savingPlan, setSavingPlan] = useState(false);
+  const [walletForm, setWalletForm] = useState({ credits: '', note: '' });
+  const [adjustingWallet, setAdjustingWallet] = useState(false);
 
   // Edit profile modal
   const [editModalOpen, setEditModalOpen] = useState(false);
@@ -159,8 +173,10 @@ export default function SuperAdmin() {
         ? new Date(tenant.plan_expires_at).toISOString().split('T')[0]
         : '',
       trialExtendedDays: tenant.trial_extended_days || 0,
+      extraSeats: Number(tenant.extra_seats) || 0,
       isPaused: Boolean(tenant.is_paused),
     });
+    setWalletForm({ credits: '', note: '' });
     setPlanModalOpen(true);
   };
 
@@ -174,6 +190,7 @@ export default function SuperAdmin() {
         planId: planForm.planId === 'TRIAL' ? 'FREE' : planForm.planId,
         planExpiresAt: planForm.planExpiresAt ? new Date(planForm.planExpiresAt).toISOString() : null,
         trialExtendedDays: Number(planForm.trialExtendedDays) || 0,
+        extraSeats: Number(planForm.extraSeats) || 0,
         isPaused: planForm.isPaused,
       });
       toast.success('Subscription & plan updated successfully');
@@ -181,9 +198,37 @@ export default function SuperAdmin() {
       fetchTenants();
       fetchStats();
     } catch (err) {
-      toast.error(err.response?.data?.error || 'Failed to update plan');
+      toast.error(err.response?.data?.message || err.response?.data?.error || 'Failed to update plan');
     } finally {
       setSavingPlan(false);
+    }
+  };
+
+  // Grant or remove AI Wallet credits (refunds, goodwill, corrections). The
+  // server refuses a change that would take the balance below zero.
+  const handleAdjustWallet = async () => {
+    if (!selectedTenant || adjustingWallet) return;
+    const credits = Number(walletForm.credits);
+    const note = walletForm.note.trim();
+    if (!Number.isInteger(credits) || credits === 0) {
+      toast.error('Enter a whole number of credits, e.g. 500 or -200.');
+      return;
+    }
+    if (!note) {
+      toast.error('Add a short note saying why.');
+      return;
+    }
+    try {
+      setAdjustingWallet(true);
+      const res = await superAdminService.adjustAiWallet(selectedTenant.id, { credits, note });
+      toast.success(`AI Wallet updated. New balance: ${Number(res.balance).toLocaleString('en-IN')} credits.`);
+      setSelectedTenant((t) => (t ? { ...t, ai_wallet_balance: res.balance } : t));
+      setTenants((list) => list.map((t) => (t.id === selectedTenant.id ? { ...t, ai_wallet_balance: res.balance } : t)));
+      setWalletForm({ credits: '', note: '' });
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Could not update the AI Wallet.');
+    } finally {
+      setAdjustingWallet(false);
     }
   };
 
@@ -514,7 +559,7 @@ export default function SuperAdmin() {
                 </tr>
               ) : (
                 tenants.map((tenant) => {
-                  const isPaid = ['SOLO', 'PRO', 'PRO_ACTIVE'].includes(tenant.plan_id);
+                  const isPaid = PAID_PLAN_IDS.includes(tenant.plan_id);
                   const isSuspended = tenant.is_suspended;
                   const isPaused = tenant.is_paused;
 
@@ -571,7 +616,7 @@ export default function SuperAdmin() {
                             </span>
                           ) : isPaid ? (
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 font-bold text-[10px]">
-                              <CheckCircle2 size={10} /> {tenant.plan_id === 'SOLO' ? 'Solo Plan' : 'Pro Plan'}
+                              <CheckCircle2 size={10} /> {PLAN_LABELS[tenant.plan_id] || tenant.plan_id}
                             </span>
                           ) : (
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400 font-bold text-[10px]">
@@ -749,7 +794,7 @@ export default function SuperAdmin() {
       {/* PLAN & TRIAL EXTENSION MODAL */}
       {planModalOpen && selectedTenant && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
-          <div className="bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4">
+          <div className="bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4 max-h-[92dvh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-100 dark:border-zinc-800 pb-3">
               <div>
                 <h3 className="text-base font-bold text-slate-900 dark:text-zinc-100">
@@ -780,10 +825,30 @@ export default function SuperAdmin() {
                   className="w-full px-3 py-2 bg-slate-50 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 rounded-xl text-xs text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-amber-500"
                 >
                   <option value="TRIAL">Free Trial (Default)</option>
-                  <option value="SOLO">Solo Plan (Paid)</option>
-                  <option value="PRO">Pro Plan (Paid)</option>
-                  <option value="PRO_ACTIVE">Pro Active (Full Suite)</option>
+                  <option value="STARTER">Starter (3 logins)</option>
+                  <option value="GROWTH">Growth (10 logins)</option>
+                  <option value="ENTERPRISE">Enterprise</option>
+                  <option value="SOLO">Solo (legacy)</option>
+                  <option value="PRO">Agency Growth (legacy)</option>
                 </select>
+              </div>
+
+              {/* Extra seats, sold through support */}
+              <div className="flex items-center justify-between gap-3">
+                <label htmlFor="extra-seats" className="font-semibold text-slate-700 dark:text-zinc-300">
+                  Extra team seats
+                  <span className="block text-[10px] font-normal text-slate-400">Added on top of the plan&apos;s logins (0–50).</span>
+                </label>
+                <input
+                  id="extra-seats"
+                  type="number"
+                  min="0"
+                  max="50"
+                  step="1"
+                  value={planForm.extraSeats}
+                  onChange={(e) => setPlanForm({ ...planForm, extraSeats: e.target.value })}
+                  className="w-20 px-2 py-1 bg-slate-50 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 rounded text-center text-xs font-bold"
+                />
               </div>
 
               {/* Quick Trial Extenders */}
@@ -879,6 +944,44 @@ export default function SuperAdmin() {
                 </button>
               </div>
             </form>
+
+            {/* AI Wallet: separate from the plan form, applied immediately */}
+            <div className="pt-4 border-t border-slate-100 dark:border-zinc-800 space-y-2 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-slate-700 dark:text-zinc-300">AI Wallet</span>
+                <span className="font-bold text-slate-900 dark:text-zinc-100 tabular-nums">
+                  {Number(selectedTenant.ai_wallet_balance || 0).toLocaleString('en-IN')} credits
+                </span>
+              </div>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="number"
+                  step="1"
+                  placeholder="+500 or -200"
+                  aria-label="Credits to add or remove"
+                  value={walletForm.credits}
+                  onChange={(e) => setWalletForm({ ...walletForm, credits: e.target.value })}
+                  className="sm:w-28 px-2 py-1.5 bg-slate-50 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 rounded-lg text-xs"
+                />
+                <input
+                  type="text"
+                  maxLength={200}
+                  placeholder="Reason (required)"
+                  aria-label="Reason for the adjustment"
+                  value={walletForm.note}
+                  onChange={(e) => setWalletForm({ ...walletForm, note: e.target.value })}
+                  className="flex-1 px-2 py-1.5 bg-slate-50 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 rounded-lg text-xs"
+                />
+                <button
+                  type="button"
+                  onClick={handleAdjustWallet}
+                  disabled={adjustingWallet}
+                  className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold disabled:opacity-50"
+                >
+                  {adjustingWallet ? 'Saving…' : 'Apply'}
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}

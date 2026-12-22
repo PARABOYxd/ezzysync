@@ -75,32 +75,12 @@ export default function Sidebar({ open, onClose }) {
     </div>
   );
 
-  // Server plan status
-  const { isExpired, isTrial, trialDaysLeft, expiresAt } = usePlanStatus();
+  // Plan state is the server's answer (/plans/me), not the JWT's plan id.
+  const { plan, isExpired, isTrial, trialDaysLeft, expiresAt, lapsedPlanId } = usePlanStatus();
+  const trialLeft = Math.max(0, Number(trialDaysLeft ?? 0));
 
-  // Configurable trial duration (default: 30 days, can be overridden via backend/env)
-  const totalTrialDays = Number(user?.trialDays || import.meta.env.VITE_TRIAL_DAYS || 30);
-  const registrationDate = user?.createdAt ? new Date(user.createdAt) : new Date();
-  const daysPassed = Math.floor((Date.now() - registrationDate.getTime()) / (1000 * 60 * 60 * 24));
-  const fallbackDaysRemaining = Math.max(0, totalTrialDays - daysPassed);
-
-  const effectiveExpiresAt = expiresAt || user?.planExpiresAt;
-  const daysRemaining = isExpired
-    ? 0
-    : (trialDaysLeft !== undefined && trialDaysLeft !== null)
-      ? trialDaysLeft
-      : effectiveExpiresAt
-        ? Math.max(0, Math.ceil((new Date(effectiveExpiresAt).getTime() - Date.now()) / (1000 * 60 * 60 * 24)))
-        : fallbackDaysRemaining;
-
-  // Kept in step with DashboardLayout/Profile, which already treat SOLO as a
-  // paid plan. Without isSolo this badge counted a paid Solo tenant's days
-  // down from signup and then declared "Trial Expired" over a live plan.
-  const isPaidPro = user?.planId === 'PRO_ACTIVE' || user?.planId === 'PRO' || user?.isSubscribed;
-  const isSolo = user?.planId === 'SOLO';
-
-  // When the paid month ends. Comes from the server, since the JWT has no
-  // expiry date in it and would be stale the moment the plan is renewed.
+  // When the paid period ends. From the server, since the JWT has no expiry
+  // date in it and would be stale the moment the plan is renewed.
   const expiryDate = expiresAt ? new Date(expiresAt) : null;
   const renewalDate = expiryDate
     ? expiryDate.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
@@ -177,54 +157,54 @@ export default function Sidebar({ open, onClose }) {
           </div>
         </nav>
 
-        {/* Trial Days Remaining Badge */}
-        {!isPaidPro && !isSolo && (
+        {/* Plan card, from the server's plan status (never the JWT's plan id,
+            which goes stale the moment a plan lapses or is renewed). Nothing
+            shows until the status is known, so a paid plan never flashes as
+            "Trial expired". */}
+        {plan && (isTrial || isExpired) && (
           <div className={`mx-2.5 mb-2 p-2.5 rounded-xl border shadow-xs ${
-            daysRemaining === 0 
+            isExpired
               ? 'bg-gradient-to-br from-rose-50 to-red-50 dark:from-rose-950/40 dark:to-zinc-900 border-rose-200 dark:border-rose-900/60'
               : 'bg-gradient-to-br from-emerald-50/80 to-amber-50/80 dark:from-zinc-900 dark:to-zinc-800 border-emerald-200/70 dark:border-zinc-700/70'
           }`}>
             <div className="flex items-center justify-between gap-1 mb-1">
-              <span className={`text-[11px] font-bold flex items-center gap-1 ${
-                daysRemaining === 0 ? 'text-rose-900 dark:text-rose-300' : 'text-emerald-900 dark:text-emerald-300'
-              }`}>
-                {daysRemaining === 0 ? '⚠️ Trial Expired' : '🎁 Free Trial'}
+              <span className={`text-[11px] font-bold ${isExpired ? 'text-rose-900 dark:text-rose-300' : 'text-emerald-900 dark:text-emerald-300'}`}>
+                {isExpired ? (lapsedPlanId ? 'Plan ended' : 'Trial ended') : 'Free trial'}
               </span>
-              <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full font-mono ${
-                daysRemaining === 0
-                  ? 'bg-rose-200 text-rose-900 dark:bg-rose-900 dark:text-rose-100 border border-rose-300'
-                  : daysRemaining <= 3 
-                    ? 'bg-rose-100 text-rose-800 dark:bg-rose-950/80 dark:text-rose-200 border border-rose-300 dark:border-rose-800' 
+              <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full tabular-nums ${
+                isExpired
+                  ? 'bg-rose-200 text-rose-900 dark:bg-rose-900 dark:text-rose-100'
+                  : trialLeft <= 3
+                    ? 'bg-rose-100 text-rose-800 dark:bg-rose-950/80 dark:text-rose-200'
                     : 'bg-emerald-200/90 dark:bg-emerald-900/70 text-emerald-900 dark:text-emerald-200'
               }`}>
-                {daysRemaining === 0 ? 'Expired' : `${daysRemaining} ${daysRemaining === 1 ? 'Day Left' : 'Days Left'}`}
+                {isExpired ? 'Expired' : `${trialLeft} ${trialLeft === 1 ? 'day' : 'days'} left`}
               </span>
             </div>
             <p className="text-[10px] text-slate-600 dark:text-zinc-400 mb-2 leading-tight">
-              {daysRemaining === 0 
-                ? 'Your trial period has ended. Upgrade to continue using all features.'
-                : 'You have full Pro access active with all features unlocked for free.'}
+              {isExpired
+                ? lapsedPlanId
+                  ? 'Renew to switch AI and automation back on.'
+                  : 'Choose a plan to keep AI and automation running.'
+                : 'Every feature is unlocked during your trial.'}
             </p>
             <NavLink
-              to="/profile"
+              to={isExpired ? '/profile?upgrade=1' : '/profile'}
               onClick={onClose}
               className="block w-full text-center py-1 rounded-lg bg-[#F97316] hover:bg-[#EA580C] text-white text-[11px] font-semibold transition shadow-xs"
             >
-              {daysRemaining === 0 ? 'Upgrade Plan Now' : 'View Plan & Details'}
+              {isExpired ? (lapsedPlanId ? 'Renew plan' : 'Choose a plan') : 'View plan'}
             </NavLink>
           </div>
         )}
 
-        {/* Paid plan card. Trial tenants get the countdown above instead.
-            Paid plans now carry a real expiry date, so this shows when the
-            month runs out rather than implying the plan lasts forever. */}
-        {(isPaidPro || isSolo) && (
+        {plan && !isTrial && !isExpired && (
           <div className="mx-2.5 mb-2 p-2.5 rounded-xl border shadow-xs bg-gradient-to-br from-emerald-50/80 to-sky-50/80 dark:from-zinc-900 dark:to-zinc-800 border-emerald-200/70 dark:border-zinc-700/70">
             <div className="flex items-center justify-between gap-1 mb-1">
-              <span className="text-[11px] font-bold text-emerald-900 dark:text-emerald-300 flex items-center gap-1">
-                ✅ {isSolo ? 'Solo Agent Plan' : 'Agency Growth Pro'}
+              <span className="text-[11px] font-bold text-emerald-900 dark:text-emerald-300 truncate" title={plan.name}>
+                {plan.name}
               </span>
-              <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${
+              <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full shrink-0 ${
                 daysUntilRenewal !== null && daysUntilRenewal <= 5
                   ? 'bg-amber-200 text-amber-900 dark:bg-amber-900/70 dark:text-amber-100'
                   : 'bg-emerald-200/90 dark:bg-emerald-900/70 text-emerald-900 dark:text-emerald-200'
@@ -237,18 +217,14 @@ export default function Sidebar({ open, onClose }) {
               </span>
             </div>
             <p className="text-[10px] text-slate-600 dark:text-zinc-400 mb-2 leading-tight">
-              {renewalDate
-                ? `Paid access runs until ${renewalDate}. Renew from Profile to keep it going.`
-                : isSolo
-                ? '1 login · 200 bookings · AI tools included.'
-                : 'Unlimited bookings · 5 team logins · AI tools included.'}
+              {renewalDate ? `Paid until ${renewalDate}. Renew from Profile to keep it going.` : 'Every feature included.'}
             </p>
             <NavLink
               to="/profile"
               onClick={onClose}
               className="block w-full text-center py-1 rounded-lg bg-white/70 dark:bg-zinc-900/70 hover:bg-white dark:hover:bg-zinc-900 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-zinc-700 text-[11px] font-semibold transition"
             >
-              {isSolo ? 'View Plan / Upgrade' : 'View Plan & Details'}
+              View plan
             </NavLink>
           </div>
         )}

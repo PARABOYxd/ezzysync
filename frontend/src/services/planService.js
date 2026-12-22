@@ -12,6 +12,7 @@ import {
  */
 const PLAN_STATUS_NS = 'plan_status';
 const CACHE_TTL_MS = 30000; // 30 seconds cache
+export const PLAN_STATUS_EVENT = 'plan-status:updated';
 
 export function getCachedPlanStatus() {
   return getTenantCache(PLAN_STATUS_NS, CACHE_TTL_MS);
@@ -30,6 +31,11 @@ export async function getMyPlanStatus(forceRefresh = false) {
   );
   if (forceRefresh) {
     setTenantCache(PLAN_STATUS_NS, data);
+    // Every usePlanStatus() on screen holds its own copy; tell them all, so a
+    // top-up or an AI action updates the sidebar, meters and Profile at once.
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent(PLAN_STATUS_EVENT, { detail: data }));
+    }
   }
   return data;
 }

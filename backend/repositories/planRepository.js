@@ -21,29 +21,42 @@ async function getTenantPlan(tenantId) {
 }
 
 /**
- * Moves a tenant onto a plan for one paid month.
+ * Moves a tenant onto a plan for one paid billing cycle (a month or a year).
  *
  * Renewing early does not cost the tenant the days they have left: when the
- * plan is unchanged and still running, the new month is added to the existing
- * expiry rather than replacing it. Switching to a different plan starts a
- * fresh month from today, since the old plan stops applying immediately.
+ * plan is unchanged and still running, the new cycle is added to the
+ * existing expiry rather than replacing it. Switching to a different plan
+ * starts a fresh cycle from today, since the old plan stops applying
+ * immediately.
  *
  * GREATEST(..., NOW()) keeps a lapsed tenant from being credited for the time
  * their account sat expired - a plan that ran out in March and is renewed in
  * June buys June, not March.
  */
-async function setTenantPlan(tenantId, planId) {
-  await query(
+async function setTenantPlan(tenantId, planId, cycle = 'month', db = { query }) {
+  const interval = cycle === 'year' ? '1 year' : '1 month';
+  await db.query(
     `UPDATE tenants
         SET plan_id = $2,
             plan_expires_at = CASE
               WHEN plan_id = $2 AND plan_expires_at IS NOT NULL
-                THEN GREATEST(plan_expires_at, NOW()) + INTERVAL '1 month'
-              ELSE NOW() + INTERVAL '1 month'
+                THEN GREATEST(plan_expires_at, NOW()) + $3::interval
+              ELSE NOW() + $3::interval
             END
       WHERE id = $1`,
-    [tenantId, planId]
+    [tenantId, planId, interval]
   );
+}
+
+/** The billing cycle of the tenant's most recent paid subscription, if any. */
+async function getLatestBillingCycle(tenantId) {
+  const { rows } = await query(
+    `SELECT billing_cycle FROM payments
+      WHERE tenant_id = $1 AND kind = 'subscription' AND status = 'captured'
+      ORDER BY updated_at DESC LIMIT 1`,
+    [tenantId]
+  );
+  return rows[0]?.billing_cycle || null;
 }
 
 async function countActiveBookings(tenantId) {
@@ -85,6 +98,7 @@ module.exports = {
   getPlanById,
   getTenantPlan,
   setTenantPlan,
+  getLatestBillingCycle,
   countActiveBookings,
   countTeamMembers,
   countBrochurePdfs,

@@ -8,13 +8,16 @@ import StatCard from '../components/dashboard/StatCard.jsx';
 import RecentBookingsTable from '../components/dashboard/RecentBookingsTable.jsx';
 import UpcomingDepartures from '../components/dashboard/UpcomingDepartures.jsx';
 import { SkeletonCard } from '../components/common/Skeleton.jsx';
-import BookingFormDrawer from '../components/booking/BookingFormDrawer.jsx';
+import MountWhenOpened from '../components/common/MountWhenOpened.jsx';
+import lazyPage from '../utils/lazyPage.js';
 import * as dashboardService from '../services/dashboardService';
 import { getUsers } from '../services/userService';
 import { formatCurrency } from '../utils/formatters';
 import { useToast } from '../hooks/useToast.jsx';
 import { useAuth } from '../hooks/useAuth.jsx';
 import { useTenantWebSocket } from '../hooks/useTenantWebSocket';
+
+const BookingFormDrawer = lazyPage(() => import('../components/booking/BookingFormDrawer.jsx'));
 
 function BookingVolumeChart({ monthWise }) {
   const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -566,7 +569,9 @@ export default function Dashboard() {
         </div>
       </div>
 
-      <BookingFormDrawer open={addOpen} onClose={() => setAddOpen(false)} onSaved={() => load(selectedMember)} />
+      <MountWhenOpened open={addOpen}>
+        <BookingFormDrawer open={addOpen} onClose={() => setAddOpen(false)} onSaved={() => load(selectedMember)} />
+      </MountWhenOpened>
     </div>
   );
 }

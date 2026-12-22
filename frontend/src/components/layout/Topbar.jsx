@@ -1,7 +1,10 @@
 import React from 'react';
 import { Menu, Search, Bell, HelpCircle } from 'lucide-react';
 import ThemeToggle from './ThemeToggle.jsx';
-import GlobalSearchModal from './GlobalSearchModal.jsx';
+import MountWhenOpened from '../common/MountWhenOpened.jsx';
+import lazyPage from '../../utils/lazyPage.js';
+
+const GlobalSearchModal = lazyPage(() => import('./GlobalSearchModal.jsx'));
 
 export default function Topbar({ title, onMenuClick, actions }) {
   const [searchOpen, setSearchOpen] = React.useState(false);
@@ -62,7 +65,9 @@ export default function Topbar({ title, onMenuClick, actions }) {
       </div>
 
       {/* Global Search Popover modal overlay */}
-      <GlobalSearchModal open={searchOpen} onClose={() => setSearchOpen(false)} />
+      <MountWhenOpened open={searchOpen}>
+        <GlobalSearchModal open={searchOpen} onClose={() => setSearchOpen(false)} />
+      </MountWhenOpened>
     </header>
   );
 }

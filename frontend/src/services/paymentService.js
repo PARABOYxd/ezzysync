@@ -4,8 +4,8 @@ import { invalidatePlanStatusCache } from './planService';
 // No default plan and no amount. A caller that forgets the plan now gets a
 // clear 400 back instead of silently opening a checkout for the priciest one,
 // and the price is decided by the server from the plan catalog.
-export const createSubscriptionOrder = (planId) =>
-  api.post('/payments/create-subscription-order', { planId }).then((r) => r.data);
+export const createSubscriptionOrder = (planId, billingCycle = 'month') =>
+  api.post('/payments/create-subscription-order', { planId, billingCycle }).then((r) => r.data);
 
 export const verifySubscription = (payload) =>
   api.post('/payments/verify-subscription', payload).then((r) => {
@@ -31,42 +31,38 @@ export function loadRazorpayScript() {
 }
 
 /**
- * Initiates Razorpay Standard Web Checkout modal
+ * Opens Razorpay Standard Checkout for an order our server creates.
+ *
+ * Shared by plan purchases and AI Wallet top-ups: `createOrder` asks the
+ * backend for an order (the amount is always decided there), `verify` sends
+ * the signed result back. Errors arrive as one user-readable string.
  */
-export async function openRazorpayCheckout({
-  planId,
-  planName = 'Subscription',
-  user,
-  onSuccess,
-  onError,
-}) {
+export async function runRazorpayCheckout({ createOrder, verify, description, user, onSuccess, onError, onDismiss }) {
   const loaded = await loadRazorpayScript();
   if (!loaded) {
-    onError?.('Razorpay SDK failed to load. Please check your internet connection.');
+    onError?.('Razorpay could not load. Please check your internet connection and try again.');
     return;
   }
 
-  // 1. Create Order on Backend (Logged in PostgreSQL payments table)
   let order;
   try {
-    order = await createSubscriptionOrder(planId);
+    order = await createOrder();
   } catch (err) {
-    const errorMsg = err.response?.data?.message || err.message || 'Could not initiate payment order with Razorpay.';
-    onError?.(errorMsg);
+    onError?.(err.response?.data?.message || err.message || 'Could not start the payment. Please try again.');
     return;
   }
 
-  if (!order || !order.id) {
-    onError?.('Failed to get valid order ID from Razorpay.');
+  if (!order?.id) {
+    onError?.('Could not start the payment. Please try again.');
     return;
   }
 
   const options = {
-    key: order.key_id || import.meta.env.VITE_RAZORPAY_KEY_ID || 'rzp_test_TNwnsNgaD1ek1F',
+    key: order.key_id || import.meta.env.VITE_RAZORPAY_KEY_ID,
     amount: order.amount,
     currency: order.currency || 'INR',
     name: 'EzzySync CRM',
-    description: `${planName} Subscription`,
+    description,
     image: '/logo.png',
     order_id: order.id,
     prefill: {
@@ -74,36 +70,47 @@ export async function openRazorpayCheckout({
       email: user?.email || '',
       contact: user?.phone || '',
     },
-    theme: {
-      color: '#F97316',
-    },
-    handler: async function (response) {
+    theme: { color: '#F97316' },
+    handler: async (response) => {
       try {
-        const verifyRes = await verifySubscription({
+        const result = await verify({
           razorpay_payment_id: response.razorpay_payment_id,
           razorpay_order_id: response.razorpay_order_id,
           razorpay_signature: response.razorpay_signature,
-          planId,
         });
-        onSuccess?.(verifyRes);
+        onSuccess?.(result);
       } catch (err) {
-        onError?.(err.response?.data?.message || 'Payment signature verification failed.');
+        onError?.(
+          err.response?.data?.message ||
+            'We could not confirm the payment. If money was deducted, it will be applied automatically within a few minutes.'
+        );
       }
     },
     modal: {
-      ondismiss: function () {
-        // User dismissed modal
-      },
+      ondismiss: () => onDismiss?.(),
     },
   };
 
   try {
     const rzp = new window.Razorpay(options);
-    rzp.on('payment.failed', function (response) {
-      onError?.(response.error?.description || 'Payment transaction failed.');
+    rzp.on('payment.failed', (response) => {
+      onError?.(response.error?.description || 'The payment did not go through. No money was taken.');
     });
     rzp.open();
   } catch (err) {
-    onError?.(err?.message || 'Failed to open Razorpay modal.');
+    onError?.(err?.message || 'Could not open the payment window.');
   }
+}
+
+/** Plan checkout: monthly or yearly, priced by the server (+ GST). */
+export function openRazorpayCheckout({ planId, billingCycle = 'month', planName = 'Plan', user, onSuccess, onError, onDismiss }) {
+  return runRazorpayCheckout({
+    createOrder: () => createSubscriptionOrder(planId, billingCycle),
+    verify: (payload) => verifySubscription({ ...payload, planId }),
+    description: `${planName} (${billingCycle === 'year' ? 'yearly' : 'monthly'})`,
+    user,
+    onSuccess,
+    onError,
+    onDismiss,
+  });
 }

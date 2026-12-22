@@ -26,7 +26,7 @@ const CARD = {
     chipTone: "bg-white/10 text-paper",
   },
   "travel-consultants": {
-    line: "Every inquiry, quote and payment in one place on the Solo Agent plan.",
+    line: "Every inquiry, quote and payment in one place on the Starter plan, with room to add an assistant.",
     icon: User,
     chip: ["Quote QT-089 · Goa 4N/5D", "₹48,500"],
     tone: "bg-[#e4e0d7] text-ink-900",
