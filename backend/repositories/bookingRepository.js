@@ -350,11 +350,9 @@ async function updateBooking(tenantId, bookingId, merged, totalAmount, remaining
   return rows[0];
 }
 
-async function listBookingsPaged(params) {
+function buildBookingFilterClause(params) {
   const {
     tenantId,
-    page = 1,
-    limit = 10,
     search = '',
     status = '',
     trip = '',
@@ -364,14 +362,13 @@ async function listBookingsPaged(params) {
     departureTo = '',
     createdFrom = '',
     createdTo = '',
-    sort = 'newest',
-    includeDeleted = false
+    includeDeleted = false,
   } = params;
 
   const values = [tenantId];
   let paramIndex = 2;
 
-  let whereClauses = ['b.tenant_id = $1'];
+  const whereClauses = ['b.tenant_id = $1'];
 
   if (!includeDeleted) {
     whereClauses.push('b.deleted = FALSE');
@@ -442,14 +439,20 @@ async function listBookingsPaged(params) {
     whereClauses.push(`(${searchConditions.join(' AND ')})`);
   }
 
-  const whereSql = whereClauses.join(' AND ');
+  return { whereSql: whereClauses.join(' AND '), values, nextParamIndex: paramIndex };
+}
 
-  let orderSql = 'ORDER BY b.booking_timestamp DESC';
-  if (sort === 'oldest') {
-    orderSql = 'ORDER BY b.booking_timestamp ASC';
-  } else if (sort === 'departure_asc') {
-    orderSql = 'ORDER BY b.departure ASC';
-  }
+function bookingOrderSql(sort) {
+  if (sort === 'oldest') return 'ORDER BY b.booking_timestamp ASC';
+  if (sort === 'departure_asc') return 'ORDER BY b.departure ASC';
+  return 'ORDER BY b.booking_timestamp DESC';
+}
+
+async function listBookingsPaged(params) {
+  const { page = 1, limit = 10, sort = 'newest' } = params;
+  const { whereSql, values, nextParamIndex } = buildBookingFilterClause(params);
+  let paramIndex = nextParamIndex;
+  const orderSql = bookingOrderSql(sort);
 
   // Exact total matching count query
   const countRes = await query(`SELECT COUNT(*)::int as count FROM bookings b WHERE ${whereSql}`, values);
@@ -478,6 +481,26 @@ async function listBookingsPaged(params) {
     bookings: rows,
     totalCount,
   };
+}
+
+/**
+ * Returns every non-deleted booking matching active filters without pagination limits
+ * for CSV export.
+ */
+async function listBookingsForExport(params) {
+  const { sort = 'newest' } = params;
+  const { whereSql, values } = buildBookingFilterClause(params);
+  const orderSql = bookingOrderSql(sort);
+
+  const { rows } = await query(
+    `SELECT b.*, tb.name AS batch_name, tb.batch_id AS batch_custom_id
+     FROM bookings b
+     LEFT JOIN tour_batches tb ON b.batch_id = tb.id
+     WHERE ${whereSql}
+     ${orderSql}`,
+    values
+  );
+  return rows;
 }
 
 async function listFollowUps(tenantId, bookingIdText) {
@@ -777,6 +800,7 @@ module.exports = {
   insertBooking,
   updateBooking,
   listBookingsPaged,
+  listBookingsForExport,
   listFollowUps,
   insertFollowUp,
   getBookingBySourceQuotation,
