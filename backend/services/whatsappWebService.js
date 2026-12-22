@@ -1509,7 +1509,7 @@ async function generateAiReplyForChat(tenantId, phone, message) {
   const aiUsageService = require('./aiUsageService');
   const allowance = await aiUsageService.tryConsume(tenantId, 'autopilot_reply');
   if (!allowance.ok) {
-    logger.info({ tenantId }, 'Monthly AI allowance used up - leaving the chat for a person');
+    logger.info({ tenantId }, 'AI credits used up (monthly and wallet) - leaving the chat for a person');
     return { reply: null, needsHuman: false };
   }
 
@@ -1522,11 +1522,11 @@ async function generateAiReplyForChat(tenantId, phone, message) {
 
     const parsed = aiPolicy.parseAiDirectives(reply);
     if (!parsed.reply) {
-      await aiUsageService.refund(tenantId);
+      await aiUsageService.refund(tenantId, allowance.charge);
     }
     return parsed;
   } catch (err) {
-    await aiUsageService.refund(tenantId);
+    await aiUsageService.refund(tenantId, allowance.charge);
     throw err;
   }
 }

@@ -3,6 +3,10 @@ const tokenService = require('./tokenService');
 const userService = require('./userService');
 const { rowToUser } = require('../models/userSchema');
 const logger = require('../utils/logger').child({ module: 'superAdmin' });
+const { ASSIGNABLE_PLAN_IDS } = require('../config/planCatalog');
+const { ValidationError } = require('../errors/AppError');
+
+const MAX_EXTRA_SEATS = 50;
 
 async function getStats() {
   return await superAdminRepo.getStats();
@@ -37,7 +41,31 @@ async function createTenant(payload, adminUser) {
   return user;
 }
 
+/**
+ * Validates a super admin's plan change before it touches the tenant row: an
+ * unknown plan id would lock the agency out (no plans row to join), and
+ * extra seats are a count, not free text.
+ */
+function validatePlanPayload({ planId, extraSeats, trialExtendedDays }) {
+  if (planId !== undefined && planId !== null && !ASSIGNABLE_PLAN_IDS.includes(String(planId))) {
+    throw new ValidationError(`Unknown plan. Choose one of: ${ASSIGNABLE_PLAN_IDS.join(', ')}.`);
+  }
+  if (extraSeats !== undefined) {
+    const n = Number(extraSeats);
+    if (!Number.isInteger(n) || n < 0 || n > MAX_EXTRA_SEATS) {
+      throw new ValidationError(`Extra seats must be a whole number from 0 to ${MAX_EXTRA_SEATS}.`);
+    }
+  }
+  if (trialExtendedDays !== undefined) {
+    const n = Number(trialExtendedDays);
+    if (!Number.isInteger(n) || n < 0 || n > 365) {
+      throw new ValidationError('Trial extension must be a whole number of days from 0 to 365.');
+    }
+  }
+}
+
 async function updateTenantPlan(tenantId, payload, adminUser) {
+  validatePlanPayload(payload);
   const updated = await superAdminRepo.updateTenantPlan(tenantId, payload);
   if (!updated) {
     const err = new Error('Agency not found or no changes provided');

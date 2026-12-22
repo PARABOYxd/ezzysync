@@ -39,10 +39,11 @@ function requireUsageLimit(resource) {
 }
 
 /**
- * Spends one AI action from the tenant's monthly allowance before an AI route
- * runs. A call that then fails on our side (5xx - the model timed out, the
- * provider was down) is given back, so an agent is never charged for our
- * failure; one that fails on theirs (bad input) still counts, as the model ran.
+ * Spends the AI credits a route costs (monthly allowance first, then the AI
+ * Wallet) before it runs. A call that then fails on our side (5xx - the model
+ * timed out, the provider was down) is given back to the same buckets, so an
+ * agent is never charged for our failure; one that fails on theirs (bad
+ * input) still counts, as the model ran.
  */
 function requireAiAllowance(feature) {
   return async (req, res, next) => {
@@ -56,10 +57,12 @@ function requireAiAllowance(feature) {
           used: result.used,
           limit: result.limit,
           resetsOn: result.resetsOn,
+          cost: result.cost,
+          walletCredits: result.walletCredits ?? 0,
         });
       }
       res.on('finish', () => {
-        if (res.statusCode >= 500) aiUsageService.refund(req.user.tenantId);
+        if (res.statusCode >= 500) aiUsageService.refund(req.user.tenantId, result.charge);
       });
       next();
     } catch (err) {
@@ -95,7 +98,7 @@ async function requireActiveSubscription(req, res, next) {
       return res.status(403).json({
         message: lapsedPaidPlan
           ? 'Your subscription has ended. Renew your plan to continue using EzzySync.'
-          : 'Your 30-day free trial has expired. Please subscribe to a plan to continue using EzzySync.',
+          : `Your ${env.defaultTrialDays}-day free trial has expired. Please subscribe to a plan to continue using EzzySync.`,
         code: lapsedPaidPlan ? 'SUBSCRIPTION_EXPIRED' : 'TRIAL_EXPIRED',
         expired: true,
       });

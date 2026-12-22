@@ -2,7 +2,7 @@ const express = require('express');
 const { requireAuth } = require('../middleware/authMiddleware');
 const planService = require('../services/planService');
 const planRepository = require('../repositories/planRepository');
-const { getPlanCatalog } = require('../config/planCatalog');
+const { getPlanCatalog, getWalletPackCatalog, AI_CREDIT_COSTS } = require('../config/planCatalog');
 
 const router = express.Router();
 
@@ -21,7 +21,7 @@ router.get('/catalog', (req, res) => {
   // Prices change rarely; a short cache keeps the paywall instant without
   // pinning a stale price for long after an actual change.
   res.set('Cache-Control', 'public, max-age=300');
-  res.json({ plans: getPlanCatalog() });
+  res.json({ plans: getPlanCatalog(), walletPacks: getWalletPackCatalog(), aiCreditCosts: AI_CREDIT_COSTS });
 });
 
 router.use(requireAuth);
@@ -40,12 +40,13 @@ router.get('/me', async (req, res, next) => {
     const { tenantId } = req.user;
     const limits = await planService.getTenantPlanLimits(tenantId);
 
-    const [seatsUsed, bookingsUsed, brochurePdfsUsed, aiUsage, pdfUsage] = await Promise.all([
+    const [seatsUsed, bookingsUsed, brochurePdfsUsed, aiUsage, pdfUsage, billingCycle] = await Promise.all([
       planRepository.countTeamMembers(tenantId),
       planRepository.countActiveBookings(tenantId),
       planRepository.countBrochurePdfs(tenantId),
       require('../services/aiUsageService').getUsage(tenantId),
       require('../services/pdfDownloadUsageService').getUsage(tenantId),
+      planRepository.getLatestBillingCycle(tenantId),
     ]);
 
     res.json({
@@ -57,9 +58,14 @@ router.get('/me', async (req, res, next) => {
         trialDaysLeft: limits.trialDaysLeft !== undefined ? limits.trialDaysLeft : null,
         expiresAt: limits.expiresAt || null,
         lapsedPlanId: limits.lapsedPlanId || null,
+        isLegacy: limits.isLegacy === true,
+        // Only meaningful on a paid plan; a trial has no cycle.
+        billingCycle: limits.isTrial || limits.isExpired ? null : billingCycle || 'month',
       },
       limits: {
         maxTeamMembers: limits.maxTeamMembers,
+        includedTeamMembers: limits.includedTeamMembers ?? limits.maxTeamMembers,
+        extraSeats: limits.extraSeats ?? 0,
         maxBookings: limits.maxBookings,
         maxBrochurePdfs: limits.maxBrochurePdfs ?? 5,
         maxPdfDownloads: limits.maxPdfDownloads ?? 0,
@@ -77,9 +83,11 @@ router.get('/me', async (req, res, next) => {
         brochurePdfs: brochurePdfsUsed,
         pdfDownloads: pdfUsage.used,
         pdfDownloadsResetOn: pdfUsage.resetsOn,
-        // This month's AI actions, for the meter on the plan page and the AI buttons.
+        // This month's AI credits used, for the meter on the plan page and the
+        // AI buttons, plus the prepaid AI Wallet balance spent after them.
         aiActions: aiUsage.used,
         aiActionsResetOn: aiUsage.resetsOn,
+        aiWalletCredits: aiUsage.walletCredits,
       },
     });
   } catch (err) {

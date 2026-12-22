@@ -80,7 +80,7 @@ function loadEnv() {
       ? process.env.BACKEND_URL
       : (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : 'https://ezzysync-production.up.railway.app'),
 
-    defaultTrialDays: Number(process.env.DEFAULT_TRIAL_DAYS || 30),
+    defaultTrialDays: Number(process.env.DEFAULT_TRIAL_DAYS || 14),
     logLevel: process.env.LOG_LEVEL || '',
 
     gemini: {

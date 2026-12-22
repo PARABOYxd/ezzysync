@@ -124,6 +124,12 @@ api.interceptors.response.use(
     const { response, config } = err;
     attachRequestReference(response);
 
+    // Any AI button that runs out of credits (monthly + wallet) opens the
+    // AI Wallet top-up from here, so each screen does not need its own copy.
+    if (response?.status === 429 && response?.data?.code === 'AI_LIMIT_REACHED') {
+      window.dispatchEvent(new CustomEvent('ai-wallet:open', { detail: { reason: 'limit', ...response.data } }));
+    }
+
     if (
       response?.status === 403 &&
       response?.data?.code === 'USER_RESTRICTED' &&

@@ -20,11 +20,16 @@ import api from './api';
 // each firing their own request.
 let catalogPromise = null;
 
-export function getPlanCatalog() {
+/** The full catalog: `{ plans, walletPacks, aiCreditCosts }`. */
+export function getCatalog() {
   if (!catalogPromise) {
     catalogPromise = api
       .get('/plans/catalog')
-      .then((r) => r.data.plans)
+      .then((r) => ({
+        plans: r.data.plans || [],
+        walletPacks: r.data.walletPacks || [],
+        aiCreditCosts: r.data.aiCreditCosts || {},
+      }))
       .catch((err) => {
         // Don't cache a failure - a later render should be able to retry.
         catalogPromise = null;
@@ -32,6 +37,10 @@ export function getPlanCatalog() {
       });
   }
   return catalogPromise;
+}
+
+export function getPlanCatalog() {
+  return getCatalog().then((c) => c.plans);
 }
 
 /** Finds one plan by id, or undefined. */

@@ -681,19 +681,31 @@ async function autoFillFromConversation(tenantId, phone, conversationText, { lat
   const signalText = latestMessage ? String(latestMessage) : String(conversationText || '');
   if (!hasLeadExtractionSignal(signalText, knownTitles)) return;
 
-  // An AI action, like any other: skipped quietly once the month's allowance
-  // is gone - the lead just keeps what a person typed.
+  // An AI credit, like any other: skipped quietly once plan credits and the
+  // AI Wallet are both empty - the lead just keeps what a person typed.
   const aiUsageService = require('./aiUsageService');
-  if (!(await aiUsageService.tryConsume(tenantId, 'lead_autofill')).ok) return;
+  const allowance = await aiUsageService.tryConsume(tenantId, 'lead_autofill');
+  if (!allowance.ok) return;
 
+  // A failed or empty extraction delivered nothing, so the credit goes back
+  // (it may have come from the prepaid wallet).
   const aiService = require('./aiService');
   const currentDate = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
-  const extracted = await aiService.extractLeadFieldsFromConversation(conversationText, {
-    currentDate,
-    knownPackages: knownTitles,
-    adContext: lead.notes || '',
-  });
-  if (!extracted) return;
+  let extracted;
+  try {
+    extracted = await aiService.extractLeadFieldsFromConversation(conversationText, {
+      currentDate,
+      knownPackages: knownTitles,
+      adContext: lead.notes || '',
+    });
+  } catch (err) {
+    await aiUsageService.refund(tenantId, allowance.charge).catch(() => {});
+    throw err;
+  }
+  if (!extracted) {
+    await aiUsageService.refund(tenantId, allowance.charge).catch(() => {});
+    return;
+  }
 
   const updates = {};
   const filled = [];
