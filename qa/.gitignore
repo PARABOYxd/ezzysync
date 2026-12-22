@@ -19,6 +19,10 @@ test-results/
 # 4. Large media and generated run artifacts (Screenshots & Traces)
 reports/screenshots/*.png
 !reports/screenshots/.gitkeep
+# Every image, video and trace a test run leaves in reports/ (e.g. mobile-layout/)
+reports/**/*.png
+reports/**/*.jpg
+reports/**/*.webm
 reports/traces/*.zip
 !reports/traces/.gitkeep
 

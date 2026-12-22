@@ -8,6 +8,7 @@ import { formatRelativeDate, formatDate } from '../../utils/formatters';
 export default function LeadPoolDrawer({ isOpen, onClose, onLeadClaimed, onPoolCountChange, poolCount }) {
   const { user } = useAuth();
   const [leads, setLeads] = useState([]);
+  const [unassignedCount, setUnassignedCount] = useState(0);
   const [transfers, setTransfers] = useState([]);
   const [loading, setLoading] = useState(false);
   const [busyKey, setBusyKey] = useState('');
@@ -24,6 +25,7 @@ export default function LeadPoolDrawer({ isOpen, onClose, onLeadClaimed, onPoolC
     try {
       const data = await leadService.getLeadPoolOverview();
       setLeads(data.leads || []);
+      setUnassignedCount(Number(data.unassignedCount || 0));
       setTransfers(data.transfers || []);
       if (onPoolCountChange) {
         onPoolCountChange(Number(data.totalCount || 0));
@@ -143,9 +145,9 @@ export default function LeadPoolDrawer({ isOpen, onClose, onLeadClaimed, onPoolC
         <div className="px-4 py-3 border-b border-slate-100 dark:border-zinc-800 flex items-center justify-between bg-slate-50/80 dark:bg-zinc-900 shrink-0">
           <div className="flex items-center gap-2">
             <h2 className="text-xs font-bold text-slate-800 dark:text-zinc-200">Lead Pool &amp; Transfers</h2>
-            {(sortedTransfers.length + leads.length) > 0 && (
+            {(sortedTransfers.length + unassignedCount) > 0 && (
               <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-brand-100 dark:bg-brand-950/50 text-brand-700 dark:text-brand-300 tabular-nums">
-                {sortedTransfers.length + leads.length}
+                {sortedTransfers.length + unassignedCount}
               </span>
             )}
           </div>
@@ -318,7 +320,7 @@ export default function LeadPoolDrawer({ isOpen, onClose, onLeadClaimed, onPoolC
                 <div className="space-y-2">
                   {sortedTransfers.length > 0 && (
                     <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-0.5 pt-1">
-                      Unassigned New Leads ({leads.length})
+                      Unassigned New Leads ({unassignedCount})
                     </div>
                   )}
                   {leads.map((lead) => (
@@ -354,6 +356,11 @@ export default function LeadPoolDrawer({ isOpen, onClose, onLeadClaimed, onPoolC
                       </button>
                     </div>
                   ))}
+                  {unassignedCount > leads.length && (
+                    <p className="text-center text-[10px] text-slate-500 dark:text-zinc-400 pt-1">
+                      Showing the newest {leads.length} of {unassignedCount}. Claim or assign these to see older ones.
+                    </p>
+                  )}
                 </div>
               )}
             </>

@@ -52,6 +52,21 @@ async function getPendingByLeadUuid(tenantId, leadUuid) {
   return rows[0] || null;
 }
 
+// Shared by the list and the count, so the badge can never disagree with the drawer.
+const PENDING_TRANSFERS_SQL = `
+     FROM lead_transfers lt
+     JOIN leads l ON l.id = lt.lead_uuid AND l.tenant_id = lt.tenant_id
+     WHERE lt.tenant_id = $1
+       AND lt.status = 'pending'
+       AND l.deleted IS NOT TRUE
+       AND COALESCE(l.stage, 'New') NOT IN ('Won', 'Lost')
+       AND l.converted_booking_id IS NULL`;
+
+async function countPendingTransfers(tenantId) {
+  const { rows } = await query(`SELECT COUNT(*)::int AS count ${PENDING_TRANSFERS_SQL}`, [tenantId]);
+  return rows[0]?.count || 0;
+}
+
 async function listPendingTransfers(tenantId) {
   const { rows } = await query(
     `SELECT lt.*,
@@ -64,13 +79,7 @@ async function listPendingTransfers(tenantId) {
             l.priority,
             l.assigned_to AS current_assigned_to,
             l.created_at AS lead_created_at
-     FROM lead_transfers lt
-     JOIN leads l ON l.id = lt.lead_uuid AND l.tenant_id = lt.tenant_id
-     WHERE lt.tenant_id = $1
-       AND lt.status = 'pending'
-       AND l.deleted IS NOT TRUE
-       AND COALESCE(l.stage, 'New') NOT IN ('Won', 'Lost')
-       AND l.converted_booking_id IS NULL
+     ${PENDING_TRANSFERS_SQL}
      ORDER BY lt.created_at DESC`,
     [tenantId]
   );
@@ -259,6 +268,7 @@ module.exports = {
   findActiveUserInTenant,
   getPendingByLeadUuid,
   listPendingTransfers,
+  countPendingTransfers,
   createTransfer,
   acceptTransfer,
   recordTargetDecline,

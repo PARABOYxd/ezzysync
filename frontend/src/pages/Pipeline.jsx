@@ -1,9 +1,11 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState } from 'react';
 import { DragDropContext, Droppable, Draggable } from '@hello-pangea/dnd';
 import { Phone, MessageSquare, UserCheck, Search, X, Calendar } from 'lucide-react';
 import * as leadService from '../services/leadService';
 import LeadViewDrawer from '../components/lead/LeadViewDrawer.jsx';
 import ConvertLeadDrawer from '../components/lead/ConvertLeadDrawer.jsx';
+import PipelineLoadMore from '../components/lead/PipelineLoadMore.jsx';
+import useLeadPipeline from '../hooks/useLeadPipeline';
 import { useToast } from '../hooks/useToast.jsx';
 
 const STAGES = ['New', 'Contacted', 'Qualified', 'Negotiating', 'Future Plan', 'Won', 'Lost'];
@@ -19,43 +21,25 @@ const STAGE_HEADER_COLORS = {
 };
 
 export default function Pipeline() {
-  const [leads, setLeads] = useState([]);
-  const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [assignedFilter, setAssignedFilter] = useState('');
+  const [query, setQuery] = useState({ search: '', assignedTo: '' });
   const [viewingLead, setViewingLead] = useState(null);
   const [convertingLead, setConvertingLead] = useState(null);
   const toast = useToast();
 
-  const load = useCallback(() => {
-    setLoading(true);
-    leadService
-      .getLeadsForPipeline()
-      .then((data) => setLeads(data || []))
-      .catch(() => toast.error('Could not load pipeline.'))
-      .finally(() => setLoading(false));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  // The server filters, so a search also finds leads that are not on screen.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setQuery({ search: searchQuery.trim(), assignedTo: assignedFilter.trim() });
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchQuery, assignedFilter]);
 
-  useEffect(load, [load]);
-
-  // Filter leads by search and assigned agent
-  const filteredLeads = leads.filter((lead) => {
-    const matchesSearch =
-      !searchQuery ||
-      lead.customerName?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      lead.interest?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      lead.phone?.includes(searchQuery);
-
-    const matchesAssigned =
-      !assignedFilter ||
-      lead.assignedTo?.toLowerCase().includes(assignedFilter.toLowerCase());
-
-    return matchesSearch && matchesAssigned;
-  });
+  const { leads, counts, total, loading, loadingStage, reload: load, loadMore, moveLead } = useLeadPipeline(query);
 
   const columns = STAGES.reduce((acc, stage) => {
-    acc[stage] = filteredLeads.filter((l) => l.stage === stage);
+    acc[stage] = leads.filter((l) => l.stage === stage);
     return acc;
   }, {});
 
@@ -69,9 +53,7 @@ export default function Pipeline() {
     if (!lead) return;
 
     // Optimistic update
-    setLeads((prev) =>
-      prev.map((l) => (l.leadId === draggableId ? { ...l, stage: newStage } : l))
-    );
+    moveLead(draggableId, lead.stage, newStage);
 
     if (newStage === 'Won' && !lead.convertedBookingId) {
       setConvertingLead({ ...lead, stage: newStage });
@@ -125,7 +107,7 @@ export default function Pipeline() {
 
         <div className="flex items-center gap-3 text-xs text-slate-500">
           <span>
-            Total Active Deals: <b className="text-slate-800">{filteredLeads.length}</b>
+            Total Active Deals: <b className="text-slate-800">{total}</b>
           </span>
           {(searchQuery || assignedFilter) && (
             <button
@@ -160,7 +142,7 @@ export default function Pipeline() {
               >
                 <span>{s}</span>
                 <span className="text-[10px] bg-slate-100 dark:bg-zinc-700 px-1.5 py-0.5 rounded-full font-bold">
-                  {columns[s]?.length || 0}
+                  {counts[s] || 0}
                 </span>
               </button>
             ))}
@@ -183,7 +165,7 @@ export default function Pipeline() {
                   >
                     <h4 className="text-xs font-bold uppercase tracking-wider">{stage}</h4>
                     <span className="text-xs font-bold bg-slate-100 text-slate-700 rounded-full px-2 py-0.5">
-                      {stageDeals.length}
+                      {counts[stage] || 0}
                     </span>
                   </div>
 
@@ -274,6 +256,13 @@ export default function Pipeline() {
                           );
                         })}
                         {provided.placeholder}
+                        <PipelineLoadMore
+                          stage={stage}
+                          shown={stageDeals.length}
+                          total={counts[stage] || 0}
+                          loading={loadingStage === stage}
+                          onLoadMore={loadMore}
+                        />
                         {stageDeals.length === 0 && (
                           <div className="text-center py-10 border border-dashed border-slate-200 rounded-lg text-slate-400 text-xs">
                             No deals in this stage

@@ -67,9 +67,6 @@ async function submit(form) {
   let idx = names.findIndex((b) => b.type === 'submit' && !/cancel|close/i.test(b.name));
   if (idx < 0) idx = names.findIndex((b) => SUBMIT_BUTTON.test(b.name));
   if (idx < 0) return false;
-  // On desktop a toast from the previous save sits over the drawer's Save
-  // button (known UX bug); clicking a toast dismisses it.
-  await form.page().locator('[role="status"][title="Click to dismiss"]').evaluateAll((els) => els.forEach((el) => el.click()));
   await buttons.nth(idx).click({ timeout: 8000 });
   return true;
 }

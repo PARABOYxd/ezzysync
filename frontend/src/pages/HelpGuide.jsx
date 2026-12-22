@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../hooks/useAuth.jsx';
 import { 
   Compass, LayoutDashboard, Contact2, Kanban, ListTodo, CalendarCheck, 
   FileText, Map, Building2, Sparkles, CheckCircle2, ChevronRight, HelpCircle,
@@ -199,6 +200,8 @@ const GUIDE_SECTIONS = [
 ];
 
 export default function HelpGuide() {
+  const { user } = useAuth();
+  const isAdmin = (user?.role || 'ADMIN') === 'ADMIN';
   const [lang, setLang] = useState('hinglish'); // 'en', 'hi', 'hinglish'
   const [search, setSearch] = useState('');
   const navigate = useNavigate();
@@ -341,13 +344,13 @@ export default function HelpGuide() {
 
               {/* Redirect Action Button */}
               <div className="pt-4 border-t border-slate-50 flex justify-end">
-                <button 
+                {(isAdmin || section.route !== '/settings') && <button 
                   onClick={() => navigate(section.route)}
                   className="inline-flex items-center gap-1.5 text-xs font-bold text-brand-600 hover:text-brand-700 transition group"
                 >
                   {lang === 'en' ? 'Open Dashboard Page' : lang === 'hi' ? 'पेज पर जाएँ' : 'Go to Page'} 
                   <ChevronRight size={14} className="transform group-hover:translate-x-0.5 transition duration-150" />
-                </button>
+                </button>}
               </div>
             </div>
           );

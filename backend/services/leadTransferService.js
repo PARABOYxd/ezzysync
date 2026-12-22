@@ -37,8 +37,9 @@ async function listCandidates(tenantId) {
 }
 
 async function getCombinedLeadPool(tenantId) {
-  const [poolRows, transferRows] = await Promise.all([
+  const [poolRows, unassignedCount, transferRows] = await Promise.all([
     leadRepository.listPool(tenantId),
+    leadRepository.countPool(tenantId),
     leadTransferRepository.listPendingTransfers(tenantId),
   ]);
   const leads = poolRows.map(rowToLead);
@@ -46,18 +47,27 @@ async function getCombinedLeadPool(tenantId) {
   return {
     leads,
     transfers,
-    totalCount: leads.length + transfers.length,
+    unassignedCount,
+    totalCount: unassignedCount + transfers.length,
   };
+}
+
+async function getLeadPoolCount(tenantId) {
+  const [unassignedCount, transferCount] = await Promise.all([
+    leadRepository.countPool(tenantId),
+    leadTransferRepository.countPendingTransfers(tenantId),
+  ]);
+  return { totalCount: unassignedCount + transferCount, unassignedCount, transferCount };
 }
 
 async function broadcastPoolUpdated(tenantId) {
   try {
-    const { leads, transfers, totalCount } = await getCombinedLeadPool(tenantId);
+    const { totalCount, unassignedCount, transferCount } = await getLeadPoolCount(tenantId);
     websocketService.broadcastToTenant(tenantId, {
       type: 'LEAD_POOL_UPDATED',
       count: totalCount,
-      unassignedCount: leads.length,
-      transferCount: transfers.length,
+      unassignedCount,
+      transferCount,
     });
   } catch (e) {}
 }
@@ -370,6 +380,7 @@ async function resolvePendingOnLeadStateChange(tenantId, leadUuid, leadCode, { s
 module.exports = {
   listCandidates,
   getCombinedLeadPool,
+  getLeadPoolCount,
   broadcastPoolUpdated,
   requestTransfer,
   acceptTransfer,

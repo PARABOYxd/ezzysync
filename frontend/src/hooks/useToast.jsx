@@ -45,7 +45,9 @@ export function ToastProvider({ children, initialError = null }) {
   return (
     <ToastContext.Provider value={toast}>
       {children}
-      <div className="fixed bottom-20 sm:bottom-5 left-1/2 -translate-x-1/2 sm:left-auto sm:translate-x-0 sm:right-4 z-[120] flex flex-col gap-2 w-80 max-w-[92vw] pointer-events-none">
+      {/* Top centre on desktop: at the bottom right an error sat on the Save
+          button of every drawer for ten seconds. */}
+      <div className="fixed bottom-20 sm:bottom-auto sm:top-4 left-1/2 -translate-x-1/2 z-[120] flex flex-col gap-2 w-80 max-w-[92vw] pointer-events-none">
         {toasts.map((t) => (
           <div
             key={t.id}

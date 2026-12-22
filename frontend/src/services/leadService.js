@@ -3,7 +3,7 @@ import api from './api';
 export const getLeads = (params) => api.get('/leads', { params }).then((r) => r.data);
 export const exportLeadsCSV = (params) =>
   api.get('/leads/export/csv', { params, responseType: 'blob' }).then((r) => r.data);
-export const getLeadsForPipeline = () => api.get('/leads/pipeline').then((r) => r.data.leads);
+export const getLeadPipeline = (params) => api.get('/leads/pipeline', { params }).then((r) => r.data);
 export const getLead = (id) => api.get(`/leads/${id}`).then((r) => r.data.lead);
 export const createLead = (payload) => api.post('/leads', payload).then((r) => r.data.lead);
 export const updateLead = (id, payload) => api.put(`/leads/${id}`, payload).then((r) => r.data.lead);
@@ -18,15 +18,16 @@ export const getLeadFollowUps = (id) => api.get(`/leads/${id}/follow-ups`).then(
 export const addLeadFollowUp = (id, payload) => api.post(`/leads/${id}/follow-ups`, payload).then((r) => r.data.followUp);
 
 /** Unassigned leads available for anyone on the team to claim + pending transfers. */
+export const getLeadPoolCount = () => api.get('/leads/pool/count').then((r) => Number(r.data.totalCount || 0));
 export const getLeadPoolOverview = () =>
   api.get('/leads/pool').then((r) => ({
     leads: r.data.leads || [],
     transfers: r.data.transfers || [],
+    unassignedCount: r.data.unassignedCount ?? (r.data.leads?.length || 0),
     totalCount:
       r.data.totalCount ??
       ((r.data.leads?.length || 0) + (r.data.transfers?.length || 0)),
   }));
-export const getLeadPool = () => getLeadPoolOverview().then((d) => d.leads);
 export const claimLead = (id) => api.post(`/leads/${id}/claim`).then((r) => r.data);
 
 export const getTransferCandidates = () =>

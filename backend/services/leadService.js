@@ -5,6 +5,7 @@ const bookingRepository = require('../repositories/bookingRepository');
 const customerService = require('./customerService');
 const bookingService = require('./bookingService');
 const { rowToLead } = require('../models/leadSchema');
+const { findLeadUpdateProblem } = require('../validators/leadValidators');
 const { cleanPhoneValue, canonicalPhone } = require('../utils/sqlSearch');
 
 function normalizePhone(phone = '') {
@@ -131,11 +132,19 @@ async function bulkImportLeads(tenantId, rows, createdBy) {
   return result;
 }
 
-async function updateLead(tenantId, leadId, updates, updatedByUser) {
+async function updateLead(tenantId, leadId, updates, updatedByUser, { validate = false } = {}) {
   const existing = await getLeadById(tenantId, leadId);
   if (!existing) {
     const err = new Error('Lead not found.');
     err.status = 404;
+    throw err;
+  }
+
+  // What a person typed is checked; the app's own updates are not.
+  const problem = validate ? findLeadUpdateProblem(existing, updates) : null;
+  if (problem) {
+    const err = new Error(problem);
+    err.status = 400;
     throw err;
   }
 
@@ -313,7 +322,7 @@ async function updateLead(tenantId, leadId, updates, updatedByUser) {
 }
 
 async function updateStage(tenantId, leadId, stage, updatedByUser) {
-  return updateLead(tenantId, leadId, { stage }, updatedByUser);
+  return updateLead(tenantId, leadId, { stage }, updatedByUser, { validate: true });
 }
 
 async function softDeleteLead(tenantId, leadId, updatedByUser) {
@@ -429,6 +438,12 @@ async function listLeadsForExport(tenantId, params = {}) {
 async function listLeadsForPipeline(tenantId, assignedTo) {
   const rows = await leadRepository.listLeadsForPipeline(tenantId, assignedTo);
   return rows.map(rowToLead);
+}
+
+/** The newest cards of each stage, with the full count of every stage. */
+async function getPipelinePage(tenantId, params) {
+  const { leads, counts } = await leadRepository.listPipelinePage({ ...params, tenantId });
+  return { leads: leads.map(rowToLead), counts };
 }
 
 async function getFollowUps(tenantId, leadId) {
@@ -789,6 +804,7 @@ module.exports = {
   listLeadsPaged,
   listLeadsForExport,
   listLeadsForPipeline,
+  getPipelinePage,
   getFollowUps,
   addFollowUp,
   convertToBooking,

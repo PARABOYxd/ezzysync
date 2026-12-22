@@ -22,10 +22,10 @@ export const APP_ROUTES = [
   { path: '/invoices', name: 'Invoices', module: 'invoices' },
   { path: '/quotations', name: 'Quotations', module: 'quotations' },
   { path: '/profile', name: 'Profile' },
-  { path: '/settings', name: 'Settings' },
+  { path: '/settings', name: 'Settings', adminOnly: true },
   { path: '/hotels', name: 'Hotels', module: 'hotels' },
   { path: '/guide', name: 'User Guide' },
-  // Admin-only by design: Team.jsx redirects everyone else.
+  // Admin-only by design, like Settings: Team.jsx redirects everyone else.
   { path: '/team', name: 'Team', adminOnly: true },
   { path: '/customers', name: 'Customers', module: 'customers' },
   { path: '/customers/:id', name: 'Customer Profile', module: 'customers', param: 'customerId' },

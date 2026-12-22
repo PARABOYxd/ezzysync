@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { MessageSquare, Search, User, AlertCircle, PlusCircle, Instagram, Bot, Clock, Pin, PinOff, MoreVertical, MailCheck, Mail } from 'lucide-react';
 import { formatDate, resolveChatDisplayName } from '../../utils/whatsappMessageFormatters';
 import { dueState, STAGE_STYLES } from './workspace/helpers';
@@ -98,6 +98,13 @@ export default function ChatListPanel({
   const [focusPast, setFocusPast] = useState(false);
   const [agentFilter, setAgentFilter] = useState('');
   const [openMenuChatId, setOpenMenuChatId] = useState(null);
+
+  useEffect(() => {
+    if (!openMenuChatId) return undefined;
+    const onKey = (e) => { if (e.key === 'Escape') setOpenMenuChatId(null); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [openMenuChatId]);
 
   const agentOptions = Array.from(
     new Set(

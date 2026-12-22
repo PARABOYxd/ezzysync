@@ -286,7 +286,8 @@ function describeOrderCreationError(err) {
   if (err.statusCode === 401 || err.response?.status === 401 || errDesc === 'Authentication failed') {
     return {
       status: 502,
-      message: 'Razorpay Authentication Failed: Please check your Key ID and Key Secret in Razorpay Dashboard (Settings > API Keys).',
+      // The customer cannot fix our keys; the caller logs the real reason.
+      message: 'Online payment is not available right now. You have not been charged. Please try again later or contact support.',
       code: 'RAZORPAY_AUTH_FAILED',
     };
   }

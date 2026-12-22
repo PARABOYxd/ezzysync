@@ -50,7 +50,8 @@ export default function Sidebar({ open, onClose }) {
     .filter(link => !link.role || link.role === (user?.role || 'ADMIN'))
     .filter(link => !link.module || canRead(link.module));
 
-  const renderSection = (title, links) => (
+  // A member may have no page at all in a section; skip its heading too.
+  const renderSection = (title, links) => links.length > 0 && (
     <div className="space-y-1">
       <h3 className="px-3 text-[10px] font-bold text-slate-400 dark:text-zinc-500 uppercase tracking-widest mb-1.5 mt-4">
         {title}

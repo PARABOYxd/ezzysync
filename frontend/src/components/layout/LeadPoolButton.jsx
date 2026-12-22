@@ -23,8 +23,8 @@ export default function LeadPoolButton() {
   const refreshPoolCount = useCallback(() => {
     if (!canReadLeads) return;
     leadService
-      .getLeadPoolOverview()
-      .then((data) => setPoolCount(Number(data.totalCount || 0)))
+      .getLeadPoolCount()
+      .then(setPoolCount)
       .catch(() => {});
   }, [canReadLeads]);
 
