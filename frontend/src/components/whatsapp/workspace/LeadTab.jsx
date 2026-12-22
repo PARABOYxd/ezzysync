@@ -6,7 +6,7 @@ import { useAuth } from '../../../hooks/useAuth.jsx';
 import { useToast } from '../../../hooks/useToast.jsx';
 import LeadQuickControls from './LeadQuickControls.jsx';
 import AtAGlance from './AtAGlance.jsx';
-import { sectionTitleCls } from './helpers';
+import { chatBooking, sectionTitleCls } from './helpers';
 
 function Detail({ icon: Icon, label, value }) {
   return (
@@ -44,12 +44,10 @@ export default function LeadTab({
   }, [
     leadId, refreshToken, chat.lead_stage, chat.lead_assigned_to, chat.lead_interest,
     chat.customer_name, chat.booking_members, chat.booking_departure, chat.booking_trip,
+    chat.lead_converted_booking_id,
   ]);
 
-  const hasLinkedBooking = Boolean(
-    chat.booking_uuid || chat.formatted_booking_id || chat.booking_trip || chat.lead_converted_booking_id || lead?.convertedBookingId
-  );
-  const bookingCode = chat.formatted_booking_id || lead?.convertedBookingId || chat.lead_converted_booking_id || '';
+  const { linked: hasLinkedBooking, isOther: hasOtherBooking, code: bookingCode } = chatBooking(chat, lead);
 
   return (
     <div className="space-y-5">
@@ -221,7 +219,7 @@ export default function LeadTab({
                     return dep ? new Date(dep).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
                   })()}
                 />
-                {chat.booking_pickup && <Detail icon={MapPin} label="Pickup" value={chat.booking_pickup} />}
+                {hasLinkedBooking && chat.booking_pickup && <Detail icon={MapPin} label="Pickup" value={chat.booking_pickup} />}
                 <Detail icon={FileText} label="Notes" value={lead?.notes} />
               </div>
             )}
@@ -239,6 +237,19 @@ export default function LeadTab({
                 {creatingBooking ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CalendarPlus className="w-3.5 h-3.5" />}
                 Convert to booking
               </button>
+              {hasOtherBooking && (
+                <button
+                  type="button"
+                  onClick={() => onGoToTab?.('trip')}
+                  className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+                >
+                  <span className="truncate">
+                    Customer&apos;s other booking{bookingCode ? `: ${bookingCode}` : ''}
+                    {chat.booking_trip ? ` · ${chat.booking_trip}` : ''}
+                  </span>
+                  <span className="text-[11px] font-bold underline shrink-0">View Trip</span>
+                </button>
+              )}
               {onTransferLead && !chat.pending_transfer_id && !['Won', 'Lost'].includes(chat.lead_stage) && (
                 <button
                   type="button"

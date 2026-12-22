@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, it, expect, beforeEach } from 'vitest';
 import { appRequire, helpers } from './app.mjs';
 
@@ -141,5 +142,91 @@ describe('Booking <-> WhatsApp chat linking', () => {
     });
     expect(newChat.booking_id).toBe(booking2.id);
     expect(newChat.assigned_to).toBe('Rishab Jain');
+  });
+
+  describe('deleting a booking that came from a lead', () => {
+    const { query } = appRequire('../config/db');
+
+    async function convertedLead(t = tenant) {
+      const phone = unique('9').replace(/\D/g, '').slice(0, 10).padEnd(10, '3');
+      const lead = await leadService.createLead(t.tenantId, { customerName: 'Yash Khan', phone, stage: 'Negotiating', interest: 'Kerala 5N/6D' });
+      const chat = await whatsappWebRepo.createChat(t.tenantId, {
+        phone: `91${phone}`, jid: `91${phone}@s.whatsapp.net`, customerName: 'Yash Khan', leadId: lead.id, lastMessage: 'hi', aiEnabled: false,
+      });
+      await leadService.convertToBooking(t.tenantId, lead.leadId, { pricePerPerson: 1000 }, 'Agent');
+      const won = await leadService.getLeadById(t.tenantId, lead.leadId);
+      expect(won.stage).toBe('Won');
+      return { lead: won, chat, phone, bookingId: won.convertedBookingId };
+    }
+
+    it('reopens the lead, notes it, and clears the chat', async () => {
+      const { lead, chat, bookingId } = await convertedLead();
+      await bookingService.softDeleteBooking(tenant.tenantId, bookingId, 'Agent');
+
+      const after = await leadService.getLeadById(tenant.tenantId, lead.leadId);
+      expect(after.stage).toBe('Negotiating');
+      expect(after.convertedBookingId || '').toBe('');
+
+      const ctx = await whatsappWebRepo.getChatWithContext(tenant.tenantId, chat.id);
+      expect(ctx.lead_converted_booking_id).toBeNull();
+      expect(ctx.booking_uuid).toBeNull();
+
+      const { rows } = await query(`SELECT status, created_by FROM follow_up_logs WHERE lead_id = $1 AND note LIKE '%was deleted%'`, [lead.id]);
+      expect(rows).toEqual([{ status: 'done', created_by: 'Agent' }]);
+    });
+
+    it('lets the same lead be converted again', async () => {
+      const { lead, chat, bookingId } = await convertedLead();
+      await bookingService.softDeleteBooking(tenant.tenantId, bookingId, 'Agent');
+      await leadService.convertToBooking(tenant.tenantId, lead.leadId, { pricePerPerson: 2000 }, 'Agent');
+
+      const again = await leadService.getLeadById(tenant.tenantId, lead.leadId);
+      expect(again.stage).toBe('Won');
+      expect(again.convertedBookingId).not.toBe(bookingId);
+      const ctx = await whatsappWebRepo.getChatWithContext(tenant.tenantId, chat.id);
+      expect(ctx.formatted_booking_id).toBe(again.convertedBookingId);
+    });
+
+    it('does not tie the lead back when other fields change in the same delete', async () => {
+      const { lead, bookingId } = await convertedLead();
+      await bookingService.updateBooking(tenant.tenantId, bookingId, { deleted: true, travelStatus: 'Booked', members: 1 }, 'Agent');
+      const after = await leadService.getLeadById(tenant.tenantId, lead.leadId);
+      expect(after.stage).toBe('Negotiating');
+      expect(after.convertedBookingId || '').toBe('');
+    });
+
+    it('leaves the lead alone when the booking is only cancelled', async () => {
+      const { lead, bookingId } = await convertedLead();
+      await bookingService.updateBooking(tenant.tenantId, bookingId, { travelStatus: 'Cancelled' }, 'Agent');
+      const after = await leadService.getLeadById(tenant.tenantId, lead.leadId);
+      expect(after.stage).toBe('Won');
+      expect(after.convertedBookingId).toBe(bookingId);
+    });
+
+    it('never touches another agency\'s lead holding the same booking id', async () => {
+      const { bookingId } = await convertedLead();
+      const other = await createTenant();
+      const { lead: otherLead } = await convertedLead(other);
+      await query('UPDATE leads SET converted_booking_id = $1 WHERE id = $2', [bookingId, otherLead.id]);
+      await bookingService.softDeleteBooking(tenant.tenantId, bookingId, 'Agent');
+      const after = await leadService.getLeadById(other.tenantId, otherLead.leadId);
+      expect(after.stage).toBe('Won');
+      expect(after.convertedBookingId).toBe(bookingId);
+    });
+
+    it('migration 046 frees leads stuck from earlier deletes, and only those', async () => {
+      const stuck = await convertedLead();
+      const fine = await convertedLead();
+      await query('UPDATE bookings SET deleted = TRUE WHERE booking_id = $1', [stuck.bookingId]);
+      const sql = readFileSync(new URL('../migrations/046_release_leads_of_deleted_bookings.sql', import.meta.url), 'utf8');
+      await query(sql);
+
+      const freed = await leadService.getLeadById(tenant.tenantId, stuck.lead.leadId);
+      expect(freed.stage).toBe('Negotiating');
+      expect(freed.convertedBookingId || '').toBe('');
+      const untouched = await leadService.getLeadById(tenant.tenantId, fine.lead.leadId);
+      expect(untouched.stage).toBe('Won');
+      expect(untouched.convertedBookingId).toBe(fine.bookingId);
+    });
   });
 });
