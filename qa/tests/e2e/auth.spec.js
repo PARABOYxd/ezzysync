@@ -34,7 +34,7 @@ test.describe('Authentication', () => {
     const page = await loggedOutPage(browser, testInfo);
     await page.goto('/login');
     await page.getByLabel('Email').fill('not-an-email');
-    await page.getByLabel('Password').fill('whatever123');
+    await page.getByLabel(/^Password/).fill('whatever123');
     await page.getByRole('button', { name: 'Login', exact: true }).click();
     await expect(page.getByText('Enter a valid email address.')).toBeVisible();
   });
@@ -43,7 +43,7 @@ test.describe('Authentication', () => {
     const page = await loggedOutPage(browser, testInfo);
     await page.goto('/login');
     await page.getByLabel('Email').fill(account.email);
-    await page.getByLabel('Password').fill(`${account.password}-wrong`);
+    await page.getByLabel(/^Password/).fill(`${account.password}-wrong`);
     const res = page.waitForResponse((r) => r.url().endsWith('/auth/login'));
     await page.getByRole('button', { name: 'Login', exact: true }).click();
 
@@ -57,7 +57,7 @@ test.describe('Authentication', () => {
     const page = await loggedOutPage(browser, testInfo);
     await page.goto('/login');
     await page.getByLabel('Email').fill(`nobody-${Date.now()}@ezzysync.test`);
-    await page.getByLabel('Password').fill('SomePassword1!');
+    await page.getByLabel(/^Password/).fill('SomePassword1!');
     const res = page.waitForResponse((r) => r.url().endsWith('/auth/login'));
     await page.getByRole('button', { name: 'Login', exact: true }).click();
     expect((await res).status()).toBe(401);

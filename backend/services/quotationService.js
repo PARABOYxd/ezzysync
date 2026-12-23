@@ -293,7 +293,7 @@ async function syncPdfToAi(tenantId, quotationId) {
 
   const canUseAi = await planService.checkFeatureAccess(tenantId, 'canUseAi');
   if (!canUseAi) {
-    const err = new Error('AI PDF extraction requires an active AI plan (Trial, Solo, or Pro).');
+    const err = new Error('AI PDF extraction needs an active plan or trial.');
     err.status = 403;
     throw err;
   }
@@ -301,30 +301,38 @@ async function syncPdfToAi(tenantId, quotationId) {
   const aiUsageService = require('./aiUsageService');
   const allowance = await aiUsageService.tryConsume(tenantId, 'pdf_extract');
   if (!allowance.ok) {
-    const err = new Error(allowance.message || 'Monthly AI action allowance reached.');
-    err.status = 402;
+    const err = new Error(aiUsageService.limitMessage(allowance));
+    err.status = allowance.reason === 'plan' ? 403 : 429;
+    err.code = allowance.reason === 'plan' ? 'FEATURE_LOCKED' : 'AI_LIMIT_REACHED';
     throw err;
   }
 
-  const stored = await r2Service.readStoredBuffer(quotation.brochurePdfUrl);
-  if (!stored?.buffer || stored.buffer.length === 0) {
-    const err = new Error('Saved brochure PDF could not be read from storage. Please upload it again.');
-    err.status = 404;
-    throw err;
-  }
+  // From here on a failure is ours (storage, the model), so the credits go back.
+  let quotationPlan;
+  try {
+    const stored = await r2Service.readStoredBuffer(quotation.brochurePdfUrl);
+    if (!stored?.buffer || stored.buffer.length === 0) {
+      const err = new Error('Saved brochure PDF could not be read from storage. Please upload it again.');
+      err.status = 404;
+      throw err;
+    }
 
-  const aiService = require('./aiService');
-  const quotationPlan = await aiService.extractItineraryFromPdf({
-    file: {
-      buffer: stored.buffer,
-      mimetype: 'application/pdf',
-      originalname: quotation.brochurePdfName || `${quotation.tripName || 'itinerary'}.pdf`,
-    },
-  });
+    const aiService = require('./aiService');
+    quotationPlan = await aiService.extractItineraryFromPdf({
+      file: {
+        buffer: stored.buffer,
+        mimetype: 'application/pdf',
+        originalname: quotation.brochurePdfName || `${quotation.tripName || 'itinerary'}.pdf`,
+      },
+    });
 
-  if (!quotationPlan) {
-    const err = new Error('Could not extract itinerary details from the saved PDF.');
-    err.status = 502;
+    if (!quotationPlan) {
+      const err = new Error('Could not extract itinerary details from the saved PDF.');
+      err.status = 502;
+      throw err;
+    }
+  } catch (err) {
+    await aiUsageService.refund(tenantId, allowance.charge);
     throw err;
   }
 

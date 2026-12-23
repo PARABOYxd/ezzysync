@@ -282,11 +282,14 @@ async function processIncomingWebhook(body) {
           // Zero-token fast-path for a customer's very first plain greeting ("Hi", "Hello").
           const fastGreeting = await aiService.tryFastGreetingReply(tenantId, { phone: from, message: latestText });
           let aiReplyResult = fastGreeting ? { reply: fastGreeting } : null;
+          // What this reply was charged, so a failed generation can give it back.
+          let aiCharge = null;
 
           if (!aiReplyResult) {
             // Spent here, after the burst has been waited out, so a customer
-            // sending three quick messages costs one action, not three.
+            // sending three quick messages costs one credit, not three.
             const allowance = await require('./aiUsageService').tryConsume(tenantId, 'autopilot_reply');
+            aiCharge = allowance.ok ? allowance.charge : null;
             if (!allowance.ok) {
               logger.info({ tenantId, from }, '[WhatsApp Webhook] Monthly AI allowance used up - leaving the chat for a person');
               aiPolicy.release(saved.chat.id);
@@ -432,6 +435,7 @@ async function processIncomingWebhook(body) {
             }
           } catch (aiErr) {
             logger.error({ err: aiErr }, '[WhatsApp Webhook] Error during AI auto-reply processing');
+            if (aiCharge) await require('./aiUsageService').refund(tenantId, aiCharge).catch(() => {});
           } finally {
             aiPolicy.release(saved.chat.id);
             // Broadcast AI typing completed

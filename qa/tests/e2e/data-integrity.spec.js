@@ -180,7 +180,7 @@ test.describe('Data integrity', () => {
     const { booking: stored } = await apiJson(await api.get(`bookings/${booking.bookingId}`), 200);
     const row = rows.find((r) => r[0] === booking.bookingId);
     expect(row, 'booking missing from the export').toBeTruthy();
-    expect(row.slice(1, 7)).toEqual([stored.customerName, stored.email, stored.phone, stored.trip, stored.departure, String(stored.members)]);
+    expect(row.slice(1, 7)).toEqual([stored.customerName, stored.email, `'${stored.phone}`, stored.trip, stored.departure, String(stored.members)]);
     expect(Number(row[7])).toBe(Number(stored.totalAmount));
     expect(Number(row[8])).toBe(Number(stored.paid));
     expect(Number(row[9])).toBe(Number(stored.remaining));

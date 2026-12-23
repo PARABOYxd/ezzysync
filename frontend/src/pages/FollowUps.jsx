@@ -61,6 +61,7 @@ export default function FollowUps() {
   const [doneLoaded, setDoneLoaded] = useState(false);
   const [leads, setLeads] = useState([]);
   const [confirmingBookings, setConfirmingBookings] = useState([]);
+  const [queueTruncated, setQueueTruncated] = useState(false);
   const [loading, setLoading] = useState(true);
   const [retryingId, setRetryingId] = useState(null);
   const completedLoadedKeyRef = useRef('');
@@ -144,10 +145,9 @@ export default function FollowUps() {
     completedLoadedKeyRef.current = '';
     try {
       const todayStart = localStartOfDayIso(0);
-      const [dueItems, leadData, bookingData, completedToday] = await Promise.all([
+      const [dueItems, unscheduled, completedToday] = await Promise.all([
         followUpService.getDueFollowUps({ assignedTo, search, trip: tripFilter, departureFrom, departureTo }),
-        leadService.getLeads({ search, assignedTo, tripName: tripFilter, departureFrom, departureTo, limit: 100 }),
-        bookingService.getBookings({ search, teamMember: assignedTo, trip: tripFilter, departureFrom, departureTo, limit: 100 }),
+        followUpService.getUnscheduled({ assignedTo, search, trip: tripFilter, departureFrom, departureTo }),
         followUpService.getCompletedFollowUps({
           assignedTo,
           search,
@@ -173,11 +173,6 @@ export default function FollowUps() {
           .map((d) => String(d.source_id))
       );
 
-      const activeLeads = (leadData.leads || []).filter(l => 
-        l.stage !== 'Won' && 
-        l.stage !== 'Lost'
-      );
-      
       const committedLeadIds = new Set(dueItems.filter(i => i.source_type === 'lead').map(i => String(i.source_id)));
       
       const hasFutureFollowUp = (lead) => {
@@ -185,7 +180,7 @@ export default function FollowUps() {
         return d !== null && d > 0;
       };
 
-      const nurturing = activeLeads.filter(l => 
+      const nurturing = (unscheduled.leads || []).filter(l => 
         !committedLeadIds.has(String(l.leadId)) && 
         !doneTodayLeadIds.has(String(l.leadId)) &&
         !hasFutureFollowUp(l)
@@ -197,9 +192,6 @@ export default function FollowUps() {
       });
       setLeads(nurturing);
 
-      // Bookings checking for travelStatus === 'Confirming'
-      const activeBookings = (bookingData.bookings || []).filter(b => b.travelStatus === 'Confirming');
-      
       const committedBookingIds = new Set(dueItems.filter(i => i.source_type === 'booking').map(i => String(i.source_id)));
       
       const hasFutureFollowUpBooking = (b) => {
@@ -207,7 +199,7 @@ export default function FollowUps() {
         return d !== null && d > 0;
       };
       
-      const nurturingBookings = activeBookings.filter(b => 
+      const nurturingBookings = (unscheduled.bookings || []).filter(b => 
         !committedBookingIds.has(String(b.bookingId)) && 
         !doneTodayBookingIds.has(String(b.bookingId)) &&
         !hasFutureFollowUpBooking(b)
@@ -218,6 +210,7 @@ export default function FollowUps() {
         return timeA - timeB; // Oldest first
       });
       setConfirmingBookings(nurturingBookings);
+      setQueueTruncated(Boolean(unscheduled.truncated));
     } catch (err) {
       toast.error('Could not load follow-up queues.');
     } finally {
@@ -280,7 +273,7 @@ export default function FollowUps() {
     return diffDays;
   };
 
-  const { rows, tabCounts, allTodayRows } = useMemo(() => {
+  const { rows, tabCounts, allRows } = useMemo(() => {
     // Map future scheduled follow-ups by entity so "Follow-up Done" rows in
     // "All" can display when the next follow-up is scheduled (at most 1 per entity).
     const nextScheduledBySource = new Map();
@@ -502,15 +495,19 @@ export default function FollowUps() {
     }
     const pendingRows = Array.from(pendingByEntity.values());
 
-    // All = Today's complete view (1 row per entity: pending takes precedence, otherwise completed today)
+    // All = everything (1 row per entity): today's pending work, then what was completed today, then upcoming.
     // Preserves initial entity order so updating/marking Done/No Answer never moves rows to the bottom.
-    const allTodayByEntity = new Map(pendingByEntity);
+    const allByEntity = new Map(pendingByEntity);
     for (const r of filteredDone) {
       const k = `${r.sourceType}:${r.sourceId}`;
-      if (!allTodayByEntity.has(k)) allTodayByEntity.set(k, r);
+      if (!allByEntity.has(k)) allByEntity.set(k, r);
+    }
+    for (const r of upcomingRows) {
+      const k = `${r.sourceType}:${r.sourceId}`;
+      if (!allByEntity.has(k)) allByEntity.set(k, r);
     }
     const orderMap = allOrderRef.current;
-    const allTodayRows = Array.from(allTodayByEntity.entries())
+    const allRows = Array.from(allByEntity.entries())
       .map(([key, row], naturalIdx) => ({
         row,
         rank: orderMap.has(key) ? orderMap.get(key) : 1_000_000 + naturalIdx,
@@ -523,18 +520,18 @@ export default function FollowUps() {
     else if (currentSegment === 'new') segmentRows = newLeadRows;
     else if (currentSegment === 'no-action') segmentRows = noActionRows;
     else if (currentSegment === 'upcoming') segmentRows = upcomingRows;
-    else if (currentSegment === 'all') segmentRows = allTodayRows;
+    else if (currentSegment === 'all') segmentRows = allRows;
 
     return {
       rows: segmentRows,
-      allTodayRows,
+      allRows,
       tabCounts: {
         pending: pendingRows.length,
         priority: priorityRows.length,
         new: newLeadRows.length,
         'no-action': noActionRows.length,
         upcoming: upcomingRows.length,
-        all: doneLoaded ? allTodayRows.length : null,
+        all: doneLoaded ? allRows.length : null,
       },
     };
   }, [
@@ -548,13 +545,13 @@ export default function FollowUps() {
 
   useEffect(() => {
     const orderMap = allOrderRef.current;
-    for (const r of allTodayRows) {
+    for (const r of allRows) {
       const key = `${r.sourceType}:${r.sourceId}`;
       if (!orderMap.has(key)) {
         orderMap.set(key, orderMap.size);
       }
     }
-  }, [allTodayRows]);
+  }, [allRows]);
 
   const totalCount = rows.length;
   const totalPages = Math.ceil(totalCount / pageSize) || 1;
@@ -1107,6 +1104,7 @@ export default function FollowUps() {
           <div className="w-40">
             <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wide mb-1">Status</label>
             <Select 
+              aria-label="Follow-up status"
               value={statusFilter} 
               onChange={(e) => setStatusFilter(e.target.value)}
               options={[
@@ -1330,6 +1328,12 @@ export default function FollowUps() {
           <EmptyState title="No follow-ups found" message="All caught up for this filter segment!" />
         )}
       </div>
+
+      {!loading && queueTruncated && (
+        <p className="text-xs text-slate-500 dark:text-zinc-400">
+          This list is very long, so some customers are not shown. Use the filters to narrow it down.
+        </p>
+      )}
 
       {!loading && (
         <Pagination

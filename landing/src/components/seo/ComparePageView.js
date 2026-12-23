@@ -140,7 +140,7 @@ export default function ComparePageView({ page }) {
               <p className="t-label text-ink-600">Start today</p>
               <h2 className="t-h2 mt-6 text-ink-900">Try it with your own inquiries</h2>
               <p className="mt-8 t-lead text-ink-600 max-w-xl">
-                {TRIAL_LABEL}, no credit card. Plans from {PLAN_PRICE_MONTHLY.SOLO}.
+                {TRIAL_LABEL}, no credit card. Plans from {PLAN_PRICE_MONTHLY.STARTER}.
               </p>
               <div className="mt-10 flex flex-wrap gap-3">
                 <Pill href={trialUrl}>Start free trial</Pill>

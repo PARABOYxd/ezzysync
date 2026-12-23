@@ -8,12 +8,12 @@ import { withSeo } from "@/lib/seoOverrides";
 
 export const metadata = withSeo("/refund-policy", {
   title: "Refund & Cancellation Policy — EzzySync",
-  description: "How EzzySync's free trial, monthly billing, cancellation and refunds work: no auto-renewal, no lock-in, and refunds for billing errors on paid plans.",
+  description: "How EzzySync's free trial, monthly and yearly billing, cancellation and refunds work: no auto-renewal, no lock-in, and refunds for billing errors on paid plans.",
   alternates: { canonical: "/refund-policy" },
   robots: { index: true, follow: true },
   openGraph: {
     title: "Refund & Cancellation Policy — EzzySync",
-    description: "How EzzySync's free trial, monthly billing, cancellation and refunds work: no auto-renewal, no lock-in, and refunds for billing errors on paid plans.",
+    description: "How EzzySync's free trial, monthly and yearly billing, cancellation and refunds work: no auto-renewal, no lock-in, and refunds for billing errors on paid plans.",
     url: "https://www.ezzysync.com/refund-policy",
     siteName: "EzzySync",
     locale: "en_US",
@@ -37,7 +37,7 @@ export default function RefundPolicyPage() {
 
           <h2>1. The {TRIAL_LABEL}</h2>
           <p>
-            Every new account gets {TRIAL_DAYS} days of full Agency Growth access, free, with no card required.
+            Every new account gets {TRIAL_DAYS} days of full Growth access, free, with no card required.
             Nothing is charged during the trial and nothing is charged when it ends — there is no card
             on file to charge. If you decide EzzySync isn't for you, simply stop using it; there is
             nothing to cancel and nothing to refund.
@@ -51,8 +51,9 @@ export default function RefundPolicyPage() {
 
           <h2>3. How paid plans are billed</h2>
           <p>
-            Paid plans ({PLAN_PRICE_MONTHLY.SOLO} for Solo Agent, {PLAN_PRICE_MONTHLY.PRO} for Agency
-            Growth) are charged as a single payment through Razorpay for one month of access. We do not
+            Paid plans ({PLAN_PRICE_MONTHLY.STARTER} for Starter, {PLAN_PRICE_MONTHLY.GROWTH} for
+            Growth, plus GST) are charged as a single payment through Razorpay for one month of access,
+            or one year on annual billing. We do not
             store your card and we do not charge you automatically — there is no recurring mandate on
             your account. When you want another month, you pay again from the Profile page.
           </p>

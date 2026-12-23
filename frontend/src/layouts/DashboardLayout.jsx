@@ -7,13 +7,16 @@ import NotificationBell from '../components/layout/NotificationBell.jsx';
 import LeadPoolButton from '../components/layout/LeadPoolButton.jsx';
 import InstallAppButton from '../components/layout/InstallAppButton.jsx';
 import ThemeToggle from '../components/layout/ThemeToggle.jsx';
-import ProductTour from '../components/common/ProductTour.jsx';
-import { Plus, Lock, Check, Crown, Sparkles, X, Compass, Bot } from 'lucide-react';
-import LeadFormDrawer from '../components/lead/LeadFormDrawer.jsx';
+import { Plus, Compass, Bot } from 'lucide-react';
+import MountWhenOpened from '../components/common/MountWhenOpened.jsx';
+import lazyPage from '../utils/lazyPage.js';
+
+// Loaded after first paint: neither is needed to show the page.
+const ProductTour = lazyPage(() => import('../components/common/ProductTour.jsx'));
+const LeadFormDrawer = lazyPage(() => import('../components/lead/LeadFormDrawer.jsx'));
+const PlanPickerModal = lazyPage(() => import('../components/billing/PlanPickerModal.jsx'));
+const AiWalletTopUpModal = lazyPage(() => import('../components/billing/AiWalletTopUpModal.jsx'));
 import { useAuth } from '../hooks/useAuth.jsx';
-import { useToast } from '../hooks/useToast.jsx';
-import { openRazorpayCheckout } from '../services/paymentService';
-import { usePlanCatalog } from '../hooks/usePlanCatalog.js';
 import { usePlanStatus } from '../hooks/usePlanStatus.js';
 import { useTenantWebSocket } from '../hooks/useTenantWebSocket.js';
 import { useMobileViewport, scrollFocusedInputIntoView } from '../hooks/useMobileViewport.js';
@@ -46,14 +49,12 @@ export default function DashboardLayout() {
   const [addOpen, setAddOpen] = useState(false);
   const [paywallOpen, setPaywallOpen] = useState(false);
   const location = useLocation();
-  const { user, logout } = useAuth();
-  const toast = useToast();
-  // The paywall prints whatever the server charges - see
-  // backend/config/planCatalog.js.
-  const { plans, loading: catalogLoading, error: catalogError } = usePlanCatalog();
+  const [walletOpen, setWalletOpen] = useState(false);
+  const [walletReason, setWalletReason] = useState(null);
+  const { logout } = useAuth();
 
   // Whether access has lapsed is the server's answer, not a sum over the JWT.
-  const { isExpired, lapsedPlanId } = usePlanStatus();
+  const { isExpired, lapsedPlanId, refresh: refreshPlan } = usePlanStatus();
 
   const [aiTypingStatus, setAiTypingStatus] = useState(null); // { chatId, customerName, phone }
 
@@ -89,24 +90,17 @@ export default function DashboardLayout() {
     return () => clearTimeout(t);
   }, [aiTypingStatus]);
 
-  const handlePaywallPayment = (planId, planName) => {
-    openRazorpayCheckout({
-      planId,
-      planName,
-      user,
-      onSuccess: (res) => {
-        toast.success(res.message || 'Payment successful! Plan upgraded.');
-        if (res.token && res.user) {
-          localStorage.setItem('hf_token', res.token);
-          localStorage.setItem('hf_user', JSON.stringify(res.user));
-          window.location.reload();
-        }
-      },
-      onError: (err) => {
-        toast.error(typeof err === 'string' ? err : 'Payment could not be completed.');
-      },
-    });
-  };
+  // Any screen can ask for the wallet: the AI meter's "Top up", Profile, and
+  // the API layer when an AI call answers "no credits left".
+  useEffect(() => {
+    const onOpen = (e) => {
+      setWalletReason(e?.detail?.reason || null);
+      setWalletOpen(true);
+      refreshPlan();
+    };
+    window.addEventListener('ai-wallet:open', onOpen);
+    return () => window.removeEventListener('ai-wallet:open', onOpen);
+  }, [refreshPlan]);
 
   return (
     // h-dvh on desktop; visualViewport-pinned fixed box on mobile so software
@@ -175,7 +169,7 @@ export default function DashboardLayout() {
               <span className="leading-snug">
                 {lapsedPlanId
                   ? 'Your subscription has ended. AI features are paused.'
-                  : 'Your 30-day free trial has ended. AI features & automation are paused.'}
+                  : 'Your free trial has ended. AI features & automation are paused.'}
                 {' '}You can continue viewing your Dashboard, Bookings, Leads & Invoices.
               </span>
             </div>
@@ -199,136 +193,53 @@ export default function DashboardLayout() {
           </Suspense>
         </main>
       </div>
-      <LeadFormDrawer open={addOpen} onClose={() => setAddOpen(false)} />
+      <MountWhenOpened open={addOpen}>
+        <LeadFormDrawer open={addOpen} onClose={() => setAddOpen(false)} />
+      </MountWhenOpened>
 
-      {/* Trial Expired Upgrade Modal (Dismissible, opens on Upgrade button click) */}
-      {paywallOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/80 backdrop-blur-md animate-in fade-in duration-200">
-          <div className="bg-white dark:bg-zinc-950 rounded-2xl border border-slate-200 dark:border-zinc-800 shadow-2xl w-full max-w-3xl overflow-hidden flex flex-col max-h-[95vh] relative">
-            {/* Modal Close Button */}
+      {/* Plan expired: the same plan picker as Profile, dismissible so the
+          read-only workspace stays usable. */}
+      <MountWhenOpened open={paywallOpen}>
+      <PlanPickerModal
+        open={paywallOpen}
+        onClose={() => setPaywallOpen(false)}
+        title={lapsedPlanId ? 'Your subscription has ended' : 'Your free trial has ended'}
+        subtitle={
+          lapsedPlanId
+            ? 'Renew to turn AI replies, automation and team features back on.'
+            : 'Pick a plan to keep AI replies, automation and your team working.'
+        }
+        footer={
+          <div className="flex items-center gap-3">
             <button
               type="button"
               onClick={() => setPaywallOpen(false)}
-              className="absolute top-4 right-4 z-20 p-2 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-800 transition cursor-pointer"
-              title="Close modal"
+              className="text-xs font-semibold text-slate-600 dark:text-zinc-300 hover:underline cursor-pointer"
             >
-              <X size={18} />
+              Continue to Dashboard
             </button>
-
-            {/* Header */}
-            <div className="p-6 text-center border-b border-slate-100 dark:border-zinc-800 bg-gradient-to-b from-orange-50/50 to-transparent dark:from-orange-950/20">
-              <div className="w-12 h-12 rounded-2xl bg-[#F97316]/10 text-[#F97316] flex items-center justify-center mx-auto mb-3">
-                <Lock size={26} />
-              </div>
-              <h2 className="text-xl font-bold text-slate-900 dark:text-zinc-100 tracking-tight">
-                {lapsedPlanId ? 'Your Subscription Has Ended' : 'Upgrade to Unlock 24x7 AI & Growth Features'}
-              </h2>
-              <p className="text-xs text-slate-500 dark:text-zinc-400 mt-1 max-w-md mx-auto">
-                {lapsedPlanId
-                  ? 'Renew below to re-enable AI features, automated WhatsApp replies, and team collaboration.'
-                  : 'Upgrade to keep AI features, automated WhatsApp replies, and team growth features active.'}
-              </p>
-            </div>
-
-            {/* Plans Grid - prices and features come from the server */}
-            {catalogError && (
-              <div className="p-6 text-center text-sm text-rose-600 dark:text-rose-400">
-                {catalogError} Please refresh the page, or contact support to renew.
-              </div>
-            )}
-
-            {catalogLoading && (
-              <div className="p-6 grid grid-cols-1 sm:grid-cols-2 gap-4">
-                {[0, 1].map((i) => (
-                  <div
-                    key={i}
-                    className="h-52 rounded-2xl border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-900/50 animate-pulse"
-                  />
-                ))}
-              </div>
-            )}
-
-            {!catalogLoading && !catalogError && (
-              <div className="p-6 grid grid-cols-1 sm:grid-cols-2 gap-4 overflow-y-auto">
-                {plans
-                  .filter((plan) => plan.purchasable)
-                  .map((plan) => (
-                    <div
-                      key={plan.id}
-                      className={`p-5 rounded-2xl flex flex-col justify-between relative ${
-                        plan.highlight
-                          ? 'border-2 border-[#F97316] bg-white dark:bg-zinc-900/90 shadow-lg'
-                          : 'border border-slate-200 dark:border-zinc-800 bg-slate-50/50 dark:bg-zinc-900/50'
-                      }`}
-                    >
-                      {plan.highlight && (
-                        <span className="absolute -top-3 left-1/2 -translate-x-1/2 bg-[#F97316] text-white text-[9px] uppercase tracking-widest font-black py-0.5 px-3 rounded-full shadow-xs">
-                          Recommended
-                        </span>
-                      )}
-                      <div className="space-y-3">
-                        <div className="flex items-center justify-between">
-                          <h3 className="font-bold text-slate-900 dark:text-zinc-100 text-sm">{plan.name}</h3>
-                          <span className="text-xs font-black text-slate-900 dark:text-zinc-100">
-                            {plan.priceLabel} /{plan.period === 'month' ? 'mo' : plan.period}
-                          </span>
-                        </div>
-                        {/* The paywall is a decision screen, not a spec sheet -
-                            the first few lines are enough to choose between the
-                            two plans, and the full list is on the Profile page. */}
-                        <ul className="space-y-1.5 text-xs text-slate-600 dark:text-zinc-300">
-                          {plan.features
-                            .filter((f) => f.included)
-                            .slice(0, 3)
-                            .map((feature) => (
-                              <li key={feature.label} className="flex gap-2 items-center">
-                                <Check className="w-3.5 h-3.5 text-emerald-500" /> {feature.label}
-                              </li>
-                            ))}
-                        </ul>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => handlePaywallPayment(plan.id, plan.name)}
-                        className={`mt-5 w-full py-2.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
-                          plan.highlight
-                            ? 'bg-[#F97316] hover:bg-[#EA580C] text-white shadow-md'
-                            : 'border border-slate-300 dark:border-zinc-700 hover:bg-white dark:hover:bg-zinc-800 text-slate-800 dark:text-zinc-200'
-                        }`}
-                      >
-                        {lapsedPlanId === plan.id ? 'Renew' : 'Pay & Activate'} {plan.name} ({plan.priceLabel})
-                      </button>
-                    </div>
-                  ))}
-              </div>
-            )}
-
-            {/* Footer */}
-            <div className="p-4 border-t border-slate-100 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-900/50 flex items-center justify-between">
-              <span className="text-xs text-slate-500">Need help or a custom quote? Contact support.</span>
-              <div className="flex items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => setPaywallOpen(false)}
-                  className="text-xs font-semibold text-slate-600 dark:text-zinc-300 hover:underline cursor-pointer"
-                >
-                  Continue to Dashboard
-                </button>
-                <button
-                  type="button"
-                  onClick={logout}
-                  className="text-xs font-semibold text-rose-600 hover:text-rose-700 transition cursor-pointer"
-                >
-                  Sign Out
-                </button>
-              </div>
-            </div>
+            <button
+              type="button"
+              onClick={logout}
+              className="text-xs font-semibold text-rose-600 hover:text-rose-700 transition cursor-pointer"
+            >
+              Sign Out
+            </button>
           </div>
-        </div>
-      )}
+        }
+      />
+      </MountWhenOpened>
+
+      {/* AI Wallet top-up: opened by any "Top up" link, and automatically when
+          an AI request comes back 429 AI_LIMIT_REACHED (services/api.js). */}
+      <MountWhenOpened open={walletOpen}>
+        <AiWalletTopUpModal open={walletOpen} reason={walletReason} onClose={() => setWalletOpen(false)} />
+      </MountWhenOpened>
 
       {/* Interactive App Onboarding & Product Tour */}
-      <ProductTour />
+      <Suspense fallback={null}>
+        <ProductTour />
+      </Suspense>
     </div>
   );
 }

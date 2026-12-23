@@ -66,7 +66,7 @@ const blogPosts = [
         </div>
         <div className="bg-slate-900 text-white rounded-lg p-2 flex items-center justify-between mt-auto z-10">
           <span className="text-[9px] font-bold">Built for Indian Travel Operators</span>
-          <span className="text-[9px] font-bold text-orange-400">{PLAN_PRICE_LABEL.SOLO}/mo</span>
+          <span className="text-[9px] font-bold text-orange-400">{PLAN_PRICE_LABEL.STARTER}/mo</span>
         </div>
       </div>
     )

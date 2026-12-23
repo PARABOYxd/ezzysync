@@ -46,6 +46,7 @@ router.post('/import', requirePermission('leads', 'create'), importCtrl.run);
 router.get('/', requirePermission('leads', 'read'), ctrl.list);
 router.get('/export/csv', requirePermission('leads', 'read'), ctrl.exportCSV);
 router.get('/pool', requirePermission('leads', 'read'), ctrl.listPool);
+router.get('/pool/count', requirePermission('leads', 'read'), ctrl.poolCount);
 router.get('/transfer-candidates', requirePermission('leads', 'read'), ctrl.listTransferCandidates);
 router.get('/not-a-lead', requirePermission('leads', 'read'), ctrl.listNotALeads);
 router.get('/pipeline', requirePermission('leads', 'read'), ctrl.pipeline);

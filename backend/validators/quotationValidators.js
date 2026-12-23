@@ -1,4 +1,5 @@
 const { body } = require('express-validator');
+const { isValidPhone } = require('./phone');
 
 // customerName intentionally has no format check here - quotations are
 // built as Drafts before all client details are known, and the repository
@@ -7,7 +8,7 @@ const { body } = require('express-validator');
 const quotationValidators = [
   body('tripName').notEmpty().withMessage('Trip / package name is required.'),
   body('email').optional({ checkFalsy: true }).isEmail().withMessage('A valid email is required.'),
-  body('phone').optional({ checkFalsy: true }).matches(/^[0-9+\-\s()]{7,15}$/).withMessage('A valid phone number is required.'),
+  body('phone').optional({ checkFalsy: true }).custom(isValidPhone).withMessage('A valid phone number is required.'),
   body('priceQuote').optional().isFloat({ min: 0 }).withMessage('Price quote must be a positive number.'),
   body('sharePreference').optional().isIn(['uploaded_pdf', 'crm_pdf', 'crm_link']).withMessage('Invalid WhatsApp share preference.'),
 ];

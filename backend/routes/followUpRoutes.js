@@ -7,6 +7,7 @@ const router = express.Router();
 router.use(requireAuth);
 
 router.get('/', requirePermission('followUps', 'read'), ctrl.list);
+router.get('/unscheduled', requirePermission('followUps', 'read'), ctrl.listUnscheduled);
 router.get('/completed', requirePermission('followUps', 'read'), ctrl.listCompleted);
 router.patch('/:id/done', requirePermission('followUps', 'update'), ctrl.markDone);
 router.patch('/:id/reschedule', requirePermission('followUps', 'update'), ctrl.reschedule);

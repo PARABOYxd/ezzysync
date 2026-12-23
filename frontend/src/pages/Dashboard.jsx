@@ -8,13 +8,16 @@ import StatCard from '../components/dashboard/StatCard.jsx';
 import RecentBookingsTable from '../components/dashboard/RecentBookingsTable.jsx';
 import UpcomingDepartures from '../components/dashboard/UpcomingDepartures.jsx';
 import { SkeletonCard } from '../components/common/Skeleton.jsx';
-import BookingFormDrawer from '../components/booking/BookingFormDrawer.jsx';
+import MountWhenOpened from '../components/common/MountWhenOpened.jsx';
+import lazyPage from '../utils/lazyPage.js';
 import * as dashboardService from '../services/dashboardService';
 import { getUsers } from '../services/userService';
 import { formatCurrency } from '../utils/formatters';
 import { useToast } from '../hooks/useToast.jsx';
 import { useAuth } from '../hooks/useAuth.jsx';
 import { useTenantWebSocket } from '../hooks/useTenantWebSocket';
+
+const BookingFormDrawer = lazyPage(() => import('../components/booking/BookingFormDrawer.jsx'));
 
 function BookingVolumeChart({ monthWise }) {
   const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -291,8 +294,10 @@ export default function Dashboard() {
           .catch(() => {});
       }
     }
+    // Not `user` itself: the session check swaps in an equal copy just after
+    // the page opens, and that used to load everything a second time.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user]);
+  }, [user?.tenantId, user?.email, user?.role, user?.permissions?.billing?.read]);
 
   const handleMemberChange = (memberName) => {
     setSelectedMember(memberName);
@@ -519,7 +524,7 @@ export default function Dashboard() {
             </h3>
             {data?.recentBookings?.length > 0 && (
               <span className="text-[11px] font-bold text-slate-500 dark:text-zinc-400 bg-slate-100 dark:bg-zinc-800 px-2 py-0.5 rounded-full">
-                {data.recentBookings.length} total
+                {data.stats.totalBookings} total
               </span>
             )}
           </div>
@@ -536,14 +541,14 @@ export default function Dashboard() {
             </h3>
             {data?.upcomingDepartures?.length > 0 && (
               <span className="text-[11px] font-bold text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/30 px-2 py-0.5 rounded-full">
-                {data.upcomingDepartures.length} trips
+                {data.stats.upcomingTrips} trips
               </span>
             )}
           </div>
           <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
             {loading
               ? <div className="skeleton h-40 rounded-xl mt-3" />
-              : <UpcomingDepartures departures={data?.upcomingDepartures || []} />}
+              : <UpcomingDepartures departures={data?.upcomingDepartures || []} total={data?.stats.upcomingTrips} />}
           </div>
         </div>
       </div>
@@ -566,7 +571,9 @@ export default function Dashboard() {
         </div>
       </div>
 
-      <BookingFormDrawer open={addOpen} onClose={() => setAddOpen(false)} onSaved={() => load(selectedMember)} />
+      <MountWhenOpened open={addOpen}>
+        <BookingFormDrawer open={addOpen} onClose={() => setAddOpen(false)} onSaved={() => load(selectedMember)} />
+      </MountWhenOpened>
     </div>
   );
 }

@@ -33,6 +33,7 @@ import {
   User,
 } from 'lucide-react';
 import api, { CRM_LOGIN_URL } from '../api';
+import { TRIAL_DAYS, planOptions } from '../utils/plans';
 
 export default function AccessRequestsTab({ onApproved }) {
   const [requests, setRequests] = useState([]);
@@ -74,7 +75,7 @@ export default function AccessRequestsTab({ onApproved }) {
   const [approveModalOpen, setApproveModalOpen] = useState(false);
   const [approveForm, setApproveForm] = useState({
     planId: 'FREE',
-    trialDays: 30,
+    trialDays: TRIAL_DAYS,
     customPassword: '',
     adminNotes: '',
     overrideVerification: false,
@@ -287,7 +288,7 @@ export default function AccessRequestsTab({ onApproved }) {
     const autoPass = `Ezzy@${Math.floor(1000 + Math.random() * 9000)}`;
     setApproveForm({
       planId: 'FREE',
-      trialDays: 30,
+      trialDays: TRIAL_DAYS,
       customPassword: autoPass,
       adminNotes: lead.admin_notes || 'Verified and approved by EzzySync Super Admin',
       overrideVerification: false,
@@ -1923,9 +1924,9 @@ export default function AccessRequestsTab({ onApproved }) {
                       onChange={(e) => setApproveForm({ ...approveForm, planId: e.target.value })}
                       className="w-full px-3 py-2 bg-slate-50 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 rounded-xl text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-amber-500"
                     >
-                      <option value="FREE">Free Trial (Default)</option>
-                      <option value="SOLO">Solo Plan (Paid)</option>
-                      <option value="PRO">Pro Plan (Paid)</option>
+                      {planOptions('FREE').map((o) => (
+                        <option key={o.value} value={o.value}>{o.label}</option>
+                      ))}
                     </select>
                   </div>
                   <div>

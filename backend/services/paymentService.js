@@ -1,4 +1,3 @@
-const Razorpay = require('razorpay');
 const crypto = require('crypto');
 const env = require('../config/env');
 const planRepository = require('../repositories/planRepository');
@@ -6,16 +5,19 @@ const userRepository = require('../repositories/userRepository');
 const paymentRepository = require('../repositories/paymentRepository');
 const tokenService = require('./tokenService');
 const logger = require('../utils/logger').child({ module: 'payments' });
-const { getPlanPricePaise, getPurchasablePlanIds, getPlanRank } = require('../config/planCatalog');
+const razorpayClient = require('./razorpayClient');
+const { pool } = require('../config/db');
+const {
+  getPlanPricePaise,
+  getPurchasablePlanIds,
+  getPlanRank,
+  findPlan,
+  canBuyPlan,
+  withGst,
+  BILLING_CYCLES,
+} = require('../config/planCatalog');
 const planService = require('./planService');
 const { ValidationError, ConflictError } = require('../errors/AppError');
-
-function getRazorpayInstance() {
-  return new Razorpay({
-    key_id: env.razorpayKeyId,
-    key_secret: env.razorpayKeySecret,
-  });
-}
 
 /**
  * Opens a Razorpay order for one of the plans in the catalog.
@@ -32,14 +34,28 @@ function getRazorpayInstance() {
  * prints its prices from, so the number on the button and the number on the
  * card cannot disagree.
  */
-async function createSubscriptionOrder(tenantId, userId, planId) {
+async function createSubscriptionOrder(tenantId, userId, planId, billingCycle = 'month') {
   const finalPlan = typeof planId === 'string' ? planId.trim().toUpperCase() : '';
-  const amount = getPlanPricePaise(finalPlan);
+  const cycle = typeof billingCycle === 'string' && billingCycle ? billingCycle.trim().toLowerCase() : 'month';
 
-  if (amount === null) {
+  if (!BILLING_CYCLES.includes(cycle)) {
+    throw new ValidationError('Choose monthly or yearly billing.');
+  }
+
+  const current = await planService.getTenantPlanLimits(tenantId);
+
+  // Legacy plans (Solo, the old Agency Growth) are no longer sold, but a
+  // tenant already on one keeps renewing it at the price they signed up for.
+  const plan = findPlan(finalPlan);
+  if (!plan || plan.priceInPaise === null || !canBuyPlan(finalPlan, { currentPlanId: current.id, lapsedPlanId: current.lapsedPlanId })) {
     throw new ValidationError(
       `Choose a plan to continue. Available plans: ${getPurchasablePlanIds().join(', ')}.`
     );
+  }
+
+  const basePaise = getPlanPricePaise(finalPlan, cycle);
+  if (basePaise === null) {
+    throw new ValidationError(`${plan.name} is billed monthly only.`);
   }
 
   // A cheaper plan must not quietly replace a better one that is still
@@ -52,43 +68,50 @@ async function createSubscriptionOrder(tenantId, userId, planId) {
   // are not going to make. An expired plan is not blocked: at that point the
   // tenant is genuinely choosing again, and picking the cheaper plan is a
   // decision rather than an accident.
-  const current = await planService.getTenantPlanLimits(tenantId);
   if (!current.isExpired && getPlanRank(current.id) > getPlanRank(finalPlan)) {
     throw new ConflictError(
       `You're already on ${current.name}, which includes more than this plan. ` +
         `Switching down would remove features you are currently using, so we don't do it automatically — ` +
-        `email support@ezzysync.com and we'll move you across at the end of your paid month.`
+        `email support@ezzysync.com and we'll move you across at the end of your paid period.`
     );
   }
 
-  const receipt = `sub_${finalPlan.toLowerCase()}_${tenantId.substring(0, 8)}_${Date.now()}`;
+  // Prices are before tax; Razorpay is charged price + 18% GST.
+  const { base, gst, total } = withGst(basePaise);
+  const receipt = `sub_${finalPlan.toLowerCase()}_${cycle}_${tenantId.substring(0, 8)}_${Date.now()}`;
 
-  const razorpay = getRazorpayInstance();
-  const order = await razorpay.orders.create({
-    amount,
-    currency: 'INR',
+  const order = await razorpayClient.createOrder({
+    amount: total,
     receipt,
     notes: {
       tenantId,
       userId: userId || '',
       planId: finalPlan,
+      billingCycle: cycle,
+      kind: 'subscription',
     },
   });
 
-  // Record order in payments table
   await paymentRepository.createPaymentRecord({
     tenantId,
     userId,
     orderId: order.id,
     planId: finalPlan,
-    amount,
+    amount: total,
     currency: 'INR',
+    kind: 'subscription',
+    billingCycle: cycle,
+    baseAmount: base,
+    gstAmount: gst,
   });
 
   return {
     ...order,
     key_id: env.razorpayKeyId,
     planId: finalPlan,
+    billingCycle: cycle,
+    baseAmount: base,
+    gstAmount: gst,
   };
 }
 
@@ -135,9 +158,21 @@ function verifyWebhookSignature(rawBody, signature, webhookSecret) {
  */
 async function completePaymentAndUpgrade({ tenantId, userId, orderId, paymentId, signature, planId = null, rawResponse = null }) {
   const paidOrder = orderId ? await paymentRepository.findPaymentByOrderId(orderId) : null;
-  const finalPlan = paidOrder?.plan_id || planId;
 
-  if (!finalPlan || getPlanPricePaise(finalPlan) === null) {
+  // An order belongs to the tenant that opened it. Verify is called with the
+  // caller's own tenant, so a mismatch means someone is replaying another
+  // agency's payment - refuse rather than move either tenant.
+  if (paidOrder && paidOrder.tenant_id !== tenantId) {
+    throw new ValidationError('That payment could not be matched to your account. Please contact support.');
+  }
+  if (paidOrder && paidOrder.kind && paidOrder.kind !== 'subscription') {
+    throw new ValidationError('That payment is not a plan purchase.');
+  }
+
+  const finalPlan = paidOrder?.plan_id || planId;
+  const cycle = paidOrder?.billing_cycle || 'month';
+
+  if (!finalPlan || getPlanPricePaise(finalPlan, cycle) === null) {
     throw new ValidationError('That payment could not be matched to a plan. Please contact support.');
   }
 
@@ -147,7 +182,24 @@ async function completePaymentAndUpgrade({ tenantId, userId, orderId, paymentId,
   // still recorded; the better plan simply stays, and this logs loudly so the
   // difference can be refunded or credited by hand.
   const existing = await planService.getTenantPlanLimits(tenantId);
-  if (!existing.isExpired && getPlanRank(existing.id) > getPlanRank(finalPlan)) {
+  const alreadyCaptured = paidOrder?.status === 'captured';
+
+  if (paidOrder?.status === 'refunded') {
+    throw new ValidationError('That payment was refunded, so it cannot be applied. Please contact support.');
+  }
+
+  // The other caller (verify or webhook) got here first. If it left a better
+  // plan in place, say so - do not report a plan the tenant is not on.
+  if (alreadyCaptured && !existing.isExpired && existing.id !== finalPlan) {
+    return {
+      unchanged: true,
+      message:
+        `Payment received. You are on ${existing.name}. ` +
+        `If that is not what you expected, email support@ezzysync.com.`,
+    };
+  }
+  if (!alreadyCaptured && !existing.isExpired && getPlanRank(existing.id) > getPlanRank(finalPlan)) {
+    if (orderId) await paymentRepository.markCapturedOnce({ orderId, paymentId, signature, rawResponse });
     logger.error(
       { tenantId, paidPlan: finalPlan, currentPlan: existing.id, orderId, paymentId },
       'Payment for a lower plan arrived while a better plan was active - plan left unchanged, needs manual resolution'
@@ -160,20 +212,37 @@ async function completePaymentAndUpgrade({ tenantId, userId, orderId, paymentId,
     };
   }
 
-  // 1. Update payments table
+  // Apply the purchase once. Whoever captures the order first (verify or the
+  // webhook) moves the plan; the other one only reads the result back.
   if (orderId) {
-    await paymentRepository.updatePaymentSuccess({
-      orderId,
-      paymentId,
-      signature,
-      rawResponse,
-    });
+    // Capture and plan change commit together: if the plan write fails, the
+    // order stays uncaptured and Razorpay's webhook retry applies it again,
+    // instead of finding it "already captured" and skipping the plan.
+    const client = await pool.connect();
+    let captured = null;
+    try {
+      await client.query('BEGIN');
+      captured = await paymentRepository.markCapturedOnce({ orderId, paymentId, signature, rawResponse }, client);
+      if (captured) {
+        await planRepository.setTenantPlan(tenantId, finalPlan, cycle, client);
+      }
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
+    if (!captured && !paidOrder) {
+      // No order row at all: nothing was charged through us.
+      throw new ValidationError('That payment could not be matched to a plan. Please contact support.');
+    }
+  } else {
+    // Manual upgrade path (upgradeTenantPlan) with no Razorpay order.
+    await planRepository.setTenantPlan(tenantId, finalPlan, cycle);
   }
 
-  // 2. Set tenant plan in DB
-  await planRepository.setTenantPlan(tenantId, finalPlan);
-
-  // 3. Fetch fresh user & mint updated token
+  // Fetch fresh user & mint updated token
   const userRow = userId ? await userRepository.findUserWithTenantById(userId) : await userRepository.findUserById(tenantId);
   if (!userRow) return null;
 
@@ -188,7 +257,13 @@ async function completePaymentAndUpgrade({ tenantId, userId, orderId, paymentId,
     planId: userRow.plan_id || finalPlan,
   };
 
-  return { user, token: tokenService.signAccessToken(user) };
+  return {
+    user,
+    token: tokenService.signAccessToken(user),
+    planId: finalPlan,
+    planName: findPlan(finalPlan)?.name || finalPlan,
+    billingCycle: cycle,
+  };
 }
 
 /**
@@ -211,7 +286,8 @@ function describeOrderCreationError(err) {
   if (err.statusCode === 401 || err.response?.status === 401 || errDesc === 'Authentication failed') {
     return {
       status: 502,
-      message: 'Razorpay Authentication Failed: Please check your Key ID and Key Secret in Razorpay Dashboard (Settings > API Keys).',
+      // The customer cannot fix our keys; the caller logs the real reason.
+      message: 'Online payment is not available right now. You have not been charged. Please try again later or contact support.',
       code: 'RAZORPAY_AUTH_FAILED',
     };
   }
@@ -237,6 +313,16 @@ async function processWebhookEvent({ event, payload, rawResponse }) {
 
     if (orderId) {
       const existing = await paymentRepository.findPaymentByOrderId(orderId);
+      if (existing && existing.kind === 'ai_wallet') {
+        const aiWalletService = require('./aiWalletService');
+        const result = await aiWalletService.completeTopUp({
+          tenantId: existing.tenant_id,
+          orderId,
+          paymentId,
+          rawResponse,
+        });
+        return { orderId, tenantId: existing.tenant_id, walletCredited: result.credited };
+      }
       if (existing) {
         await completePaymentAndUpgrade({
           tenantId: existing.tenant_id,
@@ -269,7 +355,19 @@ async function processWebhookEvent({ event, payload, rawResponse }) {
     const refundEntity = payload?.refund?.entity;
     const paymentId = refundEntity?.payment_id;
     if (paymentId) {
-      await paymentRepository.updatePaymentStatusByPaymentId(paymentId, 'refunded', rawResponse);
+      const refunded = await paymentRepository.updatePaymentStatusByPaymentId(paymentId, 'refunded', rawResponse);
+      if (refunded?.kind === 'ai_wallet') {
+        // Take back the credits that payment bought (whatever is left of them).
+        const aiWalletService = require('./aiWalletService');
+        const reversal = await aiWalletService.reverseTopUp(refunded);
+        return { paymentId, walletReversed: reversal.removed };
+      }
+      if (refunded) {
+        logger.warn(
+          { tenantId: refunded.tenant_id, orderId: refunded.order_id, planId: refunded.plan_id },
+          'Subscription payment refunded - plan left as is, review manually'
+        );
+      }
     }
     return { paymentId };
   }

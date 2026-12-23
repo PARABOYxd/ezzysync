@@ -30,8 +30,8 @@ test.describe('Billing & Dashboard numbers', () => {
 
   test.beforeAll(async ({ api }) => {
     const before = await getDashboard(api);
-    const a = await createBooking(api, { members: 2, pricePerPerson: 15000, teamMember: 'QA Agent A' }); // 30,000
-    const b = await createBooking(api, { members: 1, pricePerPerson: 12000, teamMember: 'QA Agent B', departure: '2027-03-10' }); // 12,000, next year
+    const a = await createBooking(api, { members: 2, pricePerPerson: 15000, teamMember: 'QA Agent A', departure: `${new Date().getFullYear()}-12-31` }); // 30,000
+    const b = await createBooking(api, { members: 1, pricePerPerson: 12000, teamMember: 'QA Agent B', departure: `${new Date().getFullYear() + 1}-03-10` }); // 12,000, next year
     const c = await createBooking(api, { members: 1, pricePerPerson: 50000 }); // cancelled below
     await cancelBooking(api, c.bookingId);
     seeded = { before: before.stats, a, b, c, activeRevenue: 42000 };
@@ -142,7 +142,7 @@ test.describe('Billing & Dashboard numbers', () => {
 
   test('UI: Departure Year filter narrows to trips departing that year', async ({ page }) => {
     await page.goto('/billing');
-    await yearSelect(page).selectOption('2027');
+    await yearSelect(page).selectOption(String(new Date().getFullYear() + 1));
     await expect(stat(page, 'Gross Revenue')).toHaveText(inr(12000));
     await expect(page.getByRole('link', { name: seeded.b.trip })).toBeVisible();
     await expect(page.getByRole('link', { name: seeded.a.trip })).toHaveCount(0);

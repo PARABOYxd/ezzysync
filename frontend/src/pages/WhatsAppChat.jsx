@@ -61,6 +61,9 @@ export default function WhatsAppChat() {
   const toast = useToast();
   // Needed to tell this agent's own messages apart from a colleague's.
   const { user } = useAuth();
+  // Settings is an admin page, so a member sees the status without the link.
+  const canOpenSettings = (user?.role || 'ADMIN') === 'ADMIN';
+  const MasterAiTag = canOpenSettings ? Link : 'div';
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -1417,9 +1420,9 @@ export default function WhatsAppChat() {
 
         {/* Right: Master AI Status (Read-only status with link to Settings) */}
         <div className="flex items-center gap-1.5 shrink-0">
-          <Link
-            to="/settings"
-            title="Master AI default for new chats. Click to manage in Settings."
+          <MasterAiTag
+            {...(canOpenSettings ? { to: '/settings' } : {})}
+            title={canOpenSettings ? 'Master AI default for new chats. Click to manage in Settings.' : 'Master AI default for new chats, set by your admin.'}
             className="flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg bg-slate-50 dark:bg-slate-800/80 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 transition"
           >
             <Bot className={`w-3.5 h-3.5 ${session.aiAutopilotEnabled ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-400'}`} />
@@ -1433,7 +1436,7 @@ export default function WhatsAppChat() {
             >
               {session.aiAutopilotEnabled ? 'ON' : 'OFF'}
             </span>
-          </Link>
+          </MasterAiTag>
         </div>
       </div>
 

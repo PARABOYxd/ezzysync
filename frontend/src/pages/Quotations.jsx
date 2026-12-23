@@ -108,19 +108,13 @@ export default function Quotations() {
   };
 
   const [downloadingId, setDownloadingId] = useState(null);
-  const { user } = useAuth();
   const { isExpired, isTrial, plan, limits, usage: planUsage, refresh: refreshPlan } = usePlanStatus();
 
   const hasServerQuota = limits?.maxPdfDownloads !== undefined && limits?.maxPdfDownloads !== null;
+  // Any live plan or trial: the server's plan status decides, not a list of
+  // plan ids that goes stale whenever a plan is added.
   const isPaidPlan = Boolean(
-    !isExpired &&
-    (isTrial ||
-      user?.planId === 'SOLO' ||
-      user?.planId === 'PRO' ||
-      user?.planId === 'PRO_ACTIVE' ||
-      user?.isSubscribed ||
-      (plan?.id && plan.id !== 'FREE' && plan.id !== 'EXPIRED') ||
-      limits?.canUseAi)
+    !isExpired && (isTrial || (plan?.id && plan.id !== 'FREE' && plan.id !== 'EXPIRED') || limits?.canUseAi)
   );
   const pdfLimit = hasServerQuota ? Number(limits.maxPdfDownloads) : (isPaidPlan ? null : 0);
   const pdfUsed = Number(planUsage?.pdfDownloads ?? 0);
@@ -128,7 +122,7 @@ export default function Quotations() {
 
   const handleDownloadPdf = async (q) => {
     if (pdfLocked) {
-      toast.error('Branded Itinerary PDF downloads require an active Solo or Pro plan.');
+      toast.error('Branded itinerary PDF downloads need an active plan.');
       return;
     }
     if (pdfLimit !== null && pdfLimit > 0 && pdfUsed >= pdfLimit) {
@@ -328,7 +322,7 @@ export default function Quotations() {
                       className={`${iconBtn} ${pdfLocked ? 'opacity-60' : ''}`}
                       title={
                         pdfLocked
-                          ? 'PDF Download is locked on Free plan — upgrade to Solo or Pro'
+                          ? 'PDF download needs an active plan'
                           : pdfLimit === null
                             ? 'Download Branded Itinerary PDF'
                             : `Download Branded Itinerary PDF (${pdfUsed}/${pdfLimit === -1 ? '∞' : pdfLimit} used)`

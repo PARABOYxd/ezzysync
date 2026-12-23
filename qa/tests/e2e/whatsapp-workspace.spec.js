@@ -26,12 +26,12 @@ test.afterEach(() => {
   expect(sends, 'the workspace sent a WhatsApp message').toEqual([]);
 });
 
-const chatItem = (page, name) => page.locator('button:has(h4)', { has: page.locator(`h4:text-is("${name}")`) });
+const chatItem = (page, name) => page.locator('[role="button"]:has(h4)', { has: page.locator(`h4 :text-is("${name}")`) });
 const filterTab = (page, label) => page.getByRole('tablist', { name: 'Chat filters' }).getByRole('tab', { name: new RegExp(`^${label}`) });
 const wsTab = (page, label) => page.getByRole('tablist', { name: 'Customer details' }).getByRole('tab', { name: new RegExp(`^${label}`) });
 const panel = (page) => page.locator('#ws-panel');
 const headerStage = (page) => page.locator('select[title="Lead stage"]:visible');
-const headerOwner = (page) => page.locator('select[title="Who owns this lead"]:visible');
+const headerOwner = (page) => page.locator('select[title="Assigned team member"]:visible');
 
 async function openChat(page, name) {
   await page.goto('/whatsapp-chat');
@@ -76,7 +76,7 @@ test.describe('WhatsApp workspace', () => {
     await page.goto('/whatsapp-chat');
     const item = chatItem(page, name);
     await expect(item).toContainText('New');
-    await expect(item).toContainText('Due today');
+    await expect(item).toContainText('Due');
     await expect(item).toContainText('Goa 4N/5D QA trip');
 
     await expect(filterTab(page, 'Due')).toContainText('1');
@@ -88,7 +88,7 @@ test.describe('WhatsApp workspace', () => {
 
     // A queue with nothing in it says so, and offers the way back.
     await filterTab(page, 'Hot').click();
-    await expect(page.getByText('Nothing in "Hot" right now.')).toBeVisible();
+    await expect(page.getByText('No matching conversations right now.')).toBeVisible();
     await page.getByRole('button', { name: 'Show all chats' }).click();
     await expect(chatItem(page, bareName)).toBeVisible();
   });
@@ -154,6 +154,9 @@ test.describe('WhatsApp workspace', () => {
   });
 
   test('assigning an owner from the header is stored on the lead', async ({ page, api }) => {
+    // The team list is cached for 2 minutes; this member was added through the API.
+    await page.addInitScript(() => Object.keys(localStorage)
+      .filter((k) => k.startsWith('ezzy_cache:')).forEach((k) => localStorage.removeItem(k)));
     await openChat(page, name);
     await headerOwner(page).selectOption(teamName);
     await expectToast(page, `Assigned to ${teamName}.`);
@@ -171,11 +174,12 @@ test.describe('WhatsApp workspace', () => {
   test('editing trip details from the chat updates the lead and keeps other fields', async ({ page, api }) => {
     await openChat(page, name);
     await wsTab(page, 'Lead').click();
-    await panel(page).getByRole('button', { name: 'Edit' }).click();
-    await panel(page).getByLabel('Travellers').fill('5');
-    await panel(page).getByLabel('Notes').fill('Needs a pool villa');
-    await panel(page).getByRole('button', { name: 'Save' }).click();
-    await expectToast(page, 'Lead details saved.');
+    // Edit on the Lead tab opens the Details tab, which holds the form.
+    await panel(page).getByRole('button', { name: 'Edit / Rectify' }).click();
+    await panel(page).getByLabel('No. of Travelers').fill('5');
+    await panel(page).getByLabel('Notes & Extra Details').fill('Needs a pool villa');
+    await panel(page).getByRole('button', { name: 'Save Details' }).click();
+    await expectToast(page, 'Details saved and synced.');
 
     const { lead: stored } = await apiJson(await api.get(`leads/${lead.leadId}`), 200);
     expect(Number(stored.travelers)).toBe(5);
@@ -190,6 +194,17 @@ test.describe('WhatsApp workspace', () => {
     const note = unique('QA send revised quote');
     await openChat(page, name);
     await wsTab(page, 'Tasks').click();
+    // A lead has one open task at a time, so today's is finished first.
+    await panel(page).getByRole('button', { name: 'Done' }).first().click();
+    await expectToast(page, 'Follow-up marked done.');
+
+    let { followUps } = await apiJson(await api.get('follow-ups', { params: { dueToday: 'true', overdue: 'true' } }), 200);
+    expect(followUps.some((f) => f.note === 'QA call about hotel')).toBe(false);
+    const done = await apiJson(await api.get('follow-ups/completed'), 200);
+    expect(done.followUps.some((f) => f.note.startsWith('QA call about hotel'))).toBe(true);
+
+    await expect(chatItem(page, name)).not.toContainText('Due');
+
     await panel(page).getByRole('button', { name: 'Follow-up' }).click();
     await panel(page).getByLabel('Type').selectOption('whatsapp');
     await panel(page).locator('textarea').fill(note);
@@ -197,21 +212,8 @@ test.describe('WhatsApp workspace', () => {
     await expectToast(page, 'Follow-up scheduled.');
     await expect(panel(page)).toContainText(note);
 
-    let { followUps } = await apiJson(await api.get('follow-ups'), 200);
+    ({ followUps } = await apiJson(await api.get('follow-ups'), 200));
     expect(followUps.some((f) => f.note === note)).toBe(true);
-
-    // Done on today's task: gone from the due list, and the chat is no longer "Due today".
-    const task = panel(page).locator('li', { hasText: 'QA call about hotel' });
-    await task.getByRole('button', { name: 'Done' }).click();
-    await expectToast(page, 'Marked done.');
-    await expect(panel(page).locator('li', { hasText: 'QA call about hotel' }).getByRole('button', { name: 'Done' })).toHaveCount(0);
-
-    ({ followUps } = await apiJson(await api.get('follow-ups', { params: { dueToday: 'true', overdue: 'true' } }), 200));
-    expect(followUps.some((f) => f.note === 'QA call about hotel')).toBe(false);
-    const done = await apiJson(await api.get('follow-ups/completed'), 200);
-    expect(done.followUps.some((f) => f.note.startsWith('QA call about hotel'))).toBe(true);
-
-    await expect(chatItem(page, name)).not.toContainText('Due today');
   });
 
   test('an internal note is history for the team, never a task', async ({ page, api }) => {
@@ -239,7 +241,7 @@ test.describe('WhatsApp workspace', () => {
     await panel(page).getByRole('button', { name: 'Internal note' }).click();
     await panel(page).locator('textarea').fill('   ');
     await panel(page).getByRole('button', { name: 'Save' }).click();
-    await expectToast(page, 'Write the note first.');
+    await expect(panel(page)).toContainText('Please enter note content before saving.');
     expect(posts).toBe(0);
   });
 
@@ -322,13 +324,13 @@ test.describe('WhatsApp workspace', () => {
     await wsTab(page, 'Money').click();
     await expect(panel(page)).toContainText('No booking yet');
     await wsTab(page, 'Tasks').click();
-    await expect(panel(page)).toContainText('Create a lead from the Lead tab');
+    await expect(panel(page)).toContainText('Nothing scheduled');
     await expect(page.locator('select[title="Lead stage"]:visible')).toHaveCount(0);
 
     await wsTab(page, 'Lead').click();
     const created = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('/create-lead'));
     const clickedAt = Date.now();
-    await panel(page).getByRole('button', { name: 'Create lead from this chat' }).click();
+    await panel(page).getByRole('button', { name: 'Rectify & Add CRM Lead' }).click();
     await apiJson(await created, 200);
     // The AI pre-fill runs after the reply; the agent is not kept waiting on it.
     expect(Date.now() - clickedAt).toBeLessThan(5000);

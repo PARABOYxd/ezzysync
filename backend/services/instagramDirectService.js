@@ -603,9 +603,10 @@ async function pollInbox(tenantId) {
     const chatAiEnabled = saved.chat?.ai_enabled === true && saved.chat?.needs_human !== true;
     // Spent only when every other condition allows a reply; once the month's
     // allowance is gone the DM waits for a person, as with AI switched off.
-    const withinAllowance = planAllowsAi && chatAiEnabled
-      ? (await require('./aiUsageService').tryConsume(tenantId, 'autopilot_reply')).ok
-      : false;
+    const allowance = planAllowsAi && chatAiEnabled
+      ? await require('./aiUsageService').tryConsume(tenantId, 'autopilot_reply')
+      : null;
+    const withinAllowance = Boolean(allowance?.ok);
 
     if (planAllowsAi && chatAiEnabled && withinAllowance) {
       try {
@@ -652,6 +653,8 @@ async function pollInbox(tenantId) {
         }
       } catch (aiErr) {
         logger.error({ err: aiErr.message }, '[instagramDirectService] Failed to process AI auto-reply for Instagram DM');
+        // Nothing was sent, so the credit (possibly a paid wallet one) goes back.
+        await require('./aiUsageService').refund(tenantId, allowance.charge).catch(() => {});
       } finally {
         broadcastToTenant(tenantId, {
           type: 'WHATSAPP_AI_TYPING',

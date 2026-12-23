@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { getPlanCatalog } from '../services/planCatalogService';
+import { getCatalog } from '../services/planCatalogService';
 
 /**
  * Server-priced plan cards, for any screen that offers an upgrade.
@@ -10,15 +10,19 @@ import { getPlanCatalog } from '../services/planCatalogService';
  */
 export function usePlanCatalog() {
   const [plans, setPlans] = useState([]);
+  const [walletPacks, setWalletPacks] = useState([]);
+  const [aiCreditCosts, setAiCreditCosts] = useState({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
   useEffect(() => {
     let active = true;
-    getPlanCatalog()
+    getCatalog()
       .then((data) => {
         if (!active) return;
-        setPlans(data);
+        setPlans(data.plans);
+        setWalletPacks(data.walletPacks);
+        setAiCreditCosts(data.aiCreditCosts);
         setError(null);
       })
       .catch((err) => {
@@ -37,7 +41,7 @@ export function usePlanCatalog() {
 
   const byId = (id) => plans.find((p) => p.id === id);
 
-  return { plans, loading, error, byId };
+  return { plans, walletPacks, aiCreditCosts, loading, error, byId };
 }
 
 export default usePlanCatalog;

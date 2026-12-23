@@ -4,10 +4,13 @@ import { Search, User, Calendar, MapPin, Settings, Command, BookUser } from 'luc
 import * as leadService from '../../services/leadService';
 import * as bookingService from '../../services/bookingService';
 import * as customerService from '../../services/customerService';
+import { useAuth } from '../../hooks/useAuth.jsx';
 import { useMobileViewport } from '../../hooks/useMobileViewport.js';
 
 export default function GlobalSearchModal({ open, onClose }) {
   const viewportBox = useMobileViewport();
+  const { user } = useAuth();
+  const isAdmin = (user?.role || 'ADMIN') === 'ADMIN';
   const [query, setQuery] = useState('');
   const [results, setResults] = useState([]);
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -55,7 +58,7 @@ export default function GlobalSearchModal({ open, onClose }) {
         { id: 'q-customers', type: 'nav', title: 'Browse Customers', path: '/customers', icon: BookUser },
         { id: 'q-bookings', type: 'nav', title: 'View Bookings Ledger', path: '/bookings', icon: Calendar },
         { id: 'q-itineraries', type: 'nav', title: 'Itineraries & Quotes Builder', path: '/quotations', icon: MapPin },
-        { id: 'q-settings', type: 'nav', title: 'Open Settings', path: '/settings', icon: Settings },
+        ...(isAdmin ? [{ id: 'q-settings', type: 'nav', title: 'Open Settings', path: '/settings', icon: Settings }] : []),
       ]);
       setSelectedIndex(0);
       setSearching(false);
@@ -110,7 +113,7 @@ export default function GlobalSearchModal({ open, onClose }) {
     }, 300);
 
     return () => clearTimeout(delayDebounce);
-  }, [query, open]);
+  }, [query, open, isAdmin]);
 
   // Keyboard navigation inside result list
   const handleKeyDown = (e) => {

@@ -17,6 +17,8 @@ import LeadTransferModal from '../components/lead/LeadTransferModal.jsx';
 import Pagination from '../components/common/Pagination.jsx';
 import { LeadPriorityBadge } from '../components/common/StatusBadge.jsx';
 import * as leadService from '../services/leadService';
+import PipelineLoadMore from '../components/lead/PipelineLoadMore.jsx';
+import useLeadPipeline from '../hooks/useLeadPipeline';
 import { useToast } from '../hooks/useToast.jsx';
 import { usePermission } from '../hooks/usePermission.js';
 import { useAuth } from '../hooks/useAuth.jsx';
@@ -272,29 +274,26 @@ export default function Leads() {
     localStorage.setItem('leads_view_mode', mode);
   };
 
-  const load = useCallback(() => {
-    setLoading(true);
-    // If in pipeline mode, load all active leads for Kanban
-    if (viewMode === 'pipeline') {
-      leadService.getLeadsForPipeline()
-        .then((data) => {
-          setLeads(data || []);
-        })
-        .catch(() => toast.error('Could not load pipeline.'))
-        .finally(() => setLoading(false));
-    } else {
-      leadService
-        .getLeads(filters)
-        .then((data) => {
-          setLeads(data.leads || []);
-          setPagination(data.pagination || { totalCount: 0, totalPages: 1, currentPage: 1, limit: 10 });
-        })
-        .catch(() => toast.error('Could not load leads.'))
-        .finally(() => setLoading(false));
-    }
-  }, [filters, viewMode]);
+  const isPipeline = viewMode === 'pipeline';
+  // Loads itself when the Kanban view opens.
+  const board = useLeadPipeline({ enabled: isPipeline });
 
-  useEffect(load, [load]);
+  const loadTable = useCallback(() => {
+    if (isPipeline) return;
+    setLoading(true);
+    leadService
+      .getLeads(filters)
+      .then((data) => {
+        setLeads(data.leads || []);
+        setPagination(data.pagination || { totalCount: 0, totalPages: 1, currentPage: 1, limit: 10 });
+      })
+      .catch(() => toast.error('Could not load leads.'))
+      .finally(() => setLoading(false));
+  }, [filters, isPipeline]);
+
+  useEffect(loadTable, [loadTable]);
+
+  const load = isPipeline ? board.reload : loadTable;
 
   const loadRef = useRef(load);
   useEffect(() => {
@@ -376,11 +375,11 @@ export default function Leads() {
     if (destination.droppableId === source.droppableId && destination.index === source.index) return;
 
     const newStage = destination.droppableId;
-    const lead = leads.find((l) => l.leadId === draggableId);
+    const lead = board.leads.find((l) => l.leadId === draggableId);
     if (!lead) return;
 
     // Optimistic update
-    setLeads((prev) => prev.map((l) => (l.leadId === draggableId ? { ...l, stage: newStage } : l)));
+    board.moveLead(draggableId, source.droppableId, newStage);
 
     if (newStage === 'Won' && !lead.convertedBookingId) {
       setConvertingLead({ ...lead, stage: newStage, originalStage: source.droppableId });
@@ -392,12 +391,12 @@ export default function Leads() {
     } catch (err) {
       toast.error('Could not update lead stage.');
       // Rollback optimistic update
-      setLeads((prev) => prev.map((l) => (l.leadId === draggableId ? { ...l, stage: source.droppableId } : l)));
+      board.moveLead(draggableId, newStage, source.droppableId);
     }
   };
 
   const columns = STAGES.reduce((acc, stage) => {
-    acc[stage] = leads.filter((l) => l.stage === stage);
+    acc[stage] = board.leads.filter((l) => l.stage === stage);
     return acc;
   }, {});
 
@@ -443,7 +442,7 @@ export default function Leads() {
           <h1 className="text-xl font-bold text-slate-800 dark:text-zinc-100 flex items-center gap-2">
             <span>Leads</span>
             <span className="text-xs bg-slate-100 dark:bg-zinc-800 text-slate-500 dark:text-zinc-400 font-semibold px-2 py-0.5 rounded-full">
-              {viewMode === 'pipeline' ? leads.length : pagination.totalCount}
+              {isPipeline ? board.total : pagination.totalCount}
             </span>
           </h1>
         </div>
@@ -608,7 +607,7 @@ export default function Leads() {
         <div className="space-y-4">
           <p className="text-xs text-slate-400 dark:text-zinc-500 font-medium">Drag cards between columns to change enquiry stages. Dropping into "Won" initiates bookings.</p>
           
-          {loading ? (
+          {board.loading ? (
             <div className="skeleton h-96 rounded-2xl" />
           ) : (
             <DragDropContext onDragEnd={handleDragEnd}>
@@ -623,7 +622,7 @@ export default function Leads() {
                       >
                         <div className="flex items-center justify-between px-2 py-1.5 mb-2">
                           <h4 className="text-xs font-bold uppercase tracking-wide">{stage}</h4>
-                          <span className="text-xs font-semibold bg-white/70 dark:bg-zinc-800/80 rounded-full px-2 py-0.5">{columns[stage].length}</span>
+                          <span className="text-xs font-semibold bg-white/70 dark:bg-zinc-800/80 rounded-full px-2 py-0.5">{board.counts[stage] || 0}</span>
                         </div>
                         <div className="space-y-2">
                           {columns[stage].map((lead, index) => (
@@ -660,6 +659,13 @@ export default function Leads() {
                             </Draggable>
                           ))}
                           {provided.placeholder}
+                          <PipelineLoadMore
+                            stage={stage}
+                            shown={columns[stage].length}
+                            total={board.counts[stage] || 0}
+                            loading={board.loadingStage === stage}
+                            onLoadMore={board.loadMore}
+                          />
                         </div>
                       </div>
                     )}
@@ -723,7 +729,8 @@ export default function Leads() {
         lead={convertingLead} 
         onClose={() => {
           if (convertingLead && convertingLead.originalStage) {
-            setLeads((prev) => prev.map((l) => (l.leadId === convertingLead.leadId ? { ...l, stage: convertingLead.originalStage } : l)));
+            // The Kanban moved the card before the form opened; the table did not.
+            if (isPipeline) board.moveLead(convertingLead.leadId, convertingLead.stage, convertingLead.originalStage);
           }
           setConvertingLead(null);
         }} 

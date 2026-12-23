@@ -75,11 +75,11 @@ export const featurePages = [
       {
         title: "One number, the whole team",
         body: "Connect your own number through the official Meta WhatsApp Cloud API. Your agents reply from a shared inbox instead of their personal phones, so chats stay with the business when staff change.",
-        points: ["Official Meta WhatsApp Cloud API", "Shared inbox for up to 5 agents on Agency Growth", "Chat history stays with the lead"],
+        points: ["Official Meta WhatsApp Cloud API", "Shared team inbox on every plan", "Chat history stays with the lead"],
       },
       {
         title: "Start quickly, upgrade later",
-        body: "Not ready to set up the Cloud API? Solo agents can start on EzzySync's shared number or link WhatsApp by scanning a QR code, then move to their own business number when they grow.",
+        body: "Not ready to set up the Cloud API? Smaller teams can start on EzzySync's shared number or link WhatsApp by scanning a QR code, then move to their own business number when they grow.",
         points: ["QR link to get started", "Switch to your own Cloud API number any time", "No per-message markup from EzzySync"],
       },
       {
@@ -105,7 +105,7 @@ export const featurePages = [
       },
       {
         q: "Can several agents reply from the same number?",
-        a: "Yes. On the Agency Growth plan up to 5 team logins share one number, and each chat is linked to the lead and its assigned agent.",
+        a: "Yes. On Starter up to 3 logins and on Growth up to 10 share one number, and each chat is linked to the lead and its assigned agent.",
       },
     ],
     related: ["/features/lead-management", "/features/itinerary-builder", "/blog/whatsapp-business-api-travel-agency-setup-guide"],
@@ -149,7 +149,7 @@ export const featurePages = [
       },
       {
         q: "Is there an AI itinerary generator?",
-        a: "Yes, on the Agency Growth plan. Enter the destination, number of days and travel style, and it drafts a day-wise plan you then edit before sending.",
+        a: "Yes, on every plan; a full AI itinerary uses 5 AI Credits. Enter the destination, number of days and travel style, and it drafts a day-wise plan you then edit before sending.",
       },
       {
         q: "Can I reuse itineraries for popular destinations?",
@@ -225,7 +225,7 @@ export const featurePages = [
       {
         title: "Payments and GST invoices",
         body: "Record the advance and every instalment against the booking and see the balance due before travel. Generate invoices with GST worked out, your own invoice prefix and terms, and send them by email or WhatsApp.",
-        points: ["Advance, instalments and balance due", "GST with tour operator SAC 998555", "Razorpay payments matched on Agency Growth"],
+        points: ["Advance, instalments and balance due", "GST with tour operator SAC 998555", "Razorpay payments matched to bookings"],
       },
     ],
     steps: [
@@ -312,7 +312,7 @@ featurePages.push({
     },
     {
       title: "Automated: the paperwork",
-      body: "GST and totals are worked out on every quote. An accepted itinerary pre-fills the booking, the booking pre-fills the invoice, and on Agency Growth Razorpay payments are matched to the right booking.",
+      body: "GST and totals are worked out on every quote. An accepted itinerary pre-fills the booking, the booking pre-fills the invoice, and Razorpay payments are matched to the right booking.",
       points: ["GST (SAC 998555) and per-person totals on quotes", "Itinerary → booking → invoice without retyping", "Razorpay payments matched to bookings"],
     },
     {
@@ -343,7 +343,7 @@ featurePages.push({
     },
     {
       q: "Do I need the WhatsApp Business API to automate?",
-      a: "Lead capture, reminders, quotes and invoices work without it. The official WhatsApp Cloud API adds a shared team inbox on your own number (Agency Growth).",
+      a: "Lead capture, reminders, quotes and invoices work without it. The official WhatsApp Cloud API adds a shared team inbox on your own number.",
     },
   ],
   related: ["/features/lead-management", "/features/follow-up-automation", "/pricing"],
@@ -369,7 +369,7 @@ export const solutionPages = [
       { title: "Reusable itineraries", body: "Duplicate a past package and send a new quote in minutes.", href: "/features/itinerary-builder" },
       { title: "Daily follow-up list", body: "Each agent sees who to call today.", href: "/features/follow-up-automation" },
     ],
-    plan: "Agency Growth — up to 5 logins, unlimited leads, your own WhatsApp number.",
+    plan: "Growth — up to 10 logins, unlimited leads, your own WhatsApp number.",
     faqs: [
       {
         q: "How long does it take to set up for an agency?",
@@ -401,7 +401,7 @@ export const solutionPages = [
       { title: "Hotel inventory", body: "Room categories, contacts, and cost vs selling rates per property.", href: "/features/itinerary-builder" },
       { title: "Trip costing and expenses", body: "Costing templates and expenses per trip to protect your margin.", href: "/features/booking-management" },
     ],
-    plan: "Agency Growth for teams up to 5; Enterprise for multi-branch operators.",
+    plan: "Growth for teams up to 10; Enterprise for multi-branch operators.",
     faqs: [
       {
         q: "Can I manage fixed group departures?",
@@ -422,7 +422,7 @@ export const solutionPages = [
       "A simple CRM for solo travel consultants: track inquiries, build day-wise itineraries, send professional quotes and invoices, and remember every follow-up.",
     h1: "A CRM for independent travel consultants",
     intro:
-      "Working on your own, you are sales, operations and accounts at once. EzzySync's Solo plan gives you one place for inquiries, itineraries, quotes and payments — without the setup a big CRM needs.",
+      "Working on your own, you are sales, operations and accounts at once. EzzySync's Starter plan gives you one place for inquiries, itineraries, quotes and payments — without the setup a big CRM needs.",
     pains: [
       { title: "Everything is in your head", body: "Who needs a call back, who paid, who's waiting for a revised plan." },
       { title: "Quotes that look homemade", body: "Word documents don't match the agencies you compete with." },
@@ -433,7 +433,7 @@ export const solutionPages = [
       { title: "Professional quotes", body: "Day-wise itinerary and GST quote on your letterhead.", href: "/features/itinerary-builder" },
       { title: "Invoices and payments", body: "Advance, balance and GST invoice on the booking.", href: "/features/booking-management" },
     ],
-    plan: "Solo Agent — every feature for one person: 1 login, unlimited leads, itineraries, quotes, invoices and 500 AI actions a month.",
+    plan: "Starter — the full CRM with 3 logins (room for an assistant later), unlimited leads, itineraries, quotes, invoices and 2,000 AI Credits a month.",
     faqs: [
       {
         q: "Do I need a GST number to use EzzySync?",
@@ -441,7 +441,7 @@ export const solutionPages = [
       },
       {
         q: "Can I upgrade when I hire someone?",
-        a: "Yes. Switch to Agency Growth for up to 5 logins; your leads and bookings stay as they are.",
+        a: "Yes. Starter already has 3 logins, and Growth takes you to 10; your leads and bookings stay as they are.",
       },
     ],
     related: ["/free-itinerary-builder", "/features/follow-up-automation", "/pricing"],
@@ -465,7 +465,7 @@ export const solutionPages = [
       { title: "Staff permissions", body: "Give each login access to what they need.", href: "/features/customer-management" },
       { title: "Dashboard", body: "Bookings, monthly revenue, pending payments and expenses together.", href: "/features/booking-management" },
     ],
-    plan: "Agency Growth — up to 5 team logins on one shared WhatsApp number.",
+    plan: "Growth — up to 10 team logins on one shared WhatsApp number.",
     faqs: [
       {
         q: "What happens to a lead when a staff member leaves?",
@@ -497,7 +497,7 @@ export const solutionPages = [
       { title: "GST and TCS on invoices", body: "Invoices support GST and TCS with your own rates, prefix and footer.", href: "/features/booking-management" },
       { title: "Follow-ups for long cycles", body: "Every open international lead has an owner and a next follow-up date.", href: "/features/follow-up-automation" },
     ],
-    plan: "Agency Growth for sales teams of up to 5; Solo Agent if you sell on your own.",
+    plan: "Growth for sales teams of up to 10; Starter for up to 3.",
     faqs: [
       {
         q: "Can EzzySync add TCS to invoices for overseas packages?",
@@ -533,7 +533,7 @@ export const solutionPages = [
       { title: "Approval tracking", body: "See which quotes the client has approved and which are still waiting.", href: "/features/itinerary-builder" },
       { title: "Advance and balance per booking", body: "Log the advance and every instalment, and see what is due before travel.", href: "/features/booking-management" },
     ],
-    plan: "Solo Agent for one planner; Agency Growth when several people handle couples.",
+    plan: "Starter for a planner with up to 2 helpers; Growth when a bigger team handles couples.",
     faqs: [
       {
         q: "Can I send a couple more than one hotel option?",
@@ -565,7 +565,7 @@ export const solutionPages = [
       { title: "GST invoices with your prefix", body: "Invoices with GST, your invoice prefix and footer, downloadable as PDF.", href: "/features/booking-management" },
       { title: "Receipts per booking", body: "Log several part payments against a booking and see the balance.", href: "/features/booking-management" },
     ],
-    plan: "Agency Growth for a team of up to 5; Enterprise for multi-branch corporate desks.",
+    plan: "Growth for a team of up to 10; Enterprise for multi-branch corporate desks.",
     faqs: [
       {
         q: "Does EzzySync manage employee travel approvals or expense policies?",

@@ -36,28 +36,46 @@ async function listCandidates(tenantId) {
   return leadTransferRepository.listActiveCandidates(tenantId);
 }
 
-async function getCombinedLeadPool(tenantId) {
-  const [poolRows, transferRows] = await Promise.all([
-    leadRepository.listPool(tenantId),
+const POOL_PAGE_SIZE = 200;
+
+/** One page of unassigned leads. Asks for one extra row to learn if more follow. */
+async function listPoolPage(tenantId, { limit = POOL_PAGE_SIZE, before = '' } = {}) {
+  const rows = await leadRepository.listPool(tenantId, { limit: limit + 1, before });
+  return { leads: rows.slice(0, limit).map(rowToLead), hasMore: rows.length > limit };
+}
+
+/** The pool as it opens: pending transfers, the newest leads and the totals. */
+async function getCombinedLeadPool(tenantId, { limit = POOL_PAGE_SIZE } = {}) {
+  const [page, unassignedCount, transferRows] = await Promise.all([
+    listPoolPage(tenantId, { limit }),
+    leadRepository.countPool(tenantId),
     leadTransferRepository.listPendingTransfers(tenantId),
   ]);
-  const leads = poolRows.map(rowToLead);
   const transfers = transferRows.map(mapTransferRow);
   return {
-    leads,
+    ...page,
     transfers,
-    totalCount: leads.length + transfers.length,
+    unassignedCount,
+    totalCount: unassignedCount + transfers.length,
   };
+}
+
+async function getLeadPoolCount(tenantId) {
+  const [unassignedCount, transferCount] = await Promise.all([
+    leadRepository.countPool(tenantId),
+    leadTransferRepository.countPendingTransfers(tenantId),
+  ]);
+  return { totalCount: unassignedCount + transferCount, unassignedCount, transferCount };
 }
 
 async function broadcastPoolUpdated(tenantId) {
   try {
-    const { leads, transfers, totalCount } = await getCombinedLeadPool(tenantId);
+    const { totalCount, unassignedCount, transferCount } = await getLeadPoolCount(tenantId);
     websocketService.broadcastToTenant(tenantId, {
       type: 'LEAD_POOL_UPDATED',
       count: totalCount,
-      unassignedCount: leads.length,
-      transferCount: transfers.length,
+      unassignedCount,
+      transferCount,
     });
   } catch (e) {}
 }
@@ -370,6 +388,9 @@ async function resolvePendingOnLeadStateChange(tenantId, leadUuid, leadCode, { s
 module.exports = {
   listCandidates,
   getCombinedLeadPool,
+  listPoolPage,
+  POOL_PAGE_SIZE,
+  getLeadPoolCount,
   broadcastPoolUpdated,
   requestTransfer,
   acceptTransfer,

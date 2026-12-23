@@ -1,11 +1,23 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
-const { query } = require('./db');
+const { query, pool } = require('./db');
 const { requireSuperAdmin } = require('./auth');
 const { sendCredentialsEmail } = require('./mailer');
 
 const router = express.Router();
+
+// Kept in step with backend/config/planCatalog.js (PAID_PLAN_IDS /
+// ASSIGNABLE_PLAN_IDS) and backend DEFAULT_TRIAL_DAYS. Both apps share one
+// database, so they must agree on what counts as a paid plan.
+const PAID_PLAN_IDS = ['STARTER', 'GROWTH', 'SOLO', 'PRO', 'PRO_ACTIVE', 'ENTERPRISE'];
+const ASSIGNABLE_PLAN_IDS = ['FREE', 'TRIAL', 'STARTER', 'GROWTH', 'SOLO', 'PRO', 'ENTERPRISE'];
+const PAID_IN = `(${PAID_PLAN_IDS.map((id) => `'${id}'`).join(', ')})`;
+const TRIAL_DAYS = Math.max(1, Number.parseInt(process.env.DEFAULT_TRIAL_DAYS, 10) || 14);
+const MAX_EXTRA_SEATS = 50;
+
+const isIntIn = (v, min, max) =>
+  String(v ?? '').trim() !== '' && Number.isInteger(Number(v)) && Number(v) >= min && Number(v) <= max;
 const MAIN_CRM_JWT_SECRET = process.env.MAIN_CRM_JWT_SECRET || 'replace_with_a_long_random_string';
 
 // -------------------------------------------------------------
@@ -20,7 +32,7 @@ router.get('/stats', requireSuperAdmin, async (req, res) => {
           COUNT(*) FILTER (
             WHERE is_suspended = FALSE 
               AND is_paused = FALSE 
-              AND plan_id IN ('SOLO', 'PRO', 'PRO_ACTIVE') 
+              AND plan_id IN ${PAID_IN} 
               AND (plan_expires_at IS NULL OR plan_expires_at > NOW())
           ) AS active_paid,
           COUNT(*) FILTER (
@@ -29,7 +41,7 @@ router.get('/stats', requireSuperAdmin, async (req, res) => {
               AND (plan_id IS NULL OR plan_id IN ('FREE', 'TRIAL')) 
               AND (
                 (plan_expires_at IS NOT NULL AND plan_expires_at > NOW())
-                OR (plan_expires_at IS NULL AND (NOW() - created_at) < ((30 + COALESCE(trial_extended_days, 0)) * INTERVAL '1 day'))
+                OR (plan_expires_at IS NULL AND (NOW() - created_at) < ((${TRIAL_DAYS} + COALESCE(trial_extended_days, 0)) * INTERVAL '1 day'))
               )
           ) AS trialing,
           COUNT(*) FILTER (
@@ -38,8 +50,8 @@ router.get('/stats', requireSuperAdmin, async (req, res) => {
               AND (
                 (plan_expires_at IS NOT NULL AND plan_expires_at <= NOW())
                 OR (plan_expires_at IS NULL AND (
-                  (plan_id IN ('SOLO', 'PRO', 'PRO_ACTIVE') AND plan_expires_at <= NOW())
-                  OR ((plan_id IS NULL OR plan_id IN ('FREE', 'TRIAL')) AND (NOW() - created_at) >= ((30 + COALESCE(trial_extended_days, 0)) * INTERVAL '1 day'))
+                  (plan_id IN ${PAID_IN} AND plan_expires_at <= NOW())
+                  OR ((plan_id IS NULL OR plan_id IN ('FREE', 'TRIAL')) AND (NOW() - created_at) >= ((${TRIAL_DAYS} + COALESCE(trial_extended_days, 0)) * INTERVAL '1 day'))
                 ))
               )
           ) AS expired,
@@ -362,7 +374,10 @@ router.patch('/requests/:id/verification', requireSuperAdmin, async (req, res) =
 router.post('/requests/:id/approve', requireSuperAdmin, async (req, res) => {
   try {
     const { id } = req.params;
-    const { planId = 'FREE', trialDays = 30, customPassword, adminNotes, overrideVerification } = req.body;
+    const { planId = 'FREE', trialDays = TRIAL_DAYS, customPassword, adminNotes, overrideVerification } = req.body;
+    if (!ASSIGNABLE_PLAN_IDS.includes(planId)) {
+      return res.status(400).json({ error: 'Unknown plan.' });
+    }
 
     const reqRes = await query('SELECT * FROM walkthrough_requests WHERE id = $1', [id]);
     const lead = reqRes.rows[0];
@@ -398,7 +413,7 @@ router.post('/requests/:id/approve', requireSuperAdmin, async (req, res) => {
     const rawPassword = customPassword && customPassword.trim() ? customPassword.trim() : `Ezzy@${Math.floor(1000 + Math.random() * 9000)}`;
     const passwordHash = await bcrypt.hash(rawPassword, 10);
 
-    const bonusTrialDays = Number(trialDays) > 30 ? Number(trialDays) - 30 : 0;
+    const bonusTrialDays = Number(trialDays) > TRIAL_DAYS ? Math.min(365, Math.floor(Number(trialDays) - TRIAL_DAYS)) : 0;
     const notes = adminNotes || lead.admin_notes || 'Approved via EzzySync Master Admin';
 
     // 1. Create Tenant
@@ -533,7 +548,7 @@ router.post('/tenants', requireSuperAdmin, async (req, res) => {
       phone = '',
       password,
       planId = 'FREE',
-      trialDays = 30,
+      trialDays = TRIAL_DAYS,
       adminNotes = 'Created manually by Master Admin',
       sendEmail = false,
       instagramLink = '',
@@ -546,6 +561,9 @@ router.post('/tenants', requireSuperAdmin, async (req, res) => {
       travelSpeciality = '',
     } = req.body;
 
+    if (!ASSIGNABLE_PLAN_IDS.includes(planId)) {
+      return res.status(400).json({ error: 'Unknown plan.' });
+    }
     if (!companyName || !companyName.trim()) {
       return res.status(400).json({ error: 'Agency / Company name is required' });
     }
@@ -587,7 +605,7 @@ router.post('/tenants', requireSuperAdmin, async (req, res) => {
     }
     const passwordHash = await bcrypt.hash(rawPassword, 10);
 
-    const bonusTrialDays = Number(trialDays) > 30 ? Number(trialDays) - 30 : 0;
+    const bonusTrialDays = Number(trialDays) > TRIAL_DAYS ? Math.min(365, Math.floor(Number(trialDays) - TRIAL_DAYS)) : 0;
     const finalPlanId = planId === 'TRIAL' ? 'FREE' : planId;
 
     // 1. Insert Tenant
@@ -735,11 +753,11 @@ router.get('/tenants', requireSuperAdmin, async (req, res) => {
     }
 
     if (status === 'paid') {
-      whereClauses.push(`t.is_suspended = FALSE AND t.is_paused = FALSE AND t.plan_id IN ('SOLO', 'PRO', 'PRO_ACTIVE') AND (t.plan_expires_at IS NULL OR t.plan_expires_at > NOW())`);
+      whereClauses.push(`t.is_suspended = FALSE AND t.is_paused = FALSE AND t.plan_id IN ${PAID_IN} AND (t.plan_expires_at IS NULL OR t.plan_expires_at > NOW())`);
     } else if (status === 'trial') {
-      whereClauses.push(`t.is_suspended = FALSE AND t.is_paused = FALSE AND (t.plan_id IS NULL OR t.plan_id IN ('FREE', 'TRIAL')) AND ( (t.plan_expires_at IS NOT NULL AND t.plan_expires_at > NOW()) OR (t.plan_expires_at IS NULL AND (NOW() - t.created_at) < ((30 + COALESCE(t.trial_extended_days, 0)) * INTERVAL '1 day')) )`);
+      whereClauses.push(`t.is_suspended = FALSE AND t.is_paused = FALSE AND (t.plan_id IS NULL OR t.plan_id IN ('FREE', 'TRIAL')) AND ( (t.plan_expires_at IS NOT NULL AND t.plan_expires_at > NOW()) OR (t.plan_expires_at IS NULL AND (NOW() - t.created_at) < ((${TRIAL_DAYS} + COALESCE(t.trial_extended_days, 0)) * INTERVAL '1 day')) )`);
     } else if (status === 'expired') {
-      whereClauses.push(`t.is_suspended = FALSE AND t.is_paused = FALSE AND ( (t.plan_expires_at IS NOT NULL AND t.plan_expires_at <= NOW()) OR (t.plan_expires_at IS NULL AND ( (t.plan_id IN ('SOLO', 'PRO', 'PRO_ACTIVE') AND t.plan_expires_at <= NOW()) OR ((t.plan_id IS NULL OR t.plan_id IN ('FREE', 'TRIAL')) AND (NOW() - t.created_at) >= ((30 + COALESCE(t.trial_extended_days, 0)) * INTERVAL '1 day')) )) )`);
+      whereClauses.push(`t.is_suspended = FALSE AND t.is_paused = FALSE AND ( (t.plan_expires_at IS NOT NULL AND t.plan_expires_at <= NOW()) OR (t.plan_expires_at IS NULL AND ( (t.plan_id IN ${PAID_IN} AND t.plan_expires_at <= NOW()) OR ((t.plan_id IS NULL OR t.plan_id IN ('FREE', 'TRIAL')) AND (NOW() - t.created_at) >= ((${TRIAL_DAYS} + COALESCE(t.trial_extended_days, 0)) * INTERVAL '1 day')) )) )`);
     } else if (status === 'suspended') {
       whereClauses.push(`t.is_suspended = TRUE`);
     } else if (status === 'paused') {
@@ -765,6 +783,8 @@ router.get('/tenants', requireSuperAdmin, async (req, res) => {
         COALESCE(t.is_suspended, FALSE) AS is_suspended,
         COALESCE(t.is_paused, FALSE) AS is_paused,
         COALESCE(t.trial_extended_days, 0) AS trial_extended_days,
+        COALESCE(t.extra_seats, 0) AS extra_seats,
+        COALESCE(aw.balance, 0) AS ai_wallet_balance,
         COALESCE(t.admin_notes, '') AS admin_notes,
         s.gst_number,
         s.address,
@@ -780,6 +800,7 @@ router.get('/tenants', requireSuperAdmin, async (req, res) => {
       LEFT JOIN settings s ON s.tenant_id = t.id
       LEFT JOIN whatsapp_sessions ws ON ws.tenant_id = t.id
       LEFT JOIN gmail_connections gc ON gc.tenant_id = t.id
+      LEFT JOIN ai_wallets aw ON aw.tenant_id = t.id
       ${whereSQL}
       ORDER BY t.created_at DESC
       LIMIT $${idx} OFFSET $${idx + 1};
@@ -792,7 +813,7 @@ router.get('/tenants', requireSuperAdmin, async (req, res) => {
     const enriched = rows.map((r) => {
       const isSuspended = r.is_suspended;
       const isPaused = r.is_paused;
-      const isPaid = ['SOLO', 'PRO', 'PRO_ACTIVE'].includes(r.plan_id);
+      const isPaid = PAID_PLAN_IDS.includes(r.plan_id);
 
       let status = 'TRIAL';
       let daysLeft = 0;
@@ -815,7 +836,7 @@ router.get('/tenants', requireSuperAdmin, async (req, res) => {
         daysLeft = 30;
       } else {
         // Fallback for trials without explicit plan_expires_at
-        const totalTrialDays = 30 + (Number(r.trial_extended_days) || 0);
+        const totalTrialDays = TRIAL_DAYS + (Number(r.trial_extended_days) || 0);
         const createdMs = new Date(r.created_at).getTime();
         const trialEndMs = createdMs + totalTrialDays * 24 * 60 * 60 * 1000;
         const diffMs = trialEndMs - Date.now();
@@ -862,12 +883,14 @@ router.get('/tenants/:id', requireSuperAdmin, async (req, res) => {
         ws.status AS whatsapp_status,
         ws.phone_number AS whatsapp_phone,
         gc.connected AS gmail_connected,
-        gc.google_email AS gmail_email
+        gc.google_email AS gmail_email,
+        COALESCE(aw.balance, 0) AS ai_wallet_balance
       FROM tenants t
       LEFT JOIN plans p ON p.id = t.plan_id
       LEFT JOIN settings s ON s.tenant_id = t.id
       LEFT JOIN whatsapp_sessions ws ON ws.tenant_id = t.id
       LEFT JOIN gmail_connections gc ON gc.tenant_id = t.id
+      LEFT JOIN ai_wallets aw ON aw.tenant_id = t.id
       WHERE t.id = $1
     `, [id]);
 
@@ -876,7 +899,9 @@ router.get('/tenants/:id', requireSuperAdmin, async (req, res) => {
 
     const [teamRes, paymentsRes, metricsRes] = await Promise.all([
       query(`SELECT id, name, email, role, created_at FROM users WHERE tenant_id = $1 ORDER BY created_at ASC`, [id]),
-      query(`SELECT id, order_id, payment_id, plan_id, amount, currency, status, created_at FROM payments WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT 20`, [id]),
+      query(`SELECT id, order_id, payment_id, plan_id, amount, currency, status, created_at,
+                   COALESCE(kind, 'subscription') AS kind, billing_cycle, credits, base_amount, gst_amount
+              FROM payments WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT 20`, [id]),
       query(`
         SELECT
           (SELECT COUNT(*) FROM bookings WHERE tenant_id = $1 AND deleted = FALSE) AS total_bookings,
@@ -904,14 +929,32 @@ router.get('/tenants/:id', requireSuperAdmin, async (req, res) => {
 router.patch('/tenants/:id/plan', requireSuperAdmin, async (req, res) => {
   try {
     const { id } = req.params;
-    const { planId, planExpiresAt, trialExtendedDays, isPaused } = req.body;
+    const { planId, planExpiresAt, trialExtendedDays, isPaused, extraSeats } = req.body;
+
+    if (planId !== undefined && !ASSIGNABLE_PLAN_IDS.includes(planId)) {
+      return res.status(400).json({ error: 'Unknown plan.' });
+    }
+    if (extraSeats !== undefined && !isIntIn(extraSeats, 0, MAX_EXTRA_SEATS)) {
+      return res.status(400).json({ error: `Extra seats must be a whole number from 0 to ${MAX_EXTRA_SEATS}.` });
+    }
+    if (trialExtendedDays !== undefined && !isIntIn(trialExtendedDays, 0, 365)) {
+      return res.status(400).json({ error: 'Bonus trial days must be a whole number from 0 to 365.' });
+    }
+    if (planExpiresAt !== undefined && planExpiresAt !== null && Number.isNaN(new Date(planExpiresAt).getTime())) {
+      return res.status(400).json({ error: 'Plan expiry is not a valid date.' });
+    }
+
     const fields = [];
     const params = [id];
     let idx = 2;
 
     if (planId !== undefined) {
       fields.push(`plan_id = $${idx++}`);
-      params.push(planId);
+      params.push(planId === 'TRIAL' ? 'FREE' : planId);
+    }
+    if (extraSeats !== undefined) {
+      fields.push(`extra_seats = $${idx++}`);
+      params.push(Number(extraSeats));
     }
     if (planExpiresAt !== undefined) {
       fields.push(`plan_expires_at = $${idx++}`);
@@ -927,13 +970,68 @@ router.patch('/tenants/:id/plan', requireSuperAdmin, async (req, res) => {
     }
 
     if (fields.length > 0) {
-      await query(`UPDATE tenants SET ${fields.join(', ')} WHERE id = $1`, params);
+      const upd = await query(`UPDATE tenants SET ${fields.join(', ')} WHERE id = $1`, params);
+      if (upd.rowCount === 0) return res.status(404).json({ error: 'Agency not found' });
     }
 
     return res.json({ message: 'Agency plan updated successfully' });
   } catch (err) {
     console.error('Error updating plan:', err);
     return res.status(500).json({ error: 'Failed to update plan' });
+  }
+});
+
+// Add or remove AI Wallet credits (goodwill, refunds, corrections). Same
+// ledger the CRM writes to, so the agency sees it on its Profile page. Never
+// lets the balance go below zero.
+router.post('/tenants/:id/ai-wallet/adjust', requireSuperAdmin, async (req, res) => {
+  const { id } = req.params;
+  const credits = Number(req.body?.credits);
+  const note = typeof req.body?.note === 'string' ? req.body.note.trim().slice(0, 200) : '';
+  if (!Number.isInteger(credits) || credits === 0 || Math.abs(credits) > 1000000) {
+    return res.status(400).json({ error: 'Enter a whole number of credits (positive to add, negative to remove).' });
+  }
+  if (!note) {
+    return res.status(400).json({ error: 'Add a short reason for the adjustment.' });
+  }
+
+  let client;
+  try {
+    const exists = await query('SELECT 1 FROM tenants WHERE id = $1', [id]);
+    if (!exists.rows.length) return res.status(404).json({ error: 'Agency not found' });
+
+    client = await pool.connect();
+    await client.query('BEGIN');
+    await client.query(
+      'INSERT INTO ai_wallets (tenant_id, balance) VALUES ($1, 0) ON CONFLICT (tenant_id) DO NOTHING',
+      [id]
+    );
+    const upd = await client.query(
+      `UPDATE ai_wallets SET balance = balance + $2, updated_at = now()
+        WHERE tenant_id = $1 AND balance + $2 >= 0
+        RETURNING balance`,
+      [id, credits]
+    );
+    if (!upd.rows.length) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: 'That would take the wallet below zero.' });
+    }
+    const balance = upd.rows[0].balance;
+    await client.query(
+      `INSERT INTO ai_wallet_transactions (tenant_id, type, credits, balance_after, note)
+       VALUES ($1, 'adjustment', $2, $3, $4)`,
+      [id, credits, balance, note]
+    );
+    await client.query('COMMIT');
+    console.info(`[admin] AI Wallet adjusted tenant=${id} credits=${credits} by=${req.user?.email || 'unknown'}`);
+    return res.json({ message: 'AI Wallet updated.', balance });
+  } catch (err) {
+    if (client) await client.query('ROLLBACK').catch(() => {});
+    if (err?.code === '22P02') return res.status(400).json({ error: 'Invalid agency id' });
+    console.error('Error adjusting AI Wallet:', err);
+    return res.status(500).json({ error: 'Failed to update AI Wallet' });
+  } finally {
+    if (client) client.release();
   }
 });
 
