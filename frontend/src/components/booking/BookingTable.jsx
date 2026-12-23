@@ -32,13 +32,15 @@ export default function BookingTable({ bookings, loading, onView, onEdit, onDele
             <Th className="px-2.5 py-2.5">Customer</Th>
             <Th className="px-2.5 py-2.5">Trip &amp; Pax</Th>
             <Th className="px-2.5 py-2.5">Departure</Th>
+            <Th className="px-2.5 py-2.5">Booked On</Th>
             <Th className="px-2.5 py-2.5">Pending</Th>
             <Th className="px-2.5 py-2.5">Follow-up</Th>
+            <Th className="px-2.5 py-2.5">Owner</Th>
             <Th className="px-2.5 py-2.5">Status</Th>
             <Th className="px-2.5 py-2.5 text-right">Actions</Th>
           </Thead>
           <Tbody>
-            {loading && <SkeletonTableRows rows={6} cols={7} />}
+            {loading && <SkeletonTableRows rows={6} cols={9} />}
             {!loading && bookings.map((b) => (
               <Tr key={b.bookingId}>
                 <Td className="px-2.5 py-2.5 max-w-[165px]">
@@ -62,8 +64,6 @@ export default function BookingTable({ bookings, loading, onView, onEdit, onDele
                     ) : (
                       <span>-</span>
                     )}
-                    <span>·</span>
-                    <span>{formatRelativeDate(b.bookingTimestamp)}</span>
                   </div>
                 </Td>
                 <Td className="px-2.5 py-2.5 text-slate-500 dark:text-zinc-400 max-w-[160px]">
@@ -72,9 +72,22 @@ export default function BookingTable({ bookings, loading, onView, onEdit, onDele
                   </span>
                   <span className="text-[11px] text-slate-400">{b.members || 1} pax</span>
                 </Td>
-                <Td className="px-2.5 py-2.5 text-slate-500 dark:text-zinc-400 text-xs">{formatDate(b.departure)}</Td>
-                <Td className="px-2.5 py-2.5 text-slate-700 dark:text-zinc-200 font-semibold text-xs">{formatCurrency(b.remaining)}</Td>
+                <Td className="px-2.5 py-2.5 text-slate-500 dark:text-zinc-400 text-xs whitespace-nowrap">{formatDate(b.departure)}</Td>
+                <Td className="px-2.5 py-2.5 text-slate-500 dark:text-zinc-400 text-xs whitespace-nowrap">
+                  <span title={b.bookingTimestamp ? `${formatDate(b.bookingTimestamp)} (${formatRelativeDate(b.bookingTimestamp)})` : undefined}>
+                    {b.bookingTimestamp ? formatDate(b.bookingTimestamp) : '-'}
+                  </span>
+                </Td>
+                <Td className="px-2.5 py-2.5 text-slate-700 dark:text-zinc-200 font-semibold text-xs whitespace-nowrap">{formatCurrency(b.remaining)}</Td>
                 <Td className="px-2.5 py-2.5">{getFollowUpDisplay(b.nextFollowUpDate)}</Td>
+                <Td className="px-2.5 py-2.5 text-xs max-w-[110px]">
+                  <span
+                    className="block truncate text-slate-600 dark:text-zinc-300 font-medium"
+                    title={b.createdBy ? `Booked by ${b.createdBy}` : undefined}
+                  >
+                    {b.teamMember || b.createdBy || <span className="text-slate-300 dark:text-zinc-600">Unassigned</span>}
+                  </span>
+                </Td>
                 <Td className="px-2.5 py-2.5"><TravelStatusBadge status={b.travelStatus} /></Td>
                 <Td className="px-2.5 py-2.5">
                   <div className="flex justify-end gap-0.5">
@@ -148,6 +161,10 @@ export default function BookingTable({ bookings, loading, onView, onEdit, onDele
             <div className="flex items-center justify-between text-[11px] text-slate-400 pt-0.5">
               <span>Departure: {formatDate(b.departure)}</span>
               <span>{b.members} Traveler{b.members > 1 ? 's' : ''}</span>
+            </div>
+            <div className="flex items-center justify-between text-[11px] text-slate-400">
+              <span>Booked: {b.bookingTimestamp ? formatDate(b.bookingTimestamp) : '-'}</span>
+              <span className="truncate max-w-[140px]">Owner: {b.teamMember || b.createdBy || 'Unassigned'}</span>
             </div>
 
             {/* Actions Toolbar — Delete isolated on the left so mobile taps never hit it accidentally */}

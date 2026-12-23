@@ -23,7 +23,7 @@ import { quotationRef } from '../../utils/quotationRef';
 
 const emptyForm = {
   customerName: '', email: '', phone: '', emergencyContact: '', trip: '', departure: '',
-  pickup: '', members: 1, pricePerPerson: '', paid: 0, teamMember: '', travelStatus: 'Confirming',
+  pickup: '', members: 1, boysCount: 0, girlsCount: 0, pricePerPerson: '', paid: 0, teamMember: '', travelStatus: 'Confirming',
   paymentStatus: 'Pending', notes: '', refundedAmount: 0,
   vendorHotelCost: 0, vendorFlightCost: 0, vendorTransportCost: 0, vendorOtherCost: 0,
   hotelId: '', roomCategory: '', hotelBookingStatus: 'Pending', hotelConfirmationNo: '', sourceQuotationId: '',
@@ -172,7 +172,7 @@ export default function BookingFormDrawer({ open, onClose, onSaved, booking }) {
   const [largeGroupConfirmed, setLargeGroupConfirmed] = useState(false);
 
   const NON_NEGATIVE_FIELDS = new Set([
-    'members', 'pricePerPerson', 'paid',
+    'members', 'boysCount', 'girlsCount', 'pricePerPerson', 'paid',
     'vendorHotelCost', 'vendorFlightCost', 'vendorTransportCost', 'vendorOtherCost',
   ]);
 
@@ -194,10 +194,20 @@ export default function BookingFormDrawer({ open, onClose, onSaved, booking }) {
 
     setForm((prev) => {
       const updated = { ...prev, [key]: val };
-      if (key === 'members' && prev.costTemplateId) {
+      if (key === 'boysCount' || key === 'girlsCount') {
+        const prevSum = Number(prev.boysCount || 0) + Number(prev.girlsCount || 0);
+        const nextBoys = Number(key === 'boysCount' ? (val || 0) : (prev.boysCount || 0));
+        const nextGirls = Number(key === 'girlsCount' ? (val || 0) : (prev.girlsCount || 0));
+        const nextSum = nextBoys + nextGirls;
+        const currMembers = Number(prev.members || 1);
+        if (nextSum > 0 && (prevSum === currMembers || (prevSum === 0 && currMembers <= 1) || nextSum > currMembers)) {
+          updated.members = nextSum;
+        }
+      }
+      if ((key === 'members' || updated.members !== prev.members) && prev.costTemplateId) {
         const t = templates.find((x) => x.id === prev.costTemplateId);
         if (t) {
-          const pax = Number(val || 1);
+          const pax = Number(updated.members || 1);
           updated.vendorHotelCost = Number(t.hotel_cost_per_pax || 0) * pax;
           updated.vendorFlightCost = Number(t.flight_cost_per_pax || 0) * pax;
           updated.vendorTransportCost = Number(t.transport_cost_per_pax || 0) * pax;
@@ -206,8 +216,8 @@ export default function BookingFormDrawer({ open, onClose, onSaved, booking }) {
       }
 
       // Auto-calculate Payment Status
-      if (key === 'paid' || key === 'pricePerPerson' || key === 'members') {
-        const membersCount = Math.max(0, Number(key === 'members' ? val : updated.members || 1));
+      if (key === 'paid' || key === 'pricePerPerson' || key === 'members' || updated.members !== prev.members) {
+        const membersCount = Math.max(0, Number(updated.members || 1));
         const priceVal = Math.max(0, Number(key === 'pricePerPerson' ? val : updated.pricePerPerson || 0));
         const paidVal = Math.max(0, Number(key === 'paid' ? val : updated.paid || 0));
         const calculatedTotal = priceVal * membersCount;
@@ -306,6 +316,8 @@ export default function BookingFormDrawer({ open, onClose, onSaved, booking }) {
         hotelBookingStatus: validHotelsStay[0]?.hotelBookingStatus || 'Pending',
         hotelConfirmationNo: validHotelsStay[0]?.hotelConfirmationNo || '',
         members: Number(form.members),
+        boysCount: Math.max(0, Number(form.boysCount || 0)),
+        girlsCount: Math.max(0, Number(form.girlsCount || 0)),
         pricePerPerson: Number(form.pricePerPerson),
         paid: Number(form.paid || 0),
         vendorHotelCost: Number(form.vendorHotelCost || 0),

@@ -256,12 +256,12 @@ async function insertBooking(tenantId, bookingId, data, now, paid, totalAmount, 
        batch_id, cost_template_id, sharing_type,
        meal_plan, hotel_check_in, hotel_check_out, vehicle_type, driver_name, driver_phone,
        vehicle_number, pickup_time, pickup_location, drop_location, voucher_notes,
-       transports, hotels_stay
+       transports, hotels_stay, boys_count, girls_count
      ) VALUES (
        $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,FALSE,
        $22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,
        $36,$37,$38,$39,$40,$41,$42,$43,$44,$45,$46,
-       $47,$48
+       $47,$48,$49,$50
      )
      RETURNING *`,
     [
@@ -280,7 +280,9 @@ async function insertBooking(tenantId, bookingId, data, now, paid, totalAmount, 
       vehicleType, driverName, driverPhone,
       vehicleNumber, pickupTime, pickupLocation,
       dropLocation, voucherNotes,
-      JSON.stringify(transports), JSON.stringify(hotelsStay)
+      JSON.stringify(transports), JSON.stringify(hotelsStay),
+      Math.max(0, Number.parseInt(data.boysCount, 10) || 0),
+      Math.max(0, Number.parseInt(data.girlsCount, 10) || 0)
     ]
   );
   return rows[0];
@@ -328,7 +330,8 @@ async function updateBooking(tenantId, bookingId, merged, totalAmount, remaining
        meal_plan = $35, hotel_check_in = $36, hotel_check_out = $37, vehicle_type = $38,
        driver_name = $39, driver_phone = $40, vehicle_number = $41, pickup_time = $42,
        pickup_location = $43, drop_location = $44, voucher_notes = $45,
-       transports = $46, hotels_stay = $47, source_quotation_id = $48
+       transports = $46, hotels_stay = $47, source_quotation_id = $48,
+       boys_count = $49, girls_count = $50
      WHERE tenant_id = $24 AND booking_id = $25
      RETURNING *`,
     [
@@ -344,7 +347,9 @@ async function updateBooking(tenantId, bookingId, merged, totalAmount, remaining
       vehicleType, driverName, driverPhone,
       vehicleNumber, pickupTime, pickupLocation,
       dropLocation, voucherNotes,
-      JSON.stringify(transports), JSON.stringify(hotelsStay), merged.sourceQuotationId || null
+      JSON.stringify(transports), JSON.stringify(hotelsStay), merged.sourceQuotationId || null,
+      Math.max(0, Number.parseInt(merged.boysCount, 10) || 0),
+      Math.max(0, Number.parseInt(merged.girlsCount, 10) || 0)
     ]
   );
   return rows[0];
