@@ -94,9 +94,15 @@ async function exportCSV(req, res, next) {
 
 async function pipeline(req, res, next) {
   try {
-    const assignedTo = shouldScopeToSelf(req.user, 'leads') ? req.user.name : null;
-    const leads = await leadService.listLeadsForPipeline(req.user.tenantId, assignedTo);
-    res.json({ leads });
+    const { limit } = pageParams(req.query, { defaultLimit: 50 });
+    const assignedTo = shouldScopeToSelf(req.user, 'leads') ? req.user.name : String(req.query.assignedTo || '');
+    const result = await leadService.getPipelinePage(req.user.tenantId, {
+      assignedTo,
+      search: String(req.query.search || ''),
+      stage: String(req.query.stage || ''),
+      limit,
+    });
+    res.json(result);
   } catch (err) {
     next(err);
   }
@@ -132,7 +138,7 @@ async function update(req, res, next) {
       delete updates.assignedTo;
       delete updates.assigned_to;
     }
-    const lead = await leadService.updateLead(req.user.tenantId, req.params.id, updates, req.user.name || req.user.email);
+    const lead = await leadService.updateLead(req.user.tenantId, req.params.id, updates, req.user.name || req.user.email, { validate: true });
     await auditService.logAction(req, 'UPDATE_LEAD_ENTRY', { leadId: req.params.id, updates: Object.keys(req.body) });
     res.json({ lead });
   } catch (err) {
@@ -228,10 +234,29 @@ async function createFollowUp(req, res, next) {
   }
 }
 
+// A refresh asks for everything the drawer has scrolled through in one go.
+const MAX_POOL_ROWS = 1000;
+
+/** The whole pool overview, or with `before` just the next page of leads. */
 async function listPool(req, res, next) {
   try {
-    const { leads, transfers, totalCount } = await leadTransferService.getCombinedLeadPool(req.user.tenantId);
-    res.json({ leads, transfers, totalCount });
+    const { limit } = pageParams(req.query, {
+      defaultLimit: leadTransferService.POOL_PAGE_SIZE,
+      maxLimit: MAX_POOL_ROWS,
+    });
+    const before = String(req.query.before || '');
+    res.json(before
+      ? await leadTransferService.listPoolPage(req.user.tenantId, { limit, before })
+      : await leadTransferService.getCombinedLeadPool(req.user.tenantId, { limit }));
+  } catch (err) {
+    next(err);
+  }
+}
+
+/** Just the number on the top bar's Lead Pool button, which every page shows. */
+async function poolCount(req, res, next) {
+  try {
+    res.json(await leadTransferService.getLeadPoolCount(req.user.tenantId));
   } catch (err) {
     next(err);
   }
@@ -435,7 +460,7 @@ module.exports = {
   list, exportCSV, pipeline, getOne, create, update, updateStage, remove,
   markNotALead, listNotALeads, restoreLead,
   convert,
-  listFollowUps, createFollowUp, listPool, claimLead,
+  listFollowUps, createFollowUp, listPool, poolCount, claimLead,
   listTransferCandidates, requestTransfer, acceptTransfer, declineTransfer, cancelTransfer,
   bulkImport, broadcast,
   cancelBroadcast, getBroadcastCandidates,

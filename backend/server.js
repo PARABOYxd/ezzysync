@@ -208,6 +208,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api/plans', planRoutes);
 app.use('/api/profile', profileRoutes);
 app.use('/api/payments', paymentRoutes);
+app.use('/api/ai-wallet', require('./routes/aiWalletRoutes'));
 app.use('/api/super-admin', superAdminRoutes);
 
 // Core CRM business routes (Accessible by tenants; AI is strictly gated by active subscription)

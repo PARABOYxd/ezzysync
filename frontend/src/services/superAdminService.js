@@ -21,6 +21,9 @@ export const superAdminService = {
   impersonateTenant: (id) => 
     api.post(`/super-admin/tenants/${id}/impersonate`).then((r) => r.data),
 
+  adjustAiWallet: (id, payload) =>
+    api.post(`/super-admin/tenants/${id}/ai-wallet/adjust`, payload).then((r) => r.data),
+
   deleteTenant: (id) => 
     api.delete(`/super-admin/tenants/${id}`).then((r) => r.data),
 };

@@ -52,20 +52,20 @@ export default function TermsPage() {
           <h2>3. Plans and billing</h2>
           <p>Every new account starts with a {TRIAL_LABEL}. After that we offer three plans:</p>
           <ul>
-            <li><strong>Solo Agent</strong> — {PLAN_PRICE_MONTHLY.SOLO}, for one login and up to 200 client leads.</li>
-            <li><strong>Agency Growth</strong> — {PLAN_PRICE_MONTHLY.PRO}, for up to 5 team logins with unlimited bookings and AI tools.</li>
+            <li><strong>Starter</strong> — {PLAN_PRICE_MONTHLY.STARTER} + GST, for up to 3 team logins with every feature and unlimited leads and bookings.</li>
+            <li><strong>Growth</strong> — {PLAN_PRICE_MONTHLY.GROWTH} + GST, for up to 10 team logins with higher AI Credit and storage limits.</li>
             <li><strong>Enterprise</strong> — custom pricing, agreed separately with our team.</li>
           </ul>
           <p>
-            Paid plans are charged through Razorpay as a single payment for one month of access, in
+            Paid plans are charged through Razorpay as a single payment for one month (or one year, on annual billing) of access, in
             advance. We do not keep your card on file and nothing renews automatically — you pay again
-            yourself when you want another month. Prices are in Indian Rupees (INR) and may change with
+            yourself when you want another month. Prices are in Indian Rupees (INR), exclusive of 18% GST, and may change with
             notice on this page or by email.
           </p>
 
           <h2>4. Free trial</h2>
           <p>
-            Every new account gets {TRIAL_DAYS} days of full Agency Growth access, free, with no card required.
+            Every new account gets {TRIAL_DAYS} days of full Growth access, free, with no card required.
             You are not charged during the trial and you are not charged when it ends. When the {TRIAL_DAYS} days
             are up, your workspace is locked until you choose a paid plan — your data stays intact and
             returns as soon as you subscribe.

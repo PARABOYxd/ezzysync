@@ -12,6 +12,9 @@ export function validateBookingForm(form, { isEdit, previousStatus, stayAvailabi
   // Phone is always required
   if (!isValidPhone(form.phone)) e.phone = 'Contact number is required.';
 
+  // Every booking has at least one traveller, whatever its status
+  if (!form.members || Number(form.members) < 1) e.members = 'At least 1 member required.';
+
   // When status is Booked, all key fields become required - except email,
   // which most WhatsApp-first leads never give. It stays validated (a typo
   // shouldn't slip through), just not mandatory: invoice/confirmation sends
@@ -21,7 +24,6 @@ export function validateBookingForm(form, { isEdit, previousStatus, stayAvailabi
     if (form.email && !isValidEmail(form.email)) e.email = 'Enter a valid email address, or leave it blank.';
     if (!form.trip) e.trip = 'Required when status is Booked+';
     if (!form.departure) e.departure = 'Required when status is Booked+';
-    if (!form.members || Number(form.members) < 1) e.members = 'At least 1 member required.';
     if (form.pricePerPerson === '' || Number(form.pricePerPerson) < 0) e.pricePerPerson = 'Required when status is Booked+';
   }
 

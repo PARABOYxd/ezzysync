@@ -9,7 +9,7 @@ export const API_URL = (process.env.API_URL || 'http://localhost:5001/api').repl
 export async function loginThroughUi(page, { email, password }) {
   await page.goto('/login');
   await page.getByLabel('Email').fill(email);
-  await page.getByLabel('Password').fill(password);
+  await page.getByLabel(/^Password/).fill(password);
   const loginResponse = page.waitForResponse((r) => r.url().endsWith('/auth/login') && r.request().method() === 'POST');
   await page.getByRole('button', { name: 'Login', exact: true }).click();
   expect((await loginResponse).status()).toBe(200);

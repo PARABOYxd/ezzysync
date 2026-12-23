@@ -1,6 +1,34 @@
 const followUpRepository = require('../repositories/followUpRepository');
+const followUpQueueService = require('../services/followUpQueueService');
 const auditService = require('../services/auditService');
 const { shouldScopeToSelf } = require('../config/permissions');
+
+// The Follow-ups page shows the whole queue, so its lists must not stop at a
+// page-sized limit; this only guards against an unbounded response.
+const MAX_QUEUE_ROWS = 5000;
+
+/** Open leads and Confirming bookings that nobody has scheduled a follow-up for. */
+async function listUnscheduled(req, res, next) {
+  try {
+    const { search, departureFrom, departureTo, trip } = req.query;
+    const canRead = (moduleKey) => req.user.role === 'ADMIN' || !!req.user.permissions?.[moduleKey]?.read;
+    const ownerFor = (moduleKey) => (shouldScopeToSelf(req.user, moduleKey) ? req.user.name : req.query.assignedTo);
+    const queue = await followUpQueueService.getUnscheduled(req.user.tenantId, {
+      search,
+      trip,
+      departureFrom,
+      departureTo,
+      leadOwner: canRead('leads') ? ownerFor('leads') : null,
+      bookingOwner: canRead('bookings') ? ownerFor('bookings') : null,
+      includeLeads: canRead('leads'),
+      includeBookings: canRead('bookings'),
+      limit: MAX_QUEUE_ROWS,
+    });
+    res.json(queue);
+  } catch (err) {
+    next(err);
+  }
+}
 
 async function list(req, res, next) {
   try {
@@ -15,6 +43,7 @@ async function list(req, res, next) {
       departureFrom,
       departureTo,
       trip,
+      limit: MAX_QUEUE_ROWS,
     });
     res.json({ followUps });
   } catch (err) {
@@ -34,6 +63,8 @@ async function listCompleted(req, res, next) {
       departureTo,
       trip,
       completedSince,
+      // Without a start date this is the whole history, so keep the default page.
+      ...(completedSince ? { limit: MAX_QUEUE_ROWS } : {}),
     });
     res.json({ followUps });
   } catch (err) {
@@ -73,4 +104,4 @@ async function reschedule(req, res, next) {
   }
 }
 
-module.exports = { list, listCompleted, markDone, reschedule };
+module.exports = { list, listUnscheduled, listCompleted, markDone, reschedule };

@@ -7,8 +7,8 @@ async function createSubscriptionOrder(req, res, next) {
     // Only the plan comes from the browser. The amount used to come with it,
     // which meant the customer chose what to pay - the service now prices the
     // order itself from the plan catalog.
-    const { planId } = req.body;
-    const order = await paymentService.createSubscriptionOrder(req.user.tenantId, req.user.userId, planId);
+    const { planId, billingCycle } = req.body;
+    const order = await paymentService.createSubscriptionOrder(req.user.tenantId, req.user.userId, planId, billingCycle);
     res.json(order);
   } catch (err) {
     // A missing/unknown plan or downgrade refusal is the caller's mistake and
@@ -53,14 +53,15 @@ async function verifySubscription(req, res, next) {
       return res.status(400).json({ message: 'Invalid payment signature. Verification failed.' });
     }
 
-    const targetPlan = planId === 'SOLO' ? 'SOLO' : 'PRO';
+    // The plan is read from the order row inside the service; the request's
+    // planId is only a fallback for very old orders without one.
     const upgrade = await paymentService.completePaymentAndUpgrade({
       tenantId: req.user.tenantId,
       userId: req.user.userId,
       orderId: razorpay_order_id,
       paymentId: razorpay_payment_id,
       signature: razorpay_signature,
-      planId: targetPlan,
+      planId: typeof planId === 'string' ? planId.trim().toUpperCase() : null,
       rawResponse: req.body,
     });
 
@@ -72,18 +73,23 @@ async function verifySubscription(req, res, next) {
     // payment is captured and recorded; nothing about their access changed,
     // so there is no new token to hand back.
     if (upgrade.unchanged) {
-      req.log?.warn({ razorpay_order_id, plan: targetPlan }, 'Downgrade payment received; plan left unchanged');
+      req.log?.warn({ razorpay_order_id }, 'Downgrade payment received; plan left unchanged');
       return res.json({ success: true, message: upgrade.message, planChanged: false });
     }
 
-    req.log?.info({ razorpay_order_id, razorpay_payment_id, plan: targetPlan }, 'Tenant plan upgraded successfully');
+    req.log?.info({ razorpay_order_id, razorpay_payment_id, plan: upgrade.planId }, 'Tenant plan upgraded successfully');
     res.json({
       success: true,
-      message: `Plan upgraded to ${targetPlan === 'SOLO' ? 'Solo Agent' : 'Agency Growth Pro'} successfully!`,
+      message: `You're on ${upgrade.planName}${upgrade.billingCycle === 'year' ? ' (yearly)' : ''}. Thank you!`,
       token: upgrade.token,
       user: upgrade.user,
+      planId: upgrade.planId,
+      billingCycle: upgrade.billingCycle,
     });
   } catch (err) {
+    if (err.status && err.status < 500) {
+      return res.status(err.status).json({ message: err.message });
+    }
     req.log?.error({ err }, 'Error verifying subscription payment');
     res.status(500).json({ message: 'Failed to verify payment subscription.' });
   }
@@ -118,6 +124,8 @@ async function handleRazorpayWebhook(req, res) {
     const result = await paymentService.processWebhookEvent({ event, payload, rawResponse: req.body });
     if (result?.upgraded) {
       req.log?.info({ orderId: result.orderId, tenantId: result.tenantId }, 'Webhook successfully upgraded tenant plan');
+    } else if (result?.walletCredited !== undefined) {
+      req.log?.info({ orderId: result.orderId, tenantId: result.tenantId, credited: result.walletCredited }, 'Webhook processed AI Wallet top-up');
     } else if (event === 'refund.processed' || event === 'refund.created') {
       req.log?.info({ paymentId: result?.paymentId }, 'Webhook marked payment as refunded');
     }

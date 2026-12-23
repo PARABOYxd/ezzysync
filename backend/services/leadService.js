@@ -5,6 +5,7 @@ const bookingRepository = require('../repositories/bookingRepository');
 const customerService = require('./customerService');
 const bookingService = require('./bookingService');
 const { rowToLead } = require('../models/leadSchema');
+const { findLeadUpdateProblem } = require('../validators/leadValidators');
 const { cleanPhoneValue, canonicalPhone } = require('../utils/sqlSearch');
 
 function normalizePhone(phone = '') {
@@ -131,11 +132,19 @@ async function bulkImportLeads(tenantId, rows, createdBy) {
   return result;
 }
 
-async function updateLead(tenantId, leadId, updates, updatedByUser) {
+async function updateLead(tenantId, leadId, updates, updatedByUser, { validate = false } = {}) {
   const existing = await getLeadById(tenantId, leadId);
   if (!existing) {
     const err = new Error('Lead not found.');
     err.status = 404;
+    throw err;
+  }
+
+  // What a person typed is checked; the app's own updates are not.
+  const problem = validate ? findLeadUpdateProblem(existing, updates) : null;
+  if (problem) {
+    const err = new Error(problem);
+    err.status = 400;
     throw err;
   }
 
@@ -313,7 +322,7 @@ async function updateLead(tenantId, leadId, updates, updatedByUser) {
 }
 
 async function updateStage(tenantId, leadId, stage, updatedByUser) {
-  return updateLead(tenantId, leadId, { stage }, updatedByUser);
+  return updateLead(tenantId, leadId, { stage }, updatedByUser, { validate: true });
 }
 
 async function softDeleteLead(tenantId, leadId, updatedByUser) {
@@ -429,6 +438,12 @@ async function listLeadsForExport(tenantId, params = {}) {
 async function listLeadsForPipeline(tenantId, assignedTo) {
   const rows = await leadRepository.listLeadsForPipeline(tenantId, assignedTo);
   return rows.map(rowToLead);
+}
+
+/** The newest cards of each stage, with the full count of every stage. */
+async function getPipelinePage(tenantId, params) {
+  const { leads, counts } = await leadRepository.listPipelinePage({ ...params, tenantId });
+  return { leads: leads.map(rowToLead), counts };
 }
 
 async function getFollowUps(tenantId, leadId) {
@@ -681,19 +696,31 @@ async function autoFillFromConversation(tenantId, phone, conversationText, { lat
   const signalText = latestMessage ? String(latestMessage) : String(conversationText || '');
   if (!hasLeadExtractionSignal(signalText, knownTitles)) return;
 
-  // An AI action, like any other: skipped quietly once the month's allowance
-  // is gone - the lead just keeps what a person typed.
+  // An AI credit, like any other: skipped quietly once plan credits and the
+  // AI Wallet are both empty - the lead just keeps what a person typed.
   const aiUsageService = require('./aiUsageService');
-  if (!(await aiUsageService.tryConsume(tenantId, 'lead_autofill')).ok) return;
+  const allowance = await aiUsageService.tryConsume(tenantId, 'lead_autofill');
+  if (!allowance.ok) return;
 
+  // A failed or empty extraction delivered nothing, so the credit goes back
+  // (it may have come from the prepaid wallet).
   const aiService = require('./aiService');
   const currentDate = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
-  const extracted = await aiService.extractLeadFieldsFromConversation(conversationText, {
-    currentDate,
-    knownPackages: knownTitles,
-    adContext: lead.notes || '',
-  });
-  if (!extracted) return;
+  let extracted;
+  try {
+    extracted = await aiService.extractLeadFieldsFromConversation(conversationText, {
+      currentDate,
+      knownPackages: knownTitles,
+      adContext: lead.notes || '',
+    });
+  } catch (err) {
+    await aiUsageService.refund(tenantId, allowance.charge).catch(() => {});
+    throw err;
+  }
+  if (!extracted) {
+    await aiUsageService.refund(tenantId, allowance.charge).catch(() => {});
+    return;
+  }
 
   const updates = {};
   const filled = [];
@@ -777,6 +804,7 @@ module.exports = {
   listLeadsPaged,
   listLeadsForExport,
   listLeadsForPipeline,
+  getPipelinePage,
   getFollowUps,
   addFollowUp,
   convertToBooking,

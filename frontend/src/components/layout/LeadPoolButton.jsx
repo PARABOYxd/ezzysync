@@ -1,10 +1,13 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import LeadPoolDrawer from '../lead/LeadPoolDrawer.jsx';
+import MountWhenOpened from '../common/MountWhenOpened.jsx';
+import lazyPage from '../../utils/lazyPage.js';
 import * as leadService from '../../services/leadService';
 import { usePermission } from '../../hooks/usePermission.js';
 import { useTenantWebSocket } from '../../hooks/useTenantWebSocket.js';
 import { useAuth } from '../../hooks/useAuth.jsx';
 import { useToast } from '../../hooks/useToast.jsx';
+
+const LeadPoolDrawer = lazyPage(() => import('../lead/LeadPoolDrawer.jsx'));
 
 /**
  * Global Topbar Lead Pool pill + dropdown so agents can monitor and claim
@@ -20,8 +23,8 @@ export default function LeadPoolButton() {
   const refreshPoolCount = useCallback(() => {
     if (!canReadLeads) return;
     leadService
-      .getLeadPoolOverview()
-      .then((data) => setPoolCount(Number(data.totalCount || 0)))
+      .getLeadPoolCount()
+      .then(setPoolCount)
       .catch(() => {});
   }, [canReadLeads]);
 
@@ -110,13 +113,15 @@ export default function LeadPoolButton() {
         </span>
       </button>
 
-      <LeadPoolDrawer
-        isOpen={poolOpen}
-        onClose={() => setPoolOpen(false)}
-        onLeadClaimed={() => window.dispatchEvent(new CustomEvent('lead-pool:claimed'))}
-        onPoolCountChange={setPoolCount}
-        poolCount={poolCount}
-      />
+      <MountWhenOpened open={poolOpen}>
+        <LeadPoolDrawer
+          isOpen={poolOpen}
+          onClose={() => setPoolOpen(false)}
+          onLeadClaimed={() => window.dispatchEvent(new CustomEvent('lead-pool:claimed'))}
+          onPoolCountChange={setPoolCount}
+          poolCount={poolCount}
+        />
+      </MountWhenOpened>
     </div>
   );
 }

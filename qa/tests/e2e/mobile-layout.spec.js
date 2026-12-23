@@ -130,11 +130,11 @@ test.describe('Mobile layout (390px)', () => {
       [account.tenantId, lead.leadId, chatId]
     );
     await page.goto('/whatsapp-chat');
-    await page.locator('button:has(h4)', { has: page.locator(`h4:text-is("${name}")`) }).click();
-    await page.getByRole('button', { name: 'Customer 360' }).click();
+    await page.locator('[role="button"]:has(h4)', { has: page.locator(`h4 :text-is("${name}")`) }).click();
+    await page.getByRole('button', { name: 'Toggle customer details' }).click();
     await page.getByRole('tablist', { name: 'Customer details' }).getByRole('tab', { name: /^Tasks/ }).click();
     await page.locator('#ws-panel').getByRole('button', { name: 'Follow-up' }).click();
-    const input = page.locator('#ws-panel input[type="datetime-local"]');
+    const input = page.locator('#ws-panel input#taskDueTime');
     await expect(input).toBeVisible();
     await page.screenshot({ path: path.join(SHOTS, 'chat-follow-up-form.png') });
     const box = await input.boundingBox();

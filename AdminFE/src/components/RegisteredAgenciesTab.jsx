@@ -34,6 +34,7 @@ import {
   MapPin,
 } from 'lucide-react';
 import api, { CRM_LOGIN_URL } from '../api';
+import { TRIAL_DAYS, planOptions, isPaidPlan, planLabel, formatPaise } from '../utils/plans';
 
 export default function RegisteredAgenciesTab({ onAgencyUpdated }) {
   const [tenants, setTenants] = useState([]);
@@ -58,6 +59,8 @@ export default function RegisteredAgenciesTab({ onAgencyUpdated }) {
     isPaused: false,
   });
   const [savingPlan, setSavingPlan] = useState(false);
+  const [walletForm, setWalletForm] = useState({ credits: '', note: '' });
+  const [adjustingWallet, setAdjustingWallet] = useState(false);
 
   // Edit profile modal
   const [editModalOpen, setEditModalOpen] = useState(false);
@@ -103,7 +106,7 @@ export default function RegisteredAgenciesTab({ onAgencyUpdated }) {
     phone: '',
     password: '',
     planId: 'FREE',
-    trialDays: 30,
+    trialDays: TRIAL_DAYS,
     sendEmail: true,
     instagramLink: '',
     websiteLink: '',
@@ -142,7 +145,7 @@ export default function RegisteredAgenciesTab({ onAgencyUpdated }) {
         phone: createForm.phone.trim(),
         password: createForm.password.trim(),
         planId: createForm.planId,
-        trialDays: Number(createForm.trialDays) || 30,
+        trialDays: Number(createForm.trialDays) || TRIAL_DAYS,
         sendEmail: createForm.sendEmail,
         instagramLink: createForm.instagramLink.trim(),
         websiteLink: createForm.websiteLink.trim(),
@@ -213,8 +216,10 @@ export default function RegisteredAgenciesTab({ onAgencyUpdated }) {
         ? new Date(tenant.plan_expires_at).toISOString().split('T')[0]
         : '',
       trialExtendedDays: tenant.trial_extended_days || 0,
+      extraSeats: Number(tenant.extra_seats) || 0,
       isPaused: Boolean(tenant.is_paused),
     });
+    setWalletForm({ credits: '', note: '' });
     setPlanModalOpen(true);
   };
 
@@ -228,6 +233,7 @@ export default function RegisteredAgenciesTab({ onAgencyUpdated }) {
         planId: planForm.planId === 'TRIAL' ? 'FREE' : planForm.planId,
         planExpiresAt: planForm.planExpiresAt ? new Date(planForm.planExpiresAt).toISOString() : null,
         trialExtendedDays: Number(planForm.trialExtendedDays) || 0,
+        extraSeats: Number(planForm.extraSeats) || 0,
         isPaused: planForm.isPaused,
       });
       setPlanModalOpen(false);
@@ -238,6 +244,35 @@ export default function RegisteredAgenciesTab({ onAgencyUpdated }) {
       showToast(err.response?.data?.error || 'Failed to update plan', 'error');
     } finally {
       setSavingPlan(false);
+    }
+  };
+
+  // Grant or remove AI Wallet credits. Applied immediately, separately from
+  // the plan form; the server refuses anything that would go below zero.
+  const handleAdjustWallet = async () => {
+    if (!selectedTenant || adjustingWallet) return;
+    const credits = Number(walletForm.credits);
+    const note = walletForm.note.trim();
+    if (!Number.isInteger(credits) || credits === 0) {
+      showToast('Enter a whole number of credits, e.g. 500 or -200.', 'error');
+      return;
+    }
+    if (!note) {
+      showToast('Add a short reason for the adjustment.', 'error');
+      return;
+    }
+    try {
+      setAdjustingWallet(true);
+      const res = await api.post(`/tenants/${selectedTenant.id}/ai-wallet/adjust`, { credits, note });
+      const balance = res.data?.balance ?? 0;
+      showToast(`AI Wallet updated. Balance: ${Number(balance).toLocaleString('en-IN')} credits`, 'success');
+      setSelectedTenant((t) => (t ? { ...t, ai_wallet_balance: balance } : t));
+      setTenants((list) => list.map((t) => (t.id === selectedTenant.id ? { ...t, ai_wallet_balance: balance } : t)));
+      setWalletForm({ credits: '', note: '' });
+    } catch (err) {
+      showToast(err.response?.data?.error || 'Could not update the AI Wallet', 'error');
+    } finally {
+      setAdjustingWallet(false);
     }
   };
 
@@ -546,7 +581,7 @@ export default function RegisteredAgenciesTab({ onAgencyUpdated }) {
                 </tr>
               ) : (
                 tenants.map((tenant) => {
-                  const isPaid = ['SOLO', 'PRO', 'PRO_ACTIVE'].includes(tenant.plan_id);
+                  const isPaid = isPaidPlan(tenant.plan_id);
                   const isSuspended = tenant.is_suspended;
                   const isPaused = tenant.is_paused;
 
@@ -589,7 +624,7 @@ export default function RegisteredAgenciesTab({ onAgencyUpdated }) {
                             </span>
                           ) : isPaid ? (
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 font-bold text-[10px]">
-                              <CheckCircle2 size={10} /> {tenant.plan_id === 'SOLO' ? 'Solo Plan' : 'Pro Plan'}
+                              <CheckCircle2 size={10} /> {planLabel(tenant.plan_id)}
                             </span>
                           ) : (
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400 font-bold text-[10px]">
@@ -753,7 +788,7 @@ export default function RegisteredAgenciesTab({ onAgencyUpdated }) {
       {/* PLAN & TRIAL MODAL */}
       {planModalOpen && selectedTenant && (
         <div className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
-          <div className="bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4">
+          <div className="bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4 max-h-[92dvh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-100 dark:border-zinc-800 pb-3">
               <div>
                 <h3 className="text-base font-bold text-slate-900 dark:text-zinc-100">
@@ -780,10 +815,27 @@ export default function RegisteredAgenciesTab({ onAgencyUpdated }) {
                   onChange={(e) => setPlanForm({ ...planForm, planId: e.target.value })}
                   className="w-full px-3 py-2 bg-slate-50 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 rounded-xl"
                 >
-                  <option value="TRIAL">Free Trial</option>
-                  <option value="SOLO">Solo Plan (Paid)</option>
-                  <option value="PRO">Pro Plan (Paid)</option>
+                  {planOptions('TRIAL').map((o) => (
+                    <option key={o.value} value={o.value}>{o.label}</option>
+                  ))}
                 </select>
+              </div>
+
+              <div className="flex items-center justify-between gap-3">
+                <label htmlFor="extra-seats" className="font-semibold text-slate-700 dark:text-zinc-300">
+                  Extra team seats
+                  <span className="block text-[10px] font-normal text-slate-400">On top of the plan's logins (0–50).</span>
+                </label>
+                <input
+                  id="extra-seats"
+                  type="number"
+                  min="0"
+                  max="50"
+                  step="1"
+                  value={planForm.extraSeats ?? 0}
+                  onChange={(e) => setPlanForm({ ...planForm, extraSeats: e.target.value })}
+                  className="w-20 px-2 py-1 bg-slate-50 dark:bg-zinc-950 border rounded text-center font-bold"
+                />
               </div>
 
               <div>
@@ -867,6 +919,43 @@ export default function RegisteredAgenciesTab({ onAgencyUpdated }) {
                 </button>
               </div>
             </form>
+
+            <div className="pt-4 border-t border-slate-100 dark:border-zinc-800 space-y-2 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-slate-700 dark:text-zinc-300">AI Wallet</span>
+                <span className="font-bold tabular-nums">
+                  {Number(selectedTenant.ai_wallet_balance || 0).toLocaleString('en-IN')} credits
+                </span>
+              </div>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="number"
+                  step="1"
+                  placeholder="+500 or -200"
+                  aria-label="Credits to add or remove"
+                  value={walletForm.credits}
+                  onChange={(e) => setWalletForm({ ...walletForm, credits: e.target.value })}
+                  className="sm:w-28 px-2 py-1.5 bg-slate-50 dark:bg-zinc-950 border rounded-lg"
+                />
+                <input
+                  type="text"
+                  maxLength={200}
+                  placeholder="Reason (required)"
+                  aria-label="Reason for the adjustment"
+                  value={walletForm.note}
+                  onChange={(e) => setWalletForm({ ...walletForm, note: e.target.value })}
+                  className="flex-1 px-2 py-1.5 bg-slate-50 dark:bg-zinc-950 border rounded-lg"
+                />
+                <button
+                  type="button"
+                  onClick={handleAdjustWallet}
+                  disabled={adjustingWallet}
+                  className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold disabled:opacity-50 cursor-pointer"
+                >
+                  {adjustingWallet ? 'Saving…' : 'Apply'}
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}
@@ -1422,6 +1511,55 @@ export default function RegisteredAgenciesTab({ onAgencyUpdated }) {
                   </div>
 
                   <div>
+                    <h4 className="font-bold uppercase tracking-wider text-[11px] mb-2">Plan & AI</h4>
+                    <div className="grid grid-cols-3 gap-2">
+                      <div className="p-3 bg-slate-50 dark:bg-zinc-950 border rounded-xl">
+                        <span className="text-slate-400 block">Plan</span>
+                        <span className="text-sm font-bold">{planLabel(drawerData.plan_id)}</span>
+                      </div>
+                      <div className="p-3 bg-slate-50 dark:bg-zinc-950 border rounded-xl">
+                        <span className="text-slate-400 block">Extra seats</span>
+                        <span className="text-sm font-bold">{Number(drawerData.extra_seats || 0)}</span>
+                      </div>
+                      <div className="p-3 bg-slate-50 dark:bg-zinc-950 border rounded-xl">
+                        <span className="text-slate-400 block">AI Wallet</span>
+                        <span className="text-sm font-bold">{Number(drawerData.ai_wallet_balance || 0).toLocaleString('en-IN')}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div>
+                    <h4 className="font-bold uppercase tracking-wider text-[11px] mb-2">Payments ({drawerData.payments?.length || 0})</h4>
+                    {drawerData.payments?.length ? (
+                      <div className="divide-y border rounded-xl overflow-hidden bg-slate-50/50">
+                        {drawerData.payments.map((pm) => (
+                          <div key={pm.id} className="p-2.5 flex justify-between items-center gap-2">
+                            <div className="min-w-0">
+                              <span className="font-bold block truncate">
+                                {pm.kind === 'ai_wallet'
+                                  ? `AI Wallet · ${Number(pm.credits || 0).toLocaleString('en-IN')} credits`
+                                  : `${planLabel(pm.plan_id)}${pm.billing_cycle === 'year' ? ' · yearly' : pm.billing_cycle === 'month' ? ' · monthly' : ''}`}
+                              </span>
+                              <span className="text-slate-400">
+                                {new Date(pm.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
+                                {pm.gst_amount ? ` · incl. ${formatPaise(pm.gst_amount)} GST` : ''}
+                              </span>
+                            </div>
+                            <div className="text-right shrink-0">
+                              <span className="font-bold block">{formatPaise(pm.amount)}</span>
+                              <span className={`text-[10px] font-bold ${pm.status === 'captured' ? 'text-emerald-600' : pm.status === 'failed' ? 'text-rose-600' : 'text-slate-400'}`}>
+                                {pm.status}
+                              </span>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-slate-400">No payments yet.</p>
+                    )}
+                  </div>
+
+                  <div>
                     <h4 className="font-bold uppercase tracking-wider text-[11px] mb-2">Team Members ({drawerData.team?.length || 0})</h4>
                     <div className="divide-y border rounded-xl overflow-hidden bg-slate-50/50">
                       {drawerData.team?.map((m) => (
@@ -1594,7 +1732,7 @@ export default function RegisteredAgenciesTab({ onAgencyUpdated }) {
                         phone: '',
                         password: '',
                         planId: 'FREE',
-                        trialDays: 30,
+                        trialDays: TRIAL_DAYS,
                         sendEmail: true,
                         instagramLink: '',
                         websiteLink: '',
@@ -1694,10 +1832,9 @@ export default function RegisteredAgenciesTab({ onAgencyUpdated }) {
                       onChange={(e) => setCreateForm({ ...createForm, planId: e.target.value })}
                       className="w-full px-3 py-2 bg-slate-50 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 rounded-xl text-xs text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-amber-500"
                     >
-                      <option value="FREE">Free Trial (Default)</option>
-                      <option value="SOLO">Solo Plan</option>
-                      <option value="PRO">Pro Plan</option>
-                      <option value="PRO_ACTIVE">Pro Active (Full Suite)</option>
+                      {planOptions('FREE').map((o) => (
+                        <option key={o.value} value={o.value}>{o.label}</option>
+                      ))}
                     </select>
                   </div>
                   <div>

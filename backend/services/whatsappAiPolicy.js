@@ -81,8 +81,8 @@ async function canAiReply(tenantId, chat, { messageAgeSeconds = 0, isBacklog = f
   // model is actually called. Once the allowance is gone the chat waits for
   // a person, exactly as it would with the AI switched off.
   const aiUsageService = require('./aiUsageService');
-  if (!(await aiUsageService.hasAllowance(tenantId))) {
-    return { allowed: false, reason: 'monthly AI allowance used up' };
+  if (!(await aiUsageService.hasAllowance(tenantId, 'autopilot_reply'))) {
+    return { allowed: false, reason: 'AI credits used up' };
   }
 
   return { allowed: true, reason: 'ok' };

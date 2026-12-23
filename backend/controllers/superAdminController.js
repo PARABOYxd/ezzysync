@@ -57,10 +57,10 @@ async function createTenant(req, res, next) {
 async function updatePlan(req, res, next) {
   try {
     const { id } = req.params;
-    const { planId, planExpiresAt, trialExtendedDays, isPaused } = req.body;
+    const { planId, planExpiresAt, trialExtendedDays, isPaused, extraSeats } = req.body;
     const updated = await superAdminService.updateTenantPlan(
       id,
-      { planId, planExpiresAt, trialExtendedDays, isPaused },
+      { planId, planExpiresAt, trialExtendedDays, isPaused, extraSeats },
       req.user
     );
     res.json({ success: true, message: 'Agency subscription updated.', tenant: updated });
@@ -126,7 +126,21 @@ async function deleteTenant(req, res, next) {
   }
 }
 
+/** Adds or removes AI Wallet credits by hand (goodwill credit, corrections). */
+async function adjustAiWallet(req, res, next) {
+  try {
+    const { id } = req.params;
+    const { credits, note } = req.body || {};
+    const result = await require('../services/aiWalletService').adjustBalance(id, credits, note);
+    req.log?.info({ tenantId: id, credits, note, admin: req.user.email }, 'Super Admin adjusted AI Wallet');
+    res.json({ success: true, message: 'AI Wallet updated.', balance: result.balance });
+  } catch (err) {
+    next(err);
+  }
+}
+
 module.exports = {
+  adjustAiWallet,
   getStats,
   listTenants,
   getTenantDetails,

@@ -607,7 +607,7 @@ export default function QuotationFormModal({ open, onClose, onSaved, quotation, 
                         disabled={brochureBusy}
                         onClick={handleSyncSavedPdfAi}
                         className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-[11px] font-semibold transition disabled:opacity-50 cursor-pointer"
-                        title="Extract trip name, price & day-by-day details from this saved PDF (1 AI action)"
+                        title="Extract trip name, price & day-by-day details from this saved PDF (2 AI credits)"
                       >
                         <Sparkles size={12} className={parsingItineraryPdf ? 'animate-spin' : ''} />
                         {parsingItineraryPdf ? 'Syncing…' : 'Sync AI Details'}
@@ -670,7 +670,7 @@ export default function QuotationFormModal({ open, onClose, onSaved, quotation, 
                         className="rounded border-slate-300 text-violet-600 focus:ring-violet-500"
                       />
                       <span>
-                        Auto-fill Trip Name, Price & Days from uploaded PDF using AI <span className="text-slate-400">(1 AI action)</span>
+                        Auto-fill Trip Name, Price & Days from uploaded PDF using AI <span className="text-slate-400">(2 AI credits)</span>
                       </span>
                     </label>
                   )}
@@ -736,7 +736,7 @@ export default function QuotationFormModal({ open, onClose, onSaved, quotation, 
         </div>
 
         {/* AI planner - optional, closed until the agent asks for it. Each
-            generation spends one AI action from the month's allowance. */}
+            generation spends 5 AI credits (plan credits first, then the AI Wallet). */}
         <div className={`rounded-2xl border transition ${showAiBuilder ? 'border-violet-200 bg-violet-50/50 p-4' : 'border-slate-200 bg-white px-4 py-3'}`}>
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
@@ -848,7 +848,7 @@ export default function QuotationFormModal({ open, onClose, onSaved, quotation, 
                         Complete package generated! All fields below have been auto-filled.
                       </span>
                     ) : (
-                      <AiUsageMeter compact limits={limits} usage={planUsage} />
+                      <AiUsageMeter compact cost={5} limits={limits} usage={planUsage} />
                     )}
                   </div>
 

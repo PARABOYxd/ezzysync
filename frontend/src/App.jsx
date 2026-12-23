@@ -2,6 +2,7 @@ import React, { Suspense, useEffect } from 'react';
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { Analytics } from '@vercel/analytics/react';
 import ProtectedRoute from './components/layout/ProtectedRoute.jsx';
+import RequireAdmin from './components/common/RequireAdmin.jsx';
 import RequirePermission from './components/common/RequirePermission.jsx';
 import RequireSuperAdmin from './components/common/RequireSuperAdmin.jsx';
 import DashboardLayout from './layouts/DashboardLayout.jsx';
@@ -151,7 +152,7 @@ export default function App() {
         <Route path="/invoices" element={<RequirePermission module="invoices"><Invoices /></RequirePermission>} />
         <Route path="/quotations" element={<RequirePermission module="quotations"><Quotations /></RequirePermission>} />
         <Route path="/profile" element={<Profile />} />
-        <Route path="/settings" element={<Settings />} />
+        <Route path="/settings" element={<RequireAdmin><Settings /></RequireAdmin>} />
         <Route path="/hotels" element={<RequirePermission module="hotels"><Hotels /></RequirePermission>} />
         <Route path="/guide" element={<HelpGuide />} />
         <Route path="/team" element={<Team />} />

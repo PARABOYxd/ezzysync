@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { getCachedPlanStatus, getMyPlanStatus } from '../services/planService';
+import { getCachedPlanStatus, getMyPlanStatus, PLAN_STATUS_EVENT } from '../services/planService';
 
 /**
  * The tenant's live plan state, from the server.
@@ -36,8 +36,13 @@ export function usePlanStatus() {
       .finally(() => {
         if (active) setLoading(false);
       });
+    const onUpdated = (e) => {
+      if (active && e.detail) setStatus(e.detail);
+    };
+    window.addEventListener(PLAN_STATUS_EVENT, onUpdated);
     return () => {
       active = false;
+      window.removeEventListener(PLAN_STATUS_EVENT, onUpdated);
     };
   }, []);
 
@@ -53,6 +58,8 @@ export function usePlanStatus() {
     // Which plan lapsed, when one did, so a renewal can be offered directly.
     lapsedPlanId: status?.plan?.lapsedPlanId || null,
     expiresAt: status?.plan?.expiresAt || null,
+    isLegacy: status?.plan?.isLegacy === true,
+    billingCycle: status?.plan?.billingCycle || null,
   };
 }
 

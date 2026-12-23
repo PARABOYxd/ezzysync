@@ -343,6 +343,80 @@ async function listLeadsForPipeline(tenantId, assignedTo) {
   return rows;
 }
 
+/**
+ * The newest `limit` cards of every stage (or of `stage` alone), plus how many
+ * leads each stage really has. There is no page number on purpose: cards move
+ * between stages while the board is open, and an offset would then skip some.
+ */
+async function listPipelinePage({ tenantId, assignedTo = '', search = '', stage = '', limit = 50 }) {
+  const { whereSql, values, paramIndex } = buildLeadFilterClause({ tenantId, assignedTo, search, stage });
+
+  const [countRes, leadRes] = await Promise.all([
+    query(`SELECT COALESCE(stage, 'New') AS stage, COUNT(*)::int AS count FROM leads WHERE ${whereSql} GROUP BY 1`, values),
+    query(
+      `SELECT l.*, ${PENDING_TRANSFER_COLS}
+       FROM (
+         SELECT *, ROW_NUMBER() OVER (PARTITION BY COALESCE(stage, 'New') ORDER BY created_at DESC, id DESC) AS stage_rank
+         FROM leads WHERE ${whereSql}
+       ) l
+       LEFT JOIN lead_transfers lt
+         ON lt.tenant_id = l.tenant_id AND lt.lead_uuid = l.id AND lt.status = 'pending'
+       WHERE l.stage_rank <= $${paramIndex}
+       ORDER BY l.created_at DESC, l.id DESC`,
+      [...values, limit]
+    ),
+  ]);
+
+  return { leads: leadRes.rows, counts: Object.fromEntries(countRes.rows.map((r) => [r.stage, r.count])) };
+}
+
+/**
+ * Open leads nobody has scheduled a follow-up for, longest-untouched first.
+ * Selects only what the Follow-ups page shows, because it needs all of them.
+ * A future date is excluded with a day to spare: the page applies the exact
+ * cut-off in the viewer's own time zone.
+ */
+async function listLeadsWithoutFollowUp(params) {
+  const { limit = 5000 } = params;
+  const { whereSql, values, paramIndex } = buildLeadFilterClause(params);
+  const { rows } = await query(
+    `SELECT lead_id, customer_name, email, phone, interest, stage, assigned_to, next_follow_up_date,
+            departure_date, travelers, created_at, updated_at
+     FROM leads
+     WHERE ${whereSql}
+       AND COALESCE(stage, 'New') NOT IN ('Won', 'Lost')
+       AND (next_follow_up_date IS NULL OR next_follow_up_date < now() + INTERVAL '2 days')
+     ORDER BY COALESCE(updated_at, created_at) ASC, id ASC
+     LIMIT $${paramIndex}`,
+    [...values, limit]
+  );
+  return rows;
+}
+
+/**
+ * Reopens the lead behind a booking that was just deleted: drops the dead
+ * booking id, moves Won back to Negotiating, and notes it on the timeline.
+ * One statement, so a lead is never released without its note.
+ */
+async function releaseLeadsOfDeletedBooking(tenantId, bookingId, actor = '') {
+  const { rows } = await query(
+    `WITH released AS (
+       UPDATE leads
+          SET converted_booking_id = NULL,
+              stage = CASE WHEN stage = 'Won' THEN 'Negotiating' ELSE stage END,
+              updated_at = now()
+        WHERE tenant_id = $1 AND converted_booking_id = $2 AND deleted IS NOT TRUE
+       RETURNING id, tenant_id, lead_id
+     ), logged AS (
+       INSERT INTO follow_up_logs (tenant_id, lead_id, note, activity_type, created_by, status, completed_at)
+       SELECT tenant_id, id, $3, 'note', $4, 'done', now() FROM released
+     )
+     SELECT id, lead_id FROM released`,
+    [tenantId, bookingId, `Booking #${bookingId} was deleted. Lead is open again.`, actor || 'System']
+  );
+  return rows;
+}
+
 async function updateStage(tenantId, leadId, stage) {
   const { rows } = await query(
     `UPDATE leads SET stage = $1, updated_at = now() WHERE tenant_id = $2 AND lead_id = $3 RETURNING *`,
@@ -397,12 +471,32 @@ async function insertFollowUp(tenantId, leadIdText, note, activityType, nextFoll
   return fRows[0];
 }
 
-async function listPool(tenantId) {
+const POOL_SQL = `FROM leads WHERE tenant_id = $1 AND (assigned_to = '' OR assigned_to IS NULL) AND deleted = FALSE`;
+
+/**
+ * One page of unassigned leads, newest first. `before` is the lead_id of the
+ * last lead already shown. It is a position rather than a page number because
+ * teammates claim leads while the list is open: with an offset, every claim
+ * would shift the rest up and the next page would skip a lead. The cursor
+ * lead still marks its place after being claimed itself.
+ */
+async function listPool(tenantId, { limit = 200, before = '' } = {}) {
+  const values = [tenantId, limit];
+  let cursorSql = '';
+  if (before) {
+    values.push(before);
+    cursorSql = 'AND (created_at, id) < (SELECT created_at, id FROM leads WHERE tenant_id = $1 AND lead_id = $3)';
+  }
   const { rows } = await query(
-    `SELECT * FROM leads WHERE tenant_id = $1 AND (assigned_to = '' OR assigned_to IS NULL) AND deleted = FALSE ORDER BY created_at DESC`,
-    [tenantId]
+    `SELECT * ${POOL_SQL} ${cursorSql} ORDER BY created_at DESC, id DESC LIMIT $2`,
+    values
   );
   return rows;
+}
+
+async function countPool(tenantId) {
+  const { rows } = await query(`SELECT COUNT(*)::int AS count ${POOL_SQL}`, [tenantId]);
+  return rows[0]?.count || 0;
 }
 
 async function claimLead(tenantId, leadIdText, username) {
@@ -861,10 +955,14 @@ module.exports = {
   listLeadsForExport,
   listBroadcastCandidates,
   listLeadsForPipeline,
+  listPipelinePage,
+  listLeadsWithoutFollowUp,
+  releaseLeadsOfDeletedBooking,
   updateStage,
   listFollowUps,
   insertFollowUp,
   listPool,
+  countPool,
   claimLead,
   existsByPhone,
   findActiveByPhone,
