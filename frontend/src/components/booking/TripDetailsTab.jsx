@@ -253,6 +253,36 @@ export default function TripDetailsTab({
             }}
             onChange={set('members')}
           />
+          <div className="grid grid-cols-2 gap-2">
+            <Input
+              label="Boys (Optional)"
+              type="number"
+              min={0}
+              max={500}
+              value={form.boysCount ?? 0}
+              onKeyDown={(e) => {
+                if (e.key === '-' || e.key === 'e' || e.key === 'E') e.preventDefault();
+              }}
+              onChange={set('boysCount')}
+            />
+            <Input
+              label="Girls (Optional)"
+              type="number"
+              min={0}
+              max={500}
+              value={form.girlsCount ?? 0}
+              onKeyDown={(e) => {
+                if (e.key === '-' || e.key === 'e' || e.key === 'E') e.preventDefault();
+              }}
+              onChange={set('girlsCount')}
+            />
+          </div>
+          {(Number(form.boysCount || 0) + Number(form.girlsCount || 0)) > 0 &&
+            (Number(form.boysCount || 0) + Number(form.girlsCount || 0)) !== Number(form.members || 0) && (
+            <p className="text-[11px] text-amber-600 dark:text-amber-400">
+              Boys + Girls = {Number(form.boysCount || 0) + Number(form.girlsCount || 0)} (Total Travelers: {form.members || 0})
+            </p>
+          )}
           {Number(form.members || 0) > 20 && (
             <div className="rounded-lg border border-amber-200 dark:border-amber-900/50 bg-amber-50/80 dark:bg-amber-950/30 px-2.5 py-2 text-[11px] text-amber-800 dark:text-amber-300 space-y-1.5">
               <p className="font-semibold">⚠️ Large group ({form.members} travelers) — please verify count.</p>

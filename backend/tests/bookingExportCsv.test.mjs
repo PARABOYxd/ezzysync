@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { appRequire, helpers } from './app.mjs';
 
 const bookingService = appRequire('../services/bookingService');
+const bookingController = appRequire('../controllers/bookingController');
 const { createTenant, resetTenantData } = helpers;
 
 describe('Bookings CSV export (filtered & unfiltered, no pagination limit)', () => {
@@ -58,5 +59,52 @@ describe('Bookings CSV export (filtered & unfiltered, no pagination limit)', () 
     const guest12 = await bookingService.listBookingsForExport(tenant.tenantId, { search: '9876502012' });
     expect(guest12).toHaveLength(1);
     expect(guest12[0].customerName).toBe('Guest 12');
+  });
+
+  it('exports only selected CSV columns including assigned, pickup, sharing, and per price', async () => {
+    await bookingService.createBooking(
+      tenant.tenantId,
+      {
+        customerName: 'Aarav',
+        phone: '9876502099',
+        trip: 'Spiti',
+        departure: '2027-05-01',
+        members: 3,
+        boysCount: 2,
+        girlsCount: 1,
+        pricePerPerson: 7500,
+        travelStatus: 'Booked',
+        teamMember: 'Payal',
+        pickup: 'Chandigarh ISBT',
+        sharingType: 'Triple',
+      },
+      'admin@test.com'
+    );
+
+    let body = '';
+    let statusCode = 200;
+    const res = {
+      setHeader: () => {},
+      status: (c) => { statusCode = c; return res; },
+      json: (d) => { body = d; },
+      send: (d) => { body = d; },
+    };
+
+    await bookingController.exportCSV({
+      user: { tenantId: tenant.tenantId, role: 'ADMIN', name: 'Admin' },
+      query: { fields: 'customerName,boysCount,girlsCount,teamMember,pickup,sharingType,pricePerPerson' },
+    }, res, (e) => { throw e; });
+
+    expect(statusCode).toBe(200);
+    const lines = body.replace(/^\uFEFF/, '').trim().split('\n');
+    expect(lines[0]).toBe('"Customer","Boys","Girls","Assigned","Pickup","Sharing","Per Price"');
+    expect(lines[1]).toContain('"Aarav","2","1","Payal","Chandigarh ISBT","Triple","7500"');
+
+    // Unknown-only fields -> 400
+    await bookingController.exportCSV({
+      user: { tenantId: tenant.tenantId, role: 'ADMIN', name: 'Admin' },
+      query: { fields: 'doesNotExist' },
+    }, res, (e) => { throw e; });
+    expect(statusCode).toBe(400);
   });
 });

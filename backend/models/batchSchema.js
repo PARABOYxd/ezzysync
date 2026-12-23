@@ -19,6 +19,8 @@ function rowToBatch(row) {
     updatedAt: row.updated_at,
     deleted: !!row.deleted,
     confirmedSeats: Number(row.confirmed_seats || 0),
+    confirmedBoys: Number(row.confirmed_boys || 0),
+    confirmedGirls: Number(row.confirmed_girls || 0),
     linkedBookingsCount: Number(row.linked_bookings_count || 0),
     pipelineLeadsCount: Number(row.pipeline_leads_count || 0),
     pipelineSeats: Number(row.pipeline_seats || 0),

@@ -7,6 +7,10 @@ const { escapeLike } = require('../utils/sqlSearch');
 const CAPACITY_SUBQUERY = `
   (SELECT COALESCE(SUM(b.members), 0) FROM bookings b
     WHERE b.batch_id = tb.id AND b.deleted = FALSE AND b.travel_status NOT IN ('Cancelled', 'Refunded')) AS confirmed_seats,
+  (SELECT COALESCE(SUM(b.boys_count), 0)::int FROM bookings b
+    WHERE b.batch_id = tb.id AND b.deleted = FALSE AND b.travel_status NOT IN ('Cancelled', 'Refunded')) AS confirmed_boys,
+  (SELECT COALESCE(SUM(b.girls_count), 0)::int FROM bookings b
+    WHERE b.batch_id = tb.id AND b.deleted = FALSE AND b.travel_status NOT IN ('Cancelled', 'Refunded')) AS confirmed_girls,
   (SELECT COUNT(*) FROM bookings b
     WHERE b.batch_id = tb.id AND b.deleted = FALSE) AS linked_bookings_count,
   (SELECT COUNT(*)::int FROM leads l
