@@ -1,13 +1,21 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { useSearchParams, useNavigate, useLocation } from 'react-router-dom';
 import { buildWhatsAppChatNav } from '../utils/whatsappMessageFormatters';
-import { Plus } from 'lucide-react';
+import { Plus, Download } from 'lucide-react';
 import BookingFilters from '../components/booking/BookingFilters.jsx';
 import BookingTable from '../components/booking/BookingTable.jsx';
 import BookingFormDrawer from '../components/booking/BookingFormDrawer.jsx';
 import BookingViewDrawer from '../components/booking/BookingViewDrawer.jsx';
 import ConfirmDialog from '../components/common/ConfirmDialog.jsx';
 import Pagination from '../components/common/Pagination.jsx';
+import FieldSelectionModal from '../components/common/FieldSelectionModal.jsx';
+import {
+  BOOKING_CSV_FIELDS,
+  BOOKING_CSV_STORAGE_KEY,
+  DEFAULT_BOOKING_CSV_KEYS,
+  loadSavedFieldKeys,
+  saveFieldKeys,
+} from '../utils/bookingFieldOptions';
 import * as bookingService from '../services/bookingService';
 import * as invoiceService from '../services/invoiceService';
 import * as whatsappService from '../services/whatsappService';
@@ -60,6 +68,11 @@ export default function Bookings() {
   const [viewingBooking, setViewingBooking] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
+  const [exportModalOpen, setExportModalOpen] = useState(false);
+  const [exportingCsv, setExportingCsv] = useState(false);
+  const [selectedCsvFields, setSelectedCsvFields] = useState(() =>
+    loadSavedFieldKeys(BOOKING_CSV_STORAGE_KEY, BOOKING_CSV_FIELDS, DEFAULT_BOOKING_CSV_KEYS)
+  );
 
   const toast = useToast();
 
@@ -78,18 +91,29 @@ export default function Bookings() {
 
   useEffect(load, [load]);
 
-  const handleExport = async () => {
+  const handleCsvFieldsChange = (nextKeys) => {
+    setSelectedCsvFields(nextKeys);
+    saveFieldKeys(BOOKING_CSV_STORAGE_KEY, nextKeys);
+  };
+
+  const handleExportConfirm = async () => {
+    if (selectedCsvFields.length === 0) {
+      toast.error('Select at least one field to export.');
+      return;
+    }
+    setExportingCsv(true);
     try {
       const exportParams = {};
       Object.entries(filters).forEach(([k, v]) => {
         if (k === 'page' || k === 'limit') return;
         if (v !== '' && v !== null && v !== undefined) exportParams[k] = v;
       });
+      const isFiltered = Object.keys(exportParams).some((k) => k !== 'sort');
+      exportParams.fields = selectedCsvFields.join(',');
       const blob = await bookingService.exportBookingsCSV(exportParams);
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       const today = new Date().toISOString().slice(0, 10);
-      const isFiltered = Object.keys(exportParams).some((k) => k !== 'sort');
       a.href = url;
       a.download = isFiltered ? `bookings-filtered-${today}.csv` : `bookings-${today}.csv`;
       document.body.appendChild(a);
@@ -97,8 +121,11 @@ export default function Bookings() {
       a.remove();
       window.URL.revokeObjectURL(url);
       toast.success(isFiltered ? 'Filtered bookings exported.' : 'All bookings exported.');
+      setExportModalOpen(false);
     } catch {
       toast.error('Export failed.');
+    } finally {
+      setExportingCsv(false);
     }
   };
 
@@ -181,7 +208,7 @@ export default function Bookings() {
           </button>
         )}
       </div>
-      <BookingFilters filters={filters} onChange={handleFiltersChange} onExport={handleExport} />
+      <BookingFilters filters={filters} onChange={handleFiltersChange} onExport={() => setExportModalOpen(true)} />
 
       <BookingTable
         bookings={bookings}
@@ -222,6 +249,20 @@ export default function Bookings() {
         loading={deleting}
         title="Delete booking?"
         message={`This will remove "${deleteTarget?.customerName}"'s booking from the active list. This can be recovered from sheet history if needed.`}
+      />
+      <FieldSelectionModal
+        open={exportModalOpen}
+        onClose={() => setExportModalOpen(false)}
+        title="Export Bookings CSV"
+        subtitle={`Choose the columns to include in your CSV export (${pagination.totalCount} matching booking${pagination.totalCount === 1 ? '' : 's'}).`}
+        fields={BOOKING_CSV_FIELDS}
+        selectedKeys={selectedCsvFields}
+        onChange={handleCsvFieldsChange}
+        onResetDefaults={() => handleCsvFieldsChange(DEFAULT_BOOKING_CSV_KEYS)}
+        confirmLabel="Download CSV"
+        confirmIcon={Download}
+        onConfirm={handleExportConfirm}
+        loading={exportingCsv}
       />
     </div>
   );

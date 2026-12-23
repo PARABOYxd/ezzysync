@@ -120,18 +120,70 @@ async function remove(req, res, next) {
 
 const { buildCsv } = require('../utils/csv');
 
+const BOOKING_CSV_COLUMNS = [
+  { key: 'bookingId', header: 'Booking ID', value: (b) => b.bookingId },
+  { key: 'customerName', header: 'Customer', value: (b) => b.customerName },
+  { key: 'email', header: 'Email', value: (b) => b.email },
+  { key: 'phone', header: 'Phone', value: (b) => b.phone },
+  { key: 'trip', header: 'Trip', value: (b) => b.trip },
+  { key: 'departure', header: 'Departure', value: (b) => b.departure },
+  { key: 'members', header: 'Members', value: (b) => b.members },
+  { key: 'pricePerPerson', header: 'Per Price', value: (b) => b.pricePerPerson },
+  { key: 'totalAmount', header: 'Total Amount', value: (b) => b.totalAmount },
+  { key: 'paid', header: 'Paid', value: (b) => b.paid },
+  { key: 'remaining', header: 'Remaining', value: (b) => b.remaining },
+  { key: 'travelStatus', header: 'Travel Status', value: (b) => b.travelStatus },
+  { key: 'paymentStatus', header: 'Payment Status', value: (b) => b.paymentStatus },
+  { key: 'teamMember', header: 'Assigned', value: (b) => b.teamMember || '' },
+  { key: 'pickup', header: 'Pickup', value: (b) => b.pickup || b.pickupLocation || '' },
+  { key: 'sharingType', header: 'Sharing', value: (b) => b.sharingType || 'Double' },
+  { key: 'emergencyContact', header: 'Emergency Contact', value: (b) => b.emergencyContact || '' },
+  { key: 'notes', header: 'Notes', value: (b) => b.notes || '' },
+  {
+    key: 'bookingTimestamp',
+    header: 'Booked On',
+    value: (b) => (b.bookingTimestamp ? new Date(b.bookingTimestamp).toISOString().slice(0, 10) : ''),
+  },
+];
+
+const DEFAULT_CSV_KEYS = [
+  'bookingId', 'customerName', 'email', 'phone', 'trip', 'departure', 'members',
+  'totalAmount', 'paid', 'remaining', 'travelStatus', 'paymentStatus',
+];
+
+const CSV_COL_MAP = new Map(BOOKING_CSV_COLUMNS.map((c) => [c.key, c]));
+
+function resolveCsvColumns(rawFields) {
+  if (rawFields === undefined || rawFields === null || rawFields === '') {
+    return DEFAULT_CSV_KEYS.map((k) => CSV_COL_MAP.get(k));
+  }
+  const list = Array.isArray(rawFields)
+    ? rawFields
+    : String(rawFields).split(',');
+  const seen = new Set();
+  const cols = [];
+  for (const item of list) {
+    const key = String(item).trim();
+    if (!key || seen.has(key)) continue;
+    const col = CSV_COL_MAP.get(key);
+    if (col) {
+      seen.add(key);
+      cols.push(col);
+    }
+  }
+  return cols;
+}
+
 async function exportCSV(req, res, next) {
   try {
+    const columns = resolveCsvColumns(req.query.fields);
+    if (columns.length === 0) {
+      return res.status(400).json({ message: 'Select at least one valid field to export.' });
+    }
     const filterParams = extractBookingFilterQuery(req);
     const bookings = await bookingService.listBookingsForExport(req.user.tenantId, filterParams);
-    const headers = [
-      'Booking ID', 'Customer', 'Email', 'Phone', 'Trip', 'Departure', 'Members',
-      'Total Amount', 'Paid', 'Remaining', 'Travel Status', 'Payment Status',
-    ];
-    const rows = bookings.map((b) => [
-      b.bookingId, b.customerName, b.email, b.phone, b.trip, b.departure, b.members,
-      b.totalAmount, b.paid, b.remaining, b.travelStatus, b.paymentStatus,
-    ]);
+    const headers = columns.map((c) => c.header);
+    const rows = bookings.map((b) => columns.map((c) => c.value(b)));
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="bookings.csv"');
     res.send(buildCsv(headers, rows));

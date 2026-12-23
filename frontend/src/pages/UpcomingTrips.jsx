@@ -12,6 +12,16 @@ import { Table, Thead, Tbody, Tr, Th, Td } from '../components/common/Table.jsx'
 import EmptyState from '../components/common/EmptyState.jsx';
 import Pagination from '../components/common/Pagination.jsx';
 import BookingViewDrawer from '../components/booking/BookingViewDrawer.jsx';
+import DateRangeField from '../components/common/DateRangeField.jsx';
+import FieldSelectionModal from '../components/common/FieldSelectionModal.jsx';
+import {
+  UPCOMING_COPY_FIELDS,
+  UPCOMING_COPY_STORAGE_KEY,
+  DEFAULT_UPCOMING_COPY_KEYS,
+  loadSavedFieldKeys,
+  saveFieldKeys,
+  formatUpcomingCopyText,
+} from '../utils/bookingFieldOptions';
 
 const getTodayString = () => {
   const today = new Date();
@@ -21,30 +31,21 @@ const getTodayString = () => {
   return `${year}-${month}-${day}`;
 };
 
-function formatOrdinalDate(dateStr) {
-  if (!dateStr) return 'Unscheduled';
-  const d = new Date(dateStr);
-  if (isNaN(d.getTime())) return dateStr;
-  const day = d.getDate();
-  const month = d.toLocaleString('en-US', { month: 'long' });
-  const suffix = (day) => {
-    if (day > 3 && day < 21) return 'th';
-    switch (day % 10) {
-      case 1: return 'st';
-      case 2: return 'nd';
-      case 3: return 'rd';
-      default: return 'th';
-    }
-  };
-  return `${day}${suffix(day)} ${month}`;
-}
-
 export default function UpcomingTrips() {
   const [searchParams] = useSearchParams();
   const [bookings, setBookings] = useState([]);
   const [loading, setLoading] = useState(true);
   const [tripFilter, setTripFilter] = useState('');
-  const [dateFilter, setDateFilter] = useState('');
+  const [dateFromFilter, setDateFromFilter] = useState(() => getTodayString());
+  const [dateToFilter, setDateToFilter] = useState('');
+
+  const [copyModalOpen, setCopyModalOpen] = useState(false);
+  const [copying, setCopying] = useState(false);
+  const [copyDateFrom, setCopyDateFrom] = useState('');
+  const [copyDateTo, setCopyDateTo] = useState('');
+  const [selectedCopyFields, setSelectedCopyFields] = useState(() =>
+    loadSavedFieldKeys(UPCOMING_COPY_STORAGE_KEY, UPCOMING_COPY_FIELDS, DEFAULT_UPCOMING_COPY_KEYS)
+  );
   
   const [filters, setFilters] = useState({
     status: 'Booked', // Locked to Booked travel status
@@ -82,79 +83,93 @@ export default function UpcomingTrips() {
 
   const handleSearchSubmit = (e) => {
     e.preventDefault();
+    const hasCustomRange = Boolean(dateFromFilter || dateToFilter);
     setFilters((prev) => ({
       ...prev,
       trip: tripFilter,
-      departureFrom: dateFilter || getTodayString(),
-      departureTo: dateFilter || '',
+      departureFrom: hasCustomRange ? dateFromFilter : getTodayString(),
+      departureTo: hasCustomRange ? dateToFilter : '',
       page: 1,
     }));
   };
 
   const handleReset = () => {
+    const today = getTodayString();
     setTripFilter('');
-    setDateFilter('');
+    setDateFromFilter(today);
+    setDateToFilter('');
     setFilters((prev) => ({
       ...prev,
       trip: '',
-      departureFrom: getTodayString(),
+      departureFrom: today,
       departureTo: '',
       page: 1,
     }));
   };
 
-  const handleCopyDetails = async () => {
-    if (!bookings || bookings.length === 0) {
-      toast.error('No booked trips to copy.');
+  const handleCopyFieldsChange = (nextKeys) => {
+    setSelectedCopyFields(nextKeys);
+    saveFieldKeys(UPCOMING_COPY_STORAGE_KEY, nextKeys);
+  };
+
+  const openCopyModal = () => {
+    setCopyDateFrom(filters.departureFrom || '');
+    setCopyDateTo(filters.departureTo || '');
+    setCopyModalOpen(true);
+  };
+
+  const fetchAllMatchingTrips = async (queryParams) => {
+    const collected = [];
+    let page = 1;
+    let totalPages;
+    do {
+      const res = await bookingService.getBookings({ ...queryParams, limit: 500, page });
+      const rows = res.bookings || [];
+      collected.push(...rows);
+      totalPages = res.pagination?.totalPages || 1;
+      page += 1;
+    } while (page <= totalPages);
+    return collected;
+  };
+
+  const handleCopyConfirm = async () => {
+    if (selectedCopyFields.length === 0) {
+      toast.error('Select at least one field to copy.');
       return;
     }
-
-    let listToCopy = bookings;
-    if (pagination.totalCount > bookings.length) {
-      try {
-        const fullRes = await bookingService.getBookings({ ...filters, limit: 1000, page: 1 });
-        listToCopy = fullRes.bookings || bookings;
-      } catch (e) {
-        listToCopy = bookings;
-      }
-    }
-
-    // Group by `${departureDate} - ${tripName}`
-    const groups = {};
-    listToCopy.forEach((b) => {
-      const dateFormatted = formatOrdinalDate(b.departure);
-      const tripName = b.trip || 'Trip';
-      const key = `${dateFormatted} - ${tripName}`;
-      if (!groups[key]) groups[key] = [];
-      groups[key].push(b);
-    });
-
-    // Format output matching requested sample
-    const sections = Object.entries(groups).map(([groupTitle, items]) => {
-      const lines = items.map((b, idx) => {
-        const phone = b.phone || 'N/A';
-        const pax = `${b.members || 1} pax`;
-        const pickup = b.pickup || b.pickupLocation || 'No pickup location';
-        const price = `₹${b.pricePerPerson || 0}`;
-        const paid = `₹${b.paid || 0}`;
-        const pending = `₹${b.remaining || 0}`;
-        return `${idx + 1})${phone} - ${pax} - ${pickup} - ${price} - ${paid} - ${pending}`;
-      });
-      return `${groupTitle}\n${lines.join('\n')}`;
-    });
-
-    const fullText = sections.join('\n\n');
+    setCopying(true);
     try {
-      await navigator.clipboard.writeText(fullText);
-      toast.success('Booked trip details copied to clipboard!');
-    } catch (err) {
-      const textarea = document.createElement('textarea');
-      textarea.value = fullText;
-      document.body.appendChild(textarea);
-      textarea.select();
-      document.execCommand('copy');
-      document.body.removeChild(textarea);
-      toast.success('Booked trip details copied to clipboard!');
+      const hasCopyRange = Boolean(copyDateFrom || copyDateTo);
+      const listToCopy = await fetchAllMatchingTrips({
+        status: filters.status,
+        trip: filters.trip,
+        departureFrom: hasCopyRange ? copyDateFrom : '',
+        departureTo: hasCopyRange ? copyDateTo : '',
+        sort: 'departure_asc',
+      });
+
+      if (listToCopy.length === 0) {
+        toast.error('No booked trips found for the selected range.');
+        return;
+      }
+
+      const fullText = formatUpcomingCopyText(listToCopy, selectedCopyFields);
+      try {
+        await navigator.clipboard.writeText(fullText);
+      } catch {
+        const textarea = document.createElement('textarea');
+        textarea.value = fullText;
+        document.body.appendChild(textarea);
+        textarea.select();
+        document.execCommand('copy');
+        document.body.removeChild(textarea);
+      }
+      toast.success(`Copied ${listToCopy.length} trip detail${listToCopy.length === 1 ? '' : 's'} to clipboard!`);
+      setCopyModalOpen(false);
+    } catch {
+      toast.error('Could not fetch or copy trip details.');
+    } finally {
+      setCopying(false);
     }
   };
 
@@ -192,9 +207,9 @@ export default function UpcomingTrips() {
         </div>
         <button
           type="button"
-          onClick={handleCopyDetails}
+          onClick={openCopyModal}
           className="btn-primary text-xs px-3.5 py-2.5 flex items-center gap-2 shadow-sm font-semibold rounded-xl cursor-pointer"
-          title="Copy collated details of filtered trips"
+          title="Select fields and copy trip details"
         >
           <Copy size={15} />
           <span>Copy Details</span>
@@ -221,22 +236,16 @@ export default function UpcomingTrips() {
             </div>
           </div>
 
-          {/* Date Filter */}
-          <div className="space-y-1.5">
-            <label className="text-xs font-bold text-slate-500 dark:text-zinc-400 uppercase tracking-wider">
-              Departure Date
-            </label>
-            <div className="relative">
-              <Calendar className="absolute left-3 top-3.5 text-slate-400" size={16} />
-              <input
-                type="date"
-                value={dateFilter}
-                aria-label="Filter by departure date"
-                onChange={(e) => setDateFilter(e.target.value)}
-                className="w-full text-sm bg-slate-50 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 rounded-xl pl-10 pr-4 py-2.5 outline-none focus:border-brand-500 font-medium text-slate-700 dark:text-zinc-200 transition"
-              />
-            </div>
-          </div>
+          {/* Departure Date Range Filter */}
+          <DateRangeField
+            label="Departure Date Range"
+            from={dateFromFilter}
+            to={dateToFilter}
+            compact={false}
+            onFromChange={(e) => setDateFromFilter(e.target.value)}
+            onToChange={(e) => setDateToFilter(e.target.value)}
+            onClear={() => { setDateFromFilter(''); setDateToFilter(''); }}
+          />
 
           {/* Buttons */}
           <div className="flex gap-2">
@@ -454,6 +463,53 @@ export default function UpcomingTrips() {
         booking={viewingBooking}
         onClose={() => setViewingBooking(null)}
         onRefresh={load}
+      />
+
+      {/* Copy Details Field & Date Range Selection Modal */}
+      <FieldSelectionModal
+        open={copyModalOpen}
+        onClose={() => setCopyModalOpen(false)}
+        title="Copy Upcoming Trip Details"
+        subtitle={filters.trip ? `Filtered by trip "${filters.trip}".` : 'Select date range & fields to copy in Key : Value format.'}
+        fields={UPCOMING_COPY_FIELDS}
+        selectedKeys={selectedCopyFields}
+        onChange={handleCopyFieldsChange}
+        onResetDefaults={() => handleCopyFieldsChange(DEFAULT_UPCOMING_COPY_KEYS)}
+        extraContent={(
+          <div className="p-3 rounded-xl bg-slate-50 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800">
+            <DateRangeField
+              label="Departure Date Range for Copy"
+              from={copyDateFrom}
+              to={copyDateTo}
+              onFromChange={(e) => setCopyDateFrom(e.target.value)}
+              onToChange={(e) => setCopyDateTo(e.target.value)}
+              onClear={() => { setCopyDateFrom(''); setCopyDateTo(''); }}
+            />
+          </div>
+        )}
+        previewText={formatUpcomingCopyText(
+          bookings.length > 0
+            ? bookings.slice(0, 1)
+            : [{
+                customerName: 'ABC',
+                phone: '+919876543210',
+                members: 2,
+                departure: copyDateFrom || getTodayString(),
+                pickup: 'Delhi',
+                sharingType: 'Double',
+                teamMember: 'Payal',
+                pricePerPerson: 5000,
+                paid: 2000,
+                remaining: 8000,
+                email: 'abc@example.com',
+                trip: 'Sample Trip',
+              }],
+          selectedCopyFields
+        )}
+        confirmLabel="Copy to Clipboard"
+        confirmIcon={Copy}
+        onConfirm={handleCopyConfirm}
+        loading={copying}
       />
     </div>
   );
