@@ -80,13 +80,23 @@ export default function Bookings() {
 
   const handleExport = async () => {
     try {
-      const blob = await bookingService.exportBookingsCSV();
+      const exportParams = {};
+      Object.entries(filters).forEach(([k, v]) => {
+        if (k === 'page' || k === 'limit') return;
+        if (v !== '' && v !== null && v !== undefined) exportParams[k] = v;
+      });
+      const blob = await bookingService.exportBookingsCSV(exportParams);
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
+      const today = new Date().toISOString().slice(0, 10);
+      const isFiltered = Object.keys(exportParams).some((k) => k !== 'sort');
       a.href = url;
-      a.download = 'bookings.csv';
+      a.download = isFiltered ? `bookings-filtered-${today}.csv` : `bookings-${today}.csv`;
+      document.body.appendChild(a);
       a.click();
+      a.remove();
       window.URL.revokeObjectURL(url);
+      toast.success(isFiltered ? 'Filtered bookings exported.' : 'All bookings exported.');
     } catch {
       toast.error('Export failed.');
     }
