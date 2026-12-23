@@ -22,6 +22,34 @@ async function updateSettings(tenantId, fieldsSql, values, indexPlaceholder) {
   return rows[0];
 }
 
+/** The AI switches (services/aiControlService). undefined when the tenant has no settings row yet. */
+async function getAiControl(tenantId) {
+  const { rows } = await query(
+    `SELECT ai_autopilot_enabled, ai_autofill_enabled, ai_choice_at, ai_notice_pending
+       FROM settings WHERE tenant_id = $1`,
+    [tenantId]
+  );
+  return rows[0];
+}
+
+/** A switch left undefined keeps its value. */
+async function updateAiControl(tenantId, { autopilot, autofill, markChosen = false }) {
+  await ensureRow(tenantId);
+  await query(
+    `UPDATE settings
+        SET ai_autopilot_enabled = COALESCE($2, ai_autopilot_enabled),
+            ai_autofill_enabled = COALESCE($3, ai_autofill_enabled),
+            ai_choice_at = CASE WHEN $4 THEN now() ELSE ai_choice_at END,
+            ai_notice_pending = FALSE
+      WHERE tenant_id = $1`,
+    [tenantId, autopilot ?? null, autofill ?? null, Boolean(markChosen)]
+  );
+}
+
+async function clearAiNotice(tenantId) {
+  await query('UPDATE settings SET ai_notice_pending = FALSE WHERE tenant_id = $1', [tenantId]);
+}
+
 /** public_lead_key lives on tenants, not settings - it's the tenant's public
  * identity for the landing-page lead capture widget (see routes/publicRoutes.js),
  * deliberately separate from the internal tenant UUID so it can be rotated. */
@@ -98,6 +126,9 @@ module.exports = {
   getTenantIdByWhatsappPhoneNumberId,
   getSettings,
   updateSettings,
+  getAiControl,
+  updateAiControl,
+  clearAiNotice,
   getPublicLeadKey,
   regeneratePublicLeadKey,
   getTenantIdByPublicLeadKey,

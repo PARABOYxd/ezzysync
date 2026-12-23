@@ -522,9 +522,14 @@ export default function WhatsAppTab({ settings, setSettings }) {
           )}
 
           <div className="p-3.5 rounded-xl border border-slate-200 space-y-2.5">
+            {overview.ai.autopilotActive === false && (
+              <p className="text-xs font-semibold text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                Autopilot is OFF, so AI is not replying in any chat. Turn it on in the AI Control tab first.
+              </p>
+            )}
             <div className="flex items-start justify-between gap-3">
               <div>
-                <p className="text-xs font-bold text-slate-700">What the AI is allowed to do</p>
+                <p className="text-xs font-bold text-slate-700">Which chats AI answers</p>
                 <p className="text-[11px] text-slate-500 mt-0.5">
                   Answer brand-new chats by itself, before anyone reads them.
                 </p>

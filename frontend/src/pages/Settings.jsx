@@ -1,15 +1,16 @@
-import React, { Suspense, useEffect, useState } from 'react';
+import React, { Suspense, useEffect, useRef, useState } from 'react';
 import * as settingsService from '../services/settingsService';
 import { invalidateGmailStatusCache, invalidateGoogleSheetsStatusCache } from '../services/googleService';
 import { getFeatures, fetchFeatures } from '../services/featureService';
 import { uploadFile } from '../services/uploadService';
 import { useToast } from '../hooks/useToast.jsx';
 import { useAuth } from '../hooks/useAuth.jsx';
-import { Settings, Palette, MessageSquare, Instagram, Link2, FileSpreadsheet } from 'lucide-react';
+import { Settings, Palette, MessageSquare, Instagram, Link2, FileSpreadsheet, Sparkles } from 'lucide-react';
 import lazyPage from '../utils/lazyPage.js';
 import GeneralTab from '../components/settings/GeneralTab.jsx';
 
 const WhatsAppTab = lazyPage(() => import('../components/settings/WhatsAppTab.jsx'));
+const AiControlTab = lazyPage(() => import('../components/settings/AiControlTab.jsx'));
 const InstagramTab = lazyPage(() => import('../components/settings/InstagramTab.jsx'));
 const InvoiceTab = lazyPage(() => import('../components/settings/InvoiceTab.jsx'));
 const LeadCaptureTab = lazyPage(() => import('../components/settings/LeadCaptureTab.jsx'));
@@ -31,6 +32,12 @@ export default function SettingsPage() {
   const [selectedQrFile, setSelectedQrFile] = useState(null);
 
   const [features, setFeatures] = useState(getFeatures());
+  // Links open AI Control directly; on a phone its tab would be off-screen.
+  const aiTabRef = useRef(null);
+  const settingsLoaded = Boolean(settings);
+  useEffect(() => {
+    if (activeTab === 'ai') aiTabRef.current?.scrollIntoView({ inline: 'center', block: 'nearest' });
+  }, [activeTab, settingsLoaded]);
   useEffect(() => {
     fetchFeatures().then(setFeatures).catch(() => {});
   }, []);
@@ -58,6 +65,7 @@ export default function SettingsPage() {
     if (tabParam === 'sheets' || tabParam === 'leadSheets' || sheetsParam) {
       setActiveTab('leadSheets');
     }
+    if (tabParam === 'ai') setActiveTab('ai');
     if (sheetsParam === 'connected') {
       invalidateGoogleSheetsStatusCache();
       toast.success('Google account connected for private Google Sheets.');
@@ -228,6 +236,20 @@ export default function SettingsPage() {
             WhatsApp Configuration
           </button>
         )}
+        {user?.role === 'ADMIN' && (
+          <button
+            ref={aiTabRef}
+            type="button"
+            onClick={() => setActiveTab('ai')}
+            className={`flex items-center gap-2 px-4 py-2.5 text-sm font-semibold border-b-2 transition shrink-0 min-h-[44px] ${activeTab === 'ai'
+              ? 'border-brand-600 text-brand-700 dark:text-brand-400'
+              : 'border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-200'
+              }`}
+          >
+            <Sparkles size={16} />
+            AI Control
+          </button>
+        )}
         {user?.role === 'ADMIN' && features?.instagram && (
           <button
             type="button"
@@ -280,6 +302,12 @@ export default function SettingsPage() {
           uploadingLogo={uploadingLogo}
           setSelectedLogoFile={setSelectedLogoFile}
         />
+      )}
+
+      {user?.role === 'ADMIN' && activeTab === 'ai' && (
+        <Suspense fallback={<TabSkeleton />}>
+          <AiControlTab onOpenWhatsApp={() => setActiveTab('whatsapp')} />
+        </Suspense>
       )}
 
       {user?.role === 'ADMIN' && activeTab === 'whatsapp' && (

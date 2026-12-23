@@ -68,7 +68,7 @@ async function createSubscriptionOrder(tenantId, userId, planId, billingCycle = 
   // are not going to make. An expired plan is not blocked: at that point the
   // tenant is genuinely choosing again, and picking the cheaper plan is a
   // decision rather than an accident.
-  if (!current.isExpired && getPlanRank(current.id) > getPlanRank(finalPlan)) {
+  if (!planService.hasPlanEnded(current) && getPlanRank(current.id) > getPlanRank(finalPlan)) {
     throw new ConflictError(
       `You're already on ${current.name}, which includes more than this plan. ` +
         `Switching down would remove features you are currently using, so we don't do it automatically — ` +
@@ -190,7 +190,7 @@ async function completePaymentAndUpgrade({ tenantId, userId, orderId, paymentId,
 
   // The other caller (verify or webhook) got here first. If it left a better
   // plan in place, say so - do not report a plan the tenant is not on.
-  if (alreadyCaptured && !existing.isExpired && existing.id !== finalPlan) {
+  if (alreadyCaptured && !planService.hasPlanEnded(existing) && existing.id !== finalPlan) {
     return {
       unchanged: true,
       message:
@@ -198,7 +198,7 @@ async function completePaymentAndUpgrade({ tenantId, userId, orderId, paymentId,
         `If that is not what you expected, email support@ezzysync.com.`,
     };
   }
-  if (!alreadyCaptured && !existing.isExpired && getPlanRank(existing.id) > getPlanRank(finalPlan)) {
+  if (!alreadyCaptured && !planService.hasPlanEnded(existing) && getPlanRank(existing.id) > getPlanRank(finalPlan)) {
     if (orderId) await paymentRepository.markCapturedOnce({ orderId, paymentId, signature, rawResponse });
     logger.error(
       { tenantId, paidPlan: finalPlan, currentPlan: existing.id, orderId, paymentId },

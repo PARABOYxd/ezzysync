@@ -18,9 +18,12 @@ must not claim it. Update this file when the product changes.
 - 14-day free trial with full Growth access and 300 AI Credits. No credit card. Nothing is charged automatically.
 
 ## AI Credits and AI Wallet
-- AI reply, Autopilot reply, message draft or lead auto-fill = 1 credit; PDF or ticket extraction = 2 credits; full AI day-wise itinerary = 5 credits.
+- AI reply, Autopilot reply, message draft or lead auto-fill = 1 credit (reply + auto-fill on the same message = 1 credit in total; auto-fill runs at most 3 times per customer); PDF or ticket extraction = 2 credits; full AI day-wise itinerary = 5 credits.
 - Monthly plan credits reset on the 1st of each month (IST) and are used first; AI Wallet credits are used after that.
-- AI Wallet top-ups never expire: 500 credits ₹299, 1,000 credits ₹499, 2,500 credits ₹999 (+ GST).
+- AI Wallet top-ups never expire: 500 credits ₹299, 1,000 credits ₹499, 2,200 credits ₹999 (+ GST).
+- 2,000 credits ≈ 200 customer chats a month, 8,000 ≈ 800 (1 chat ≈ 10 AI replies, lead form filling included).
+- Autopilot and lead auto-fill each have an ON/OFF switch in Settings. OFF = no AI and no credits used.
+- When a plan or trial ends: 3 days of normal use with AI paused, then view-only for the account admin (view and export; no adding, editing or sending). Data and wallet credits are kept; renewing opens everything again.
 - If AI credits run out, the CRM, leads, quotes and manual WhatsApp chats keep working.
 
 ## WhatsApp broadcasts

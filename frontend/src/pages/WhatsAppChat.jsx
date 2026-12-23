@@ -7,6 +7,7 @@ import * as quotationService from '../services/quotationService';
 import * as bookingService from '../services/bookingService';
 import * as leadService from '../services/leadService';
 import { useToast } from '../hooks/useToast.jsx';
+import { usePlanStatus } from '../hooks/usePlanStatus.js';
 import { useAuth } from '../hooks/useAuth.jsx';
 import WhatsAppQRModal from '../components/whatsapp/WhatsAppQRModal.jsx';
 import AttachmentPreviewModal from '../components/whatsapp/AttachmentPreviewModal.jsx';
@@ -48,6 +49,7 @@ const MAX_ATTACHMENT_BYTES = 15 * 1024 * 1024;
 
 /** Why handing a chat to the AI did not produce a reply straight away. */
 const CATCH_UP_MESSAGE = {
+  autopilot_off: 'This chat is set to AI, but Autopilot is OFF, so AI will not reply. Turn it on in Settings → AI Control.',
   customer_not_waiting: 'AI is on for this chat. It will reply the next time the customer writes.',
   no_messages: 'AI is on for this chat. It will reply once the customer writes.',
   needs_human: 'AI read the conversation and decided this one needs you - it has handed it back.',
@@ -61,6 +63,8 @@ export default function WhatsAppChat() {
   const toast = useToast();
   // Needed to tell this agent's own messages apart from a colleague's.
   const { user } = useAuth();
+  const { aiControl } = usePlanStatus();
+  const autopilotOn = aiControl?.autopilotActive === true;
   // Settings is an admin page, so a member sees the status without the link.
   const canOpenSettings = (user?.role || 'ADMIN') === 'ADMIN';
   const MasterAiTag = canOpenSettings ? Link : 'div';
@@ -1421,20 +1425,20 @@ export default function WhatsAppChat() {
         {/* Right: Master AI Status (Read-only status with link to Settings) */}
         <div className="flex items-center gap-1.5 shrink-0">
           <MasterAiTag
-            {...(canOpenSettings ? { to: '/settings' } : {})}
-            title={canOpenSettings ? 'Master AI default for new chats. Click to manage in Settings.' : 'Master AI default for new chats, set by your admin.'}
+            {...(canOpenSettings ? { to: '/settings?tab=ai' } : {})}
+            title={canOpenSettings ? 'Whether AI may reply by itself. Click to change it in Settings.' : 'Whether AI may reply by itself. Your admin decides this.'}
             className="flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg bg-slate-50 dark:bg-slate-800/80 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 transition"
           >
-            <Bot className={`w-3.5 h-3.5 ${session.aiAutopilotEnabled ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-400'}`} />
-            <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 hidden xs:inline">Master AI:</span>
+            <Bot className={`w-3.5 h-3.5 ${autopilotOn ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-400'}`} />
+            <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Autopilot:</span>
             <span
               className={`text-[10px] font-extrabold px-1.5 py-0.5 rounded ${
-                session.aiAutopilotEnabled
+                autopilotOn
                   ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300'
                   : 'bg-slate-200 text-slate-600 dark:bg-slate-700 dark:text-slate-400'
               }`}
             >
-              {session.aiAutopilotEnabled ? 'ON' : 'OFF'}
+              {autopilotOn ? 'ON' : 'OFF'}
             </span>
           </MasterAiTag>
         </div>

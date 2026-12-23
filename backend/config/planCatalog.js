@@ -34,6 +34,12 @@ function formatPaise(paise) {
  */
 const GST_RATE = 0.18;
 
+/**
+ * Days after a plan or trial ends during which everything except AI keeps
+ * working. After that the account is view-only until it is renewed.
+ */
+const GRACE_DAYS = 3;
+
 /** Paise -> { base, gst, total }, GST rounded to the nearest paisa. */
 function withGst(basePaise) {
   const base = Math.round(Number(basePaise));
@@ -170,8 +176,11 @@ const BILLING_CYCLES = ['month', 'year'];
 const AI_WALLET_PACKS = [
   { id: 'pack_500', credits: 500, priceInPaise: 29900 },
   { id: 'pack_1000', credits: 1000, priceInPaise: 49900, popular: true },
-  { id: 'pack_2500', credits: 2500, priceInPaise: 99900 },
+  { id: 'pack_2200', credits: 2200, priceInPaise: 99900 },
 ];
+
+/** AI fills in one customer's lead details at most this many times. */
+const MAX_AUTOFILLS_PER_LEAD = 3;
 
 /**
  * What each AI action costs in credits. Anything not listed costs 1.
@@ -303,6 +312,8 @@ module.exports = {
   getWalletPack,
   getAiCreditCost,
   GST_RATE,
+  GRACE_DAYS,
+  MAX_AUTOFILLS_PER_LEAD,
   PAID_PLAN_IDS,
   ASSIGNABLE_PLAN_IDS,
   BILLING_CYCLES,

@@ -3,6 +3,7 @@ const whatsappTemplateRepository = require('../repositories/whatsappTemplateRepo
 const broadcastRepository = require('../repositories/broadcastRepository');
 const settingsRepository = require('../repositories/settingsRepository');
 const whatsappSendService = require('./whatsappSendService');
+const planService = require('./planService');
 const { broadcastToTenant } = require('./websocketService');
 const logger = require('../utils/logger').child({ module: 'broadcastService' });
 
@@ -256,8 +257,20 @@ async function processTenantBroadcasts(tenantId) {
   }
 }
 
+/**
+ * An ended plan sends nothing. What is left of the broadcast is cancelled, not
+ * parked: renewing weeks later must not send customers an old offer.
+ */
+async function stopIfReadOnly(tenantId, broadcastId) {
+  if (!planService.isReadOnly(await planService.getTenantPlanLimits(tenantId))) return false;
+  logger.info({ tenantId, broadcastId }, '[Broadcast] Plan has ended - cancelling the rest of this broadcast');
+  await cancelBroadcast(tenantId, broadcastId);
+  return true;
+}
+
 async function runSingleBroadcastJob(tenantId, job) {
   const broadcastId = job.id;
+  if (await stopIfReadOnly(tenantId, broadcastId)) return;
   const template = job.template_id
     ? await whatsappTemplateRepository.getTemplateById(tenantId, job.template_id)
     : null;
@@ -282,6 +295,8 @@ async function runSingleBroadcastJob(tenantId, job) {
   let sentIndex = 0;
 
   for (const recipient of pending) {
+    if (await stopIfReadOnly(tenantId, broadcastId)) return;
+
     const currentLog = await broadcastRepository.getBroadcastLog(tenantId, broadcastId);
     if (!currentLog || currentLog.status === 'cancelled') {
       break;

@@ -1,4 +1,5 @@
 const { query } = require('../config/db');
+const { GRACE_DAYS } = require('../config/planCatalog');
 
 async function getPlanById(planId) {
   const { rows } = await query('SELECT * FROM plans WHERE id = $1', [planId]);
@@ -11,11 +12,13 @@ async function getTenantPlan(tenantId) {
             t.plan_expires_at,
             -- Decided in SQL so the answer uses the database clock, not the
             -- app server's - they drift, and this one gates access.
-            (t.plan_expires_at IS NOT NULL AND t.plan_expires_at <= NOW()) AS plan_has_expired
+            (t.plan_expires_at IS NOT NULL AND t.plan_expires_at <= NOW()) AS plan_has_expired,
+            (t.plan_expires_at <= NOW()
+              AND t.plan_expires_at + $2 * INTERVAL '1 day' > NOW()) AS plan_in_grace
        FROM tenants t
        JOIN plans p ON t.plan_id = p.id
       WHERE t.id = $1`,
-    [tenantId]
+    [tenantId, GRACE_DAYS]
   );
   return rows[0] || null;
 }

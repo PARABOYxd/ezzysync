@@ -120,7 +120,7 @@ describe('plan limits', () => {
     const t = await createTenant({ planId: 'FREE' });
     await query(`UPDATE tenants SET created_at = now() - interval '13 days' WHERE id = $1`, [t.tenantId]);
     expect((await planService.getTenantPlanLimits(t.tenantId)).isTrial).toBe(true);
-    await query(`UPDATE tenants SET created_at = now() - interval '15 days' WHERE id = $1`, [t.tenantId]);
+    await query(`UPDATE tenants SET created_at = now() - interval '18 days' WHERE id = $1`, [t.tenantId]);
     expect((await planService.getTenantPlanLimits(t.tenantId)).isExpired).toBe(true);
   });
 

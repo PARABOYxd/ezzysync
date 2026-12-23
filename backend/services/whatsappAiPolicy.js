@@ -76,6 +76,12 @@ async function canAiReply(tenantId, chat, { messageAgeSeconds = 0, isBacklog = f
   const planAllows = await planService.checkFeatureAccess(tenantId, 'canUseAi');
   if (!planAllows) return { allowed: false, reason: 'plan does not include AI' };
 
+  // The agency's own Autopilot switch (Settings > AI Control).
+  const aiControlService = require('./aiControlService');
+  if (!(await aiControlService.getControl(tenantId)).autopilotActive) {
+    return { allowed: false, reason: 'Autopilot is switched off' };
+  }
+
   // Checked, not spent: a caller can still decide not to reply after this
   // (a closed window, a burst it waits out). The action is spent where the
   // model is actually called. Once the allowance is gone the chat waits for
