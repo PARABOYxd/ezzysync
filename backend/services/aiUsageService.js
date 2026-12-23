@@ -38,6 +38,33 @@ async function usedThisPeriod(tenantId, period = currentPeriod()) {
   return rows[0]?.used || 0;
 }
 
+/** Share of the monthly credits at which the agency is warned. */
+const LOW_CREDITS_AT = 0.8;
+
+/**
+ * Where the agency's credits stand, for the alert at the top of the CRM:
+ *   low    - 80% of this month's plan credits are used
+ *   wallet - plan credits are finished, the AI Wallet is paying
+ *   empty  - both are finished, so AI has stopped (the CRM has not)
+ */
+function creditAlertLevel({ limit, used, walletCredits }) {
+  if (limit <= 0) return null;
+  if (used >= limit) return walletCredits > 0 ? 'wallet' : 'empty';
+  return used >= limit * LOW_CREDITS_AT ? 'low' : null;
+}
+
+/** Background AI spends credits with nobody watching, so open screens are told at 80%, 100% and wallet-empty. */
+function announceIfThresholdCrossed(tenantId, { limit, usedBefore, usedAfter, walletCredits }) {
+  if (limit <= 0) return;
+  const crossed = (mark) => usedBefore < mark && usedAfter >= mark;
+  if (!crossed(limit * LOW_CREDITS_AT) && !crossed(limit) && walletCredits !== 0) return;
+  try {
+    require('./websocketService').broadcastToTenant(tenantId, { type: 'AI_CREDITS_ALERT' });
+  } catch (err) {
+    logger.warn({ err, tenantId }, 'Could not announce the AI credit alert');
+  }
+}
+
 /**
  * Spends the credits an AI action costs: from this month's plan allowance
  * first, then from the AI Wallet. All or nothing.
@@ -107,6 +134,7 @@ async function tryConsume(tenantId, feature = 'ai') {
       );
     }
     await client.query('COMMIT');
+    announceIfThresholdCrossed(tenantId, { limit, usedBefore: used, usedAfter: used + fromMonthly, walletCredits });
 
     return {
       ok: true,
@@ -179,10 +207,12 @@ async function getUsage(tenantId) {
     usedThisPeriod(tenantId),
     aiWalletRepository.getBalance(tenantId),
   ]);
+  const limit = limits.canUseAi ? Number(limits.aiActionsPerMonth ?? 0) : 0;
   return {
     used,
-    limit: limits.canUseAi ? Number(limits.aiActionsPerMonth ?? 0) : 0,
+    limit,
     walletCredits,
+    alert: creditAlertLevel({ limit, used, walletCredits }),
     period: currentPeriod(),
     resetsOn: nextResetDate(),
   };

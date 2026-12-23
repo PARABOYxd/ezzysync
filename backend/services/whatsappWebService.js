@@ -1284,6 +1284,9 @@ async function processInboundMessage(tenantId, { senderJid, altJid = null, sende
         isBacklog: !allowAiReply,
       });
 
+  // One customer message is one credit: when the AI's answer to it was charged,
+  // filling the lead from the same message is included.
+  let replyWasCharged = false;
   if (verdict.allowed) {
     if (!aiPolicy.claim(chat.id)) {
       logger.info({ tenantId, chatId: chat.id }, 'AI reply already in flight for this chat - skipping duplicate');
@@ -1306,6 +1309,7 @@ async function processInboundMessage(tenantId, { senderJid, altJid = null, sende
       }
 
       const replyData = await generateAiReplyForChat(tenantId, senderPhone, messageText);
+      replyWasCharged = replyData?.charged === true;
 
       if (replyData?.needsHuman) {
         // If AI included a polite handoff message for the customer, send it first
@@ -1457,16 +1461,16 @@ async function processInboundMessage(tenantId, { senderJid, altJid = null, sende
   // every message behind it. Runs per customer in order, so two quick messages
   // never update the same lead at once.
   if (messageText && messageText.trim().length > 1) {
-    queueLeadAutoFill(tenantId, senderPhone, messageText);
+    queueLeadAutoFill(tenantId, senderPhone, messageText, { coveredByReply: replyWasCharged });
   }
 }
 
 const autoFillChains = new Map();
 
-function queueLeadAutoFill(tenantId, senderPhone, messageText) {
+function queueLeadAutoFill(tenantId, senderPhone, messageText, { coveredByReply = false } = {}) {
   const key = `${tenantId}:${senderPhone}`;
   const run = () => require('./leadService')
-    .autoFillFromChatHistory(tenantId, senderPhone, { latestMessage: messageText })
+    .autoFillFromChatHistory(tenantId, senderPhone, { latestMessage: messageText, coveredByReply })
     .catch((fillErr) => {
       logger.warn({ err: fillErr, tenantId }, '[WhatsApp Web] Lead auto-fill from conversation failed');
     });
@@ -1524,7 +1528,7 @@ async function generateAiReplyForChat(tenantId, phone, message) {
     if (!parsed.reply) {
       await aiUsageService.refund(tenantId, allowance.charge);
     }
-    return parsed;
+    return { ...parsed, charged: Boolean(parsed.reply) };
   } catch (err) {
     await aiUsageService.refund(tenantId, allowance.charge);
     throw err;
@@ -2050,6 +2054,9 @@ async function sendAiCatchUpMessage(tenantId, chatId) {
   const last = await whatsappWebRepository.getLastMessage(tenantId, chatId);
   if (!last) return { sent: false, reason: 'no_messages' };
   if (last.direction !== 'inbound') return { sent: false, reason: 'customer_not_waiting' };
+  if (!(await require('./aiControlService').getControl(tenantId)).autopilotActive) {
+    return { sent: false, reason: 'autopilot_off' };
+  }
 
   // Toggling autopilot off and on again while the previous reply is still
   // being written would otherwise send the customer the same message twice.
@@ -2332,10 +2339,11 @@ async function getCloudHealthCached(tenantId, settings) {
 async function getConnectionOverview(tenantId) {
   const settingsService = require('./settingsService');
 
-  const [qr, settings, aiCounts] = await Promise.all([
+  const [qr, settings, aiCounts, aiControl] = await Promise.all([
     getSessionStatus(tenantId),
     settingsService.getSettingsWithSecrets(tenantId),
     whatsappWebRepository.countChatsByAiState(tenantId),
+    require('./aiControlService').getControl(tenantId),
   ]);
   const cloud = await getCloudHealthCached(tenantId, settings);
 
@@ -2365,6 +2373,8 @@ async function getConnectionOverview(tenantId) {
       savedContacts: await whatsappWebRepository.countSavedContacts(tenantId),
     },
     ai: {
+      // Off here means AI answers no chat, whatever each chat is set to.
+      autopilotActive: aiControl.autopilotActive,
       autopilotForNewChats: Boolean(qr.aiAutopilotEnabled),
       chatsWithAiOn: aiCounts.aiOn,
       chatsNeedingHuman: aiCounts.needsHuman,

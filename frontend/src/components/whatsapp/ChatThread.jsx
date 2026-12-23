@@ -78,10 +78,12 @@ const EMOJIS = [
  * switch, so a chat can read "AI Auto-Pilot" while nothing sends - which is
  * exactly the state that looks like a silent failure.
  */
-const getAiState = (chat) => {
+const getAiState = (chat, aiControl) => {
   if (!chat) return null;
   if (chat.needs_human) return 'escalated';
   if (!chat.ai_enabled) return 'human';
+  // Settings > AI Control (or an ended plan) stops AI in every chat.
+  if (aiControl && !aiControl.autopilotActive) return 'paused';
   return 'ai';
 };
 
@@ -90,6 +92,11 @@ const AI_STATE_UI = {
     label: 'AI Auto-Pilot',
     title: 'AI is replying automatically. Click to take over.',
     className: 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800',
+  },
+  paused: {
+    label: 'AI is off',
+    title: 'This chat is set to AI, but Autopilot is off in Settings → AI Control, so AI is not replying. Reply yourself.',
+    className: 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-700',
   },
   human: {
     label: 'Human Mode',
@@ -225,7 +232,7 @@ export default function ChatThread({
   onAddInternalNote,
 }) {
   const toast = useToast();
-  const { limits: planLimits, usage: planUsage, refresh: refreshPlan } = usePlanStatus();
+  const { aiControl, limits: planLimits, usage: planUsage, refresh: refreshPlan } = usePlanStatus();
   const scrollBoxRef = useRef(null);
   const formRef = useRef(null);
   const composerRef = useRef(null);
@@ -982,12 +989,12 @@ export default function ChatThread({
             type="button"
             onClick={onToggleChatAi}
             disabled={togglingAi || !selectedChat?.id}
-            title={!selectedChat?.id ? 'Available once the first message is sent' : AI_STATE_UI[getAiState(selectedChat)].title}
-            className={`flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors shadow-xs whitespace-nowrap disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer shrink-0 ${AI_STATE_UI[getAiState(selectedChat)].className}`}
+            title={!selectedChat?.id ? 'Available once the first message is sent' : AI_STATE_UI[getAiState(selectedChat, aiControl)].title}
+            className={`flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors shadow-xs whitespace-nowrap disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer shrink-0 ${AI_STATE_UI[getAiState(selectedChat, aiControl)].className}`}
           >
             <Bot className="w-3.5 h-3.5 shrink-0" />
-            <span className="hidden sm:inline">{AI_STATE_UI[getAiState(selectedChat)].label}</span>
-            <span className="sm:hidden">{selectedChat.ai_enabled ? 'AI' : 'Human'}</span>
+            <span className="hidden sm:inline">{AI_STATE_UI[getAiState(selectedChat, aiControl)].label}</span>
+            <span className="sm:hidden">{!selectedChat.ai_enabled ? 'Human' : getAiState(selectedChat, aiControl) === 'paused' ? 'AI off' : 'AI'}</span>
           </button>
 
           {/* Send Itinerary button */}
@@ -1064,7 +1071,7 @@ export default function ChatThread({
       )}
 
       {/* Messages Stream */}
-      {getAiState(selectedChat) === 'escalated' && (
+      {getAiState(selectedChat, aiControl) === 'escalated' && (
         <div className="mx-6 mt-4 px-4 py-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 flex items-start gap-2.5">
           <AlertCircle className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
           <div className="text-xs text-rose-700 dark:text-rose-300">

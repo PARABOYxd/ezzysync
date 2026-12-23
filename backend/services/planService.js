@@ -1,7 +1,9 @@
 const { query } = require('../config/db');
 const env = require('../config/env');
 const planRepository = require('../repositories/planRepository');
-const { findPlan } = require('../config/planCatalog');
+const { findPlan, GRACE_DAYS } = require('../config/planCatalog');
+
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
  * The trial is the Growth plan (every feature, 10 logins) with a small AI
@@ -46,6 +48,38 @@ function getMaxPdfDownloadsForPlan(planId) {
   if (key.startsWith('SOLO')) return PDF_DOWNLOAD_LIMITS.SOLO;
   if (key.startsWith('FREE')) return PDF_DOWNLOAD_LIMITS.FREE;
   return 200;
+}
+
+/**
+ * The days right after a plan or trial ends: everything the plan had, minus
+ * AI. `lapsedPlanId` is set as for an expired plan, so renewal and switching
+ * to any other plan are offered the same way.
+ */
+function withGrace(limits, { endedAt, lapsedPlanId = null }) {
+  const graceEndsAt = new Date(new Date(endedAt).getTime() + GRACE_DAYS * DAY_MS);
+  return {
+    ...limits,
+    canUseAi: false,
+    aiActionsPerMonth: 0,
+    inGrace: true,
+    graceEndsAt: graceEndsAt.toISOString(),
+    graceDaysLeft: Math.max(1, Math.ceil((graceEndsAt.getTime() - Date.now()) / DAY_MS)),
+    lapsedPlanId,
+    expiresAt: new Date(endedAt).toISOString(),
+  };
+}
+
+/** The paid time is over, whether or not the grace days are still running. */
+function hasPlanEnded(limits) {
+  return limits?.isExpired === true || limits?.inGrace === true;
+}
+
+/**
+ * View-only: the plan ended and so did the grace days. Suspended and paused
+ * accounts have their own handling and are not included.
+ */
+function isReadOnly(limits) {
+  return limits?.isExpired === true && !limits.isSuspended && !limits.isPaused;
 }
 
 async function getTenantPlanLimits(tenantId) {
@@ -113,13 +147,14 @@ async function getTenantPlanLimits(tenantId) {
   }
 
   const isWithinTrial = Date.now() < trialEndTime;
+  const isTrialGrace = !isWithinTrial && Date.now() < trialEndTime + GRACE_DAYS * DAY_MS;
   const trialDaysLeft = Math.max(0, Math.ceil((trialEndTime - Date.now()) / (24 * 60 * 60 * 1000)));
 
   // Within the free trial -> the Growth plan's features.
-  if (isWithinTrial && (!tenant?.plan_id || tenant.plan_id === 'FREE' || tenant.plan_id === 'TRIAL')) {
-    return {
+  if ((isWithinTrial || isTrialGrace) && (!tenant?.plan_id || tenant.plan_id === 'FREE' || tenant.plan_id === 'TRIAL')) {
+    const trial = {
       id: 'TRIAL',
-      name: `Growth Trial (${trialDaysLeft}d left)`,
+      name: isTrialGrace ? 'Trial Ended' : `Growth Trial (${trialDaysLeft}d left)`,
       maxBookings: -1,
       maxTeamMembers: TRIAL_MAX_TEAM_MEMBERS,
       maxBrochurePdfs: getMaxBrochurePdfsForPlan('TRIAL'),
@@ -136,6 +171,7 @@ async function getTenantPlanLimits(tenantId) {
       trialDaysLeft,
       expiresAt: tenant?.plan_expires_at || new Date(trialEndTime).toISOString(),
     };
+    return isTrialGrace ? withGrace(trial, { endedAt: trialEndTime }) : trial;
   }
 
   // If trial has expired and tenant has not subscribed to any paid plan -> Lockout!
@@ -162,10 +198,10 @@ async function getTenantPlanLimits(tenantId) {
 
   const plan = await planRepository.getTenantPlan(tenantId);
 
-  // A paid plan whose month has run out is locked exactly like a lapsed
-  // trial. Until plan_expires_at existed there was nothing to check here: one
+  // A paid plan whose month (and grace days) has run out is locked exactly
+  // like a lapsed trial. Until plan_expires_at existed there was nothing to check here: one
   // payment bought the plan for good.
-  if (!plan || plan.plan_has_expired) {
+  if (!plan || (plan.plan_has_expired && !plan.plan_in_grace)) {
     return {
       id: 'EXPIRED',
       name: plan ? 'Subscription Expired' : 'Trial Expired',
@@ -195,7 +231,7 @@ async function getTenantPlanLimits(tenantId) {
   const includedSeats = Number(plan.max_team_members);
   const catalogEntry = findPlan(plan.id);
 
-  return {
+  const limits = {
     id: plan.id,
     name: catalogEntry?.name || plan.name,
     isLegacy: catalogEntry?.legacy === true,
@@ -216,6 +252,9 @@ async function getTenantPlanLimits(tenantId) {
     isExpired: false,
     expiresAt: plan.plan_expires_at || null,
   };
+  return plan.plan_in_grace
+    ? withGrace(limits, { endedAt: plan.plan_expires_at, lapsedPlanId: plan.id })
+    : limits;
 }
 
 async function checkFeatureAccess(tenantId, featureKey) {
@@ -262,6 +301,8 @@ module.exports = {
   getMaxBrochurePdfsForPlan,
   getMaxPdfDownloadsForPlan,
   getTenantPlanLimits,
+  hasPlanEnded,
+  isReadOnly,
   checkFeatureAccess,
   checkUsageLimit,
 };

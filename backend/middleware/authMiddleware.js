@@ -75,6 +75,13 @@ async function requireAuth(req, res, next) {
       }
     }
 
+    // A plan that ended (grace days included) leaves the account view-only.
+    if (!isSuperAdmin) {
+      const { getReadOnlyRefusal } = require('./readOnlyAccess');
+      const refusal = await getReadOnlyRefusal(decoded.tenantId, req.method, req.originalUrl);
+      if (refusal) return res.status(403).json(refusal);
+    }
+
     req.user = {
       userId: decoded.userId,
       tenantId: decoded.tenantId,

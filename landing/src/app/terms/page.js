@@ -3,7 +3,7 @@ import Navbar from "../../components/layout/Navbar";
 import Footer from "../../components/layout/Footer";
 import LegalContent from "../../components/sections/LegalContent";
 import { getCrmUrl } from "@/lib/crmUrl";
-import { PLAN_PRICE_MONTHLY, TRIAL_DAYS, TRIAL_LABEL } from "@/data/plans";
+import { PLAN_PRICE_MONTHLY, GRACE_DAYS, TRIAL_DAYS, TRIAL_LABEL } from "@/data/plans";
 import { withSeo } from "@/lib/seoOverrides";
 
 export const metadata = withSeo("/terms", {
@@ -28,7 +28,7 @@ export default function TermsPage() {
     <div className="min-h-screen bg-paper text-ink-900 font-sans">
       <Navbar crmUrl={crmUrl} />
       <main id="main" tabIndex={-1}>
-        <LegalContent title="Terms & Conditions" updated="6 September 2026">
+        <LegalContent title="Terms & Conditions" updated="23 December 2026">
           <p>
             These terms apply when you or your travel agency ("you") use EzzySync ("we", "us"), the
             travel CRM and booking management platform at ezzysync.com. By creating an account, you
@@ -67,8 +67,10 @@ export default function TermsPage() {
           <p>
             Every new account gets {TRIAL_DAYS} days of full Growth access, free, with no card required.
             You are not charged during the trial and you are not charged when it ends. When the {TRIAL_DAYS} days
-            are up, your workspace is locked until you choose a paid plan — your data stays intact and
-            returns as soon as you subscribe.
+            are up, you get {GRACE_DAYS} more days of normal use with AI paused. After that the account becomes
+            view-only: the account admin can sign in, view and export, but adding, editing and sending messages
+            stop until you choose a paid plan. The same applies when a paid plan ends. Your data and AI Wallet
+            credits stay intact, and full access returns as soon as you subscribe.
           </p>
 
           <h2>5. Cancelling</h2>

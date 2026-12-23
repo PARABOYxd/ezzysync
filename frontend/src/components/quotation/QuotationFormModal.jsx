@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import AiUsageMeter from '../common/AiUsageMeter.jsx';
+import AiCostTag from '../ai/AiCostTag.jsx';
+import { usePlanCatalog } from '../../hooks/usePlanCatalog.js';
 import Drawer from '../common/Drawer.jsx';
 import Input from '../ui/Input.jsx';
 import Textarea from '../ui/Textarea.jsx';
@@ -54,7 +56,8 @@ const emptyForm = {
 export default function QuotationFormModal({ open, onClose, onSaved, quotation, allQuotations = [] }) {
   const { user } = useAuth();
   const { isExpired: planExpired, isTrial, limits, usage: planUsage, refresh: refreshPlan } = usePlanStatus();
-  const isAiLocked = planExpired || (user?.planId === 'FREE' && !isTrial && limits?.canUseAi === false);
+  const { aiCreditCosts } = usePlanCatalog();
+  const isAiLocked = planExpired || limits?.canUseAi === false;
   const isEdit = !!(quotation && quotation.id);
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
@@ -607,10 +610,10 @@ export default function QuotationFormModal({ open, onClose, onSaved, quotation, 
                         disabled={brochureBusy}
                         onClick={handleSyncSavedPdfAi}
                         className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-[11px] font-semibold transition disabled:opacity-50 cursor-pointer"
-                        title="Extract trip name, price & day-by-day details from this saved PDF (2 AI credits)"
+                        title="Extract trip name, price & day-by-day details from this saved PDF"
                       >
                         <Sparkles size={12} className={parsingItineraryPdf ? 'animate-spin' : ''} />
-                        {parsingItineraryPdf ? 'Syncing…' : 'Sync AI Details'}
+                        {parsingItineraryPdf ? 'Syncing…' : <>Sync AI Details <AiCostTag feature="pdf_extract" /></>}
                       </button>
                     )}
                     <label className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 transition cursor-pointer">
@@ -670,7 +673,7 @@ export default function QuotationFormModal({ open, onClose, onSaved, quotation, 
                         className="rounded border-slate-300 text-violet-600 focus:ring-violet-500"
                       />
                       <span>
-                        Auto-fill Trip Name, Price & Days from uploaded PDF using AI <span className="text-slate-400">(2 AI credits)</span>
+                        Auto-fill Trip Name, Price & Days from uploaded PDF using AI <AiCostTag feature="itinerary_pdf" className="font-semibold text-violet-700" />
                       </span>
                     </label>
                   )}
@@ -736,7 +739,7 @@ export default function QuotationFormModal({ open, onClose, onSaved, quotation, 
         </div>
 
         {/* AI planner - optional, closed until the agent asks for it. Each
-            generation spends 5 AI credits (plan credits first, then the AI Wallet). */}
+            generation spends AI credits (plan credits first, then the AI Wallet). */}
         <div className={`rounded-2xl border transition ${showAiBuilder ? 'border-violet-200 bg-violet-50/50 p-4' : 'border-slate-200 bg-white px-4 py-3'}`}>
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
@@ -848,7 +851,7 @@ export default function QuotationFormModal({ open, onClose, onSaved, quotation, 
                         Complete package generated! All fields below have been auto-filled.
                       </span>
                     ) : (
-                      <AiUsageMeter compact cost={5} limits={limits} usage={planUsage} />
+                      <AiUsageMeter compact cost={aiCreditCosts.itinerary_generate || 1} limits={limits} usage={planUsage} />
                     )}
                   </div>
 
@@ -859,7 +862,7 @@ export default function QuotationFormModal({ open, onClose, onSaved, quotation, 
                     className="px-5 h-10 bg-gradient-to-r from-violet-600 to-indigo-600 hover:opacity-95 text-white font-bold rounded-xl text-xs shadow-md transition disabled:opacity-50 flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
                   >
                     <Sparkles size={14} className={aiLoading ? 'animate-spin' : ''} />
-                    {aiLoading ? 'Drafting…' : 'Generate with AI'}
+                    {aiLoading ? 'Drafting…' : <>Generate with AI <AiCostTag feature="itinerary_generate" /></>}
                   </button>
                 </div>
               </div>

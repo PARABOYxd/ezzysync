@@ -1,3 +1,4 @@
+const planService = require('./planService');
 const settingsService = require('./settingsService');
 const whatsappWebRepository = require('../repositories/whatsappWebRepository');
 const whatsappRateLimiter = require('./whatsappRateLimiter');
@@ -35,6 +36,11 @@ async function trySendWelcomeMessage({
   senderJid = null,
 }) {
   if (!allowAutoReply || !chat?.id || chat.opted_out === true) {
+    return { sent: false };
+  }
+
+  // View-only account: customers' messages are saved, nothing is sent back.
+  if (planService.isReadOnly(await planService.getTenantPlanLimits(tenantId))) {
     return { sent: false };
   }
 

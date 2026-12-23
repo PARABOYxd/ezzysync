@@ -9,7 +9,7 @@ let counter = 0;
 const unique = (prefix) => `${prefix}_${process.pid}_${(counter += 1)}`;
 
 /** A tenant with an owner, on a plan that includes everything. */
-async function createTenant({ planId = 'PRO' } = {}) {
+async function createTenant({ planId = 'PRO', aiChoiceMade = true } = {}) {
   const company = unique('Test Agency');
 
   const { rows } = await query(
@@ -32,6 +32,12 @@ async function createTenant({ planId = 'PRO' } = {}) {
       `UPDATE tenants SET plan_expires_at = now() + interval '30 days' WHERE id = $1`,
       [tenantId]
     );
+  }
+
+  // A paying agency's background AI waits for its answer to "keep AI on?".
+  // Tests are about an agency that has answered yes unless they say otherwise.
+  if (planId !== 'FREE' && aiChoiceMade) {
+    await query('INSERT INTO settings (tenant_id, ai_choice_at) VALUES ($1, now())', [tenantId]);
   }
 
   const user = await createUser(tenantId, { role: 'ADMIN' });

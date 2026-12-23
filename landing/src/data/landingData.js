@@ -1,6 +1,8 @@
 import {
   AI_WALLET_PACKS,
   BROADCAST_LIMITS,
+  GRACE_DAYS,
+  PLAN_AI_CHATS,
   PLAN_AI_CREDITS,
   PLAN_ANNUAL_PRICE_LABEL,
   PLAN_SEATS,
@@ -74,8 +76,18 @@ export const faqData = [
     category: "pricing",
   },
   {
+    q: "What happens when my plan or trial ends?",
+    a: `For ${GRACE_DAYS} days the CRM works as normal with only AI paused; after that the account admin can view and export data, but not add, edit or send. Nothing is deleted, and renewing opens everything again with your data and wallet credits intact.`,
+    category: "pricing",
+  },
+  {
     q: "How do AI Credits work?",
-    a: "An AI reply, Autopilot reply, message draft or lead auto-fill uses 1 credit, a PDF or ticket extraction 2, and a full AI day-wise itinerary 5. Monthly plan credits reset on the 1st of each month and are used before wallet credits.",
+    a: "An AI reply, message draft or lead auto-fill uses 1 credit, a PDF or ticket extraction 2, and a full AI day-wise itinerary 5; a reply and auto-fill on the same message use 1 credit in total. Monthly plan credits reset on the 1st of each month and are used before wallet credits.",
+    category: "pricing",
+  },
+  {
+    q: "How many customer chats do my AI Credits cover?",
+    a: `About ${num(PLAN_AI_CHATS.STARTER)} customer chats a month on Starter and ${num(PLAN_AI_CHATS.GROWTH)} on Growth, counting roughly 10 AI replies per chat with lead form filling included. You can switch Autopilot and lead auto-fill on or off anytime, and an AI feature that is off uses no credits.`,
     category: "pricing",
   },
   {

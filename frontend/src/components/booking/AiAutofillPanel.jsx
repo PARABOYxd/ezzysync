@@ -2,12 +2,13 @@ import React, { useState } from 'react';
 import { Sparkles, ArrowRight } from 'lucide-react';
 import * as bookingService from '../../services/bookingService';
 import { useToast } from '../../hooks/useToast.jsx';
+import AiCostTag from '../ai/AiCostTag.jsx';
 import { usePlanStatus } from '../../hooks/usePlanStatus.js';
 
-export default function AiAutofillPanel({ user, onParsed }) {
+export default function AiAutofillPanel({ onParsed }) {
   const toast = useToast();
-  const { isExpired: planExpired, isTrial, limits } = usePlanStatus();
-  const isLocked = planExpired || (user?.planId === 'FREE' && !isTrial && limits?.canUseAi === false);
+  const { isExpired: planExpired, limits } = usePlanStatus();
+  const isLocked = planExpired || limits?.canUseAi === false;
   const [aiText, setAiText] = useState('');
   const [aiFile, setAiFile] = useState(null);
   const [aiLoading, setAiLoading] = useState(false);
@@ -60,8 +61,8 @@ export default function AiAutofillPanel({ user, onParsed }) {
       {showAi && (
         isLocked ? (
           <div className="pt-3 mt-3 border-t border-violet-100/60 text-center py-4 space-y-2">
-            <p className="text-xs text-slate-500 font-semibold">✨ AI Autofill is a Premium Feature</p>
-            <p className="text-[10px] text-slate-400">Upgrade to Pro in the AI Tools page to unlock parsing.</p>
+            <p className="text-xs text-slate-500 font-semibold">AI is paused because your plan has ended.</p>
+            <p className="text-[10px] text-slate-400">Renew your plan from Profile to use it again.</p>
           </div>
         ) : (
           <div className="space-y-3 pt-3 mt-3 border-t border-violet-100/60 text-xs">
@@ -110,7 +111,7 @@ export default function AiAutofillPanel({ user, onParsed }) {
                 onClick={handleAiParse}
                 className="px-5 py-2 bg-gradient-to-r from-violet-600 to-indigo-600 hover:opacity-90 text-white font-bold rounded-xl text-xs shadow-md transition disabled:opacity-50 flex items-center gap-1.5"
               >
-                {aiLoading ? 'Analyzing details...' : 'Autofill Form fields'}
+                {aiLoading ? 'Analyzing details...' : <>Autofill form fields <AiCostTag feature="ticket_parse" /></>}
                 {!aiLoading && <ArrowRight size={13} />}
               </button>
             </div>

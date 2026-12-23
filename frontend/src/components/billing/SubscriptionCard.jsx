@@ -45,7 +45,8 @@ function TxnIcon({ type }) {
 export default function SubscriptionCard({ onManagePlan }) {
   const { user } = useAuth();
   const isAdmin = user?.role === 'ADMIN';
-  const { loading, plan, limits, usage, isExpired, isTrial, trialDaysLeft, expiresAt, lapsedPlanId } = usePlanStatus();
+  const { loading, plan, limits, usage, isExpired, inGrace, graceEndsAt, isTrial, trialDaysLeft, expiresAt, lapsedPlanId } = usePlanStatus();
+  const planEnded = isExpired || inGrace;
   const walletBalance = Number(usage?.aiWalletCredits ?? 0);
 
   const [txns, setTxns] = useState(null);
@@ -70,16 +71,16 @@ export default function SubscriptionCard({ onManagePlan }) {
     return <div className="skeleton h-72 rounded-2xl w-full" />;
   }
 
-  const status = isExpired
+  const status = planEnded
     ? { label: lapsedPlanId ? 'Ended' : 'Trial ended', cls: 'bg-rose-100 text-rose-800 border-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800/40' }
     : isTrial
     ? { label: 'Free trial', cls: 'bg-amber-100 text-amber-800 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800/40' }
     : { label: 'Active', cls: 'bg-emerald-100 text-emerald-800 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800/40' };
 
-  const summary = isExpired
-    ? lapsedPlanId
-      ? 'Your subscription has ended. Renew to switch AI and automation back on.'
-      : 'Your free trial has ended. Choose a plan to keep AI and automation running.'
+  const summary = inGrace
+    ? `Your ${lapsedPlanId ? 'plan' : 'free trial'} has ended. AI is paused; everything else works until ${fmtDate(graceEndsAt)}, then your account becomes view-only.`
+    : isExpired
+    ? `Your ${lapsedPlanId ? 'plan' : 'free trial'} has ended and your account is view-only. ${lapsedPlanId ? 'Renew' : 'Choose a plan'} to open everything again. Your data and wallet credits are safe.`
     : isTrial
     ? `Every feature is unlocked during your trial. ${trialDaysLeft ?? 0} ${trialDaysLeft === 1 ? 'day' : 'days'} left.`
     : `${plan?.billingCycle === 'year' ? 'Billed yearly' : 'Billed monthly'}${expiresAt ? ` · renews by ${fmtDate(expiresAt)}` : ''}.`;
@@ -113,7 +114,7 @@ export default function SubscriptionCard({ onManagePlan }) {
           onClick={onManagePlan}
           className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white text-xs font-semibold shadow-xs transition cursor-pointer shrink-0"
         >
-          {isExpired ? (lapsedPlanId ? 'Renew plan' : 'Choose a plan') : isTrial ? 'Choose a plan' : 'Manage plan'} <ArrowUpRight size={14} />
+          {planEnded ? (lapsedPlanId ? 'Renew plan' : 'Choose a plan') : isTrial ? 'Choose a plan' : 'Manage plan'} <ArrowUpRight size={14} />
         </button>
       </div>
 
@@ -124,7 +125,7 @@ export default function SubscriptionCard({ onManagePlan }) {
               <Users size={14} className="text-emerald-500" /> Team logins
             </p>
             <p className="text-lg font-bold text-slate-900 dark:text-zinc-100 tabular-nums">
-              {seatsUsed} / {maxSeats < 0 ? '∞' : maxSeats}
+              {maxSeats === 0 ? seatsUsed : `${seatsUsed} / ${maxSeats < 0 ? '∞' : maxSeats}`}
             </p>
             <p className="text-[11px] text-slate-500 dark:text-zinc-400">
               {extraSeats > 0 ? `Includes ${extraSeats} extra ${extraSeats === 1 ? 'seat' : 'seats'}. ` : ''}
@@ -139,7 +140,7 @@ export default function SubscriptionCard({ onManagePlan }) {
 
           <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-zinc-900 border border-slate-100 dark:border-zinc-800 space-y-1">
             <p className="text-xs font-semibold text-slate-700 dark:text-zinc-300 flex items-center gap-1.5">
-              <CalendarClock size={14} className="text-blue-500" /> {isTrial ? 'Trial ends' : isExpired ? 'Ended on' : 'Paid until'}
+              <CalendarClock size={14} className="text-blue-500" /> {planEnded ? 'Ended on' : isTrial ? 'Trial ends' : 'Paid until'}
             </p>
             <p className="text-lg font-bold text-slate-900 dark:text-zinc-100">
               {expiresAt ? fmtDate(expiresAt) : isTrial ? `${trialDaysLeft ?? 0} days left` : '—'}
@@ -150,7 +151,9 @@ export default function SubscriptionCard({ onManagePlan }) {
           </div>
 
           <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-zinc-900 border border-slate-100 dark:border-zinc-800">
-            {limits && usage ? (
+            {planEnded ? (
+              <p className="text-xs text-slate-600 dark:text-zinc-400">AI is paused until you {lapsedPlanId ? 'renew' : 'choose a plan'}.</p>
+            ) : limits && usage ? (
               <AiUsageMeter limits={limits} usage={usage} showTopUp={false} />
             ) : (
               <p className="text-[11px] text-slate-500">AI usage is not available right now.</p>
@@ -177,8 +180,8 @@ export default function SubscriptionCard({ onManagePlan }) {
             <button
               type="button"
               onClick={() => requestWalletTopUp()}
-              disabled={!isAdmin || isExpired}
-              title={!isAdmin ? 'Only your account admin can buy AI credits' : isExpired ? 'Renew your plan first' : undefined}
+              disabled={!isAdmin || planEnded}
+              title={!isAdmin ? 'Only your account admin can buy AI credits' : planEnded ? 'Renew your plan first' : undefined}
               className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl border border-slate-300 dark:border-zinc-700 text-xs font-semibold text-slate-800 dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-zinc-800 transition disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
             >
               <Plus size={14} /> Top up credits

@@ -3,7 +3,7 @@ import Navbar from "../../components/layout/Navbar";
 import Footer from "../../components/layout/Footer";
 import LegalContent from "../../components/sections/LegalContent";
 import { getCrmUrl } from "@/lib/crmUrl";
-import { PLAN_PRICE_MONTHLY, TRIAL_DAYS, TRIAL_LABEL } from "@/data/plans";
+import { PLAN_PRICE_MONTHLY, GRACE_DAYS, TRIAL_DAYS, TRIAL_LABEL } from "@/data/plans";
 import { withSeo } from "@/lib/seoOverrides";
 
 export const metadata = withSeo("/refund-policy", {
@@ -28,7 +28,7 @@ export default function RefundPolicyPage() {
     <div className="min-h-screen bg-paper text-ink-900 font-sans">
       <Navbar crmUrl={crmUrl} />
       <main id="main" tabIndex={-1}>
-        <LegalContent title="Refund & Cancellation Policy" updated="6 September 2026">
+        <LegalContent title="Refund & Cancellation Policy" updated="23 December 2026">
           <p>
             This page explains how cancellation and refunds work across EzzySync's plans, in plain
             terms. If anything here doesn't cover your situation, email{" "}
@@ -45,8 +45,10 @@ export default function RefundPolicyPage() {
 
           <h2>2. When the trial ends</h2>
           <p>
-            After {TRIAL_DAYS} days, your workspace is locked until you choose a paid plan. Your data is not
-            deleted — it stays exactly as you left it and comes back the moment you subscribe.
+            After {TRIAL_DAYS} days you get {GRACE_DAYS} more days of normal use with AI paused. After that the
+            account becomes view-only: the account admin can sign in, view and export, but adding, editing and
+            sending messages stop until you choose a paid plan. The same applies when a paid plan ends. Your data
+            is not deleted — it stays exactly as you left it and comes back the moment you subscribe.
           </p>
 
           <h2>3. How paid plans are billed</h2>
