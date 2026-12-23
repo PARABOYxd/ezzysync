@@ -4,6 +4,7 @@ import { Outlet, useLocation, Link } from 'react-router-dom';
 import Sidebar from '../components/layout/Sidebar.jsx';
 import Topbar from '../components/layout/Topbar.jsx';
 import NotificationBell from '../components/layout/NotificationBell.jsx';
+import AccountBanner from '../components/layout/AccountBanner.jsx';
 import LeadPoolButton from '../components/layout/LeadPoolButton.jsx';
 import InstallAppButton from '../components/layout/InstallAppButton.jsx';
 import ThemeToggle from '../components/layout/ThemeToggle.jsx';
@@ -15,6 +16,7 @@ import lazyPage from '../utils/lazyPage.js';
 const ProductTour = lazyPage(() => import('../components/common/ProductTour.jsx'));
 const LeadFormDrawer = lazyPage(() => import('../components/lead/LeadFormDrawer.jsx'));
 const PlanPickerModal = lazyPage(() => import('../components/billing/PlanPickerModal.jsx'));
+const AiChoiceModal = lazyPage(() => import('../components/ai/AiChoiceModal.jsx'));
 const AiWalletTopUpModal = lazyPage(() => import('../components/billing/AiWalletTopUpModal.jsx'));
 import { useAuth } from '../hooks/useAuth.jsx';
 import { usePlanStatus } from '../hooks/usePlanStatus.js';
@@ -51,10 +53,13 @@ export default function DashboardLayout() {
   const location = useLocation();
   const [walletOpen, setWalletOpen] = useState(false);
   const [walletReason, setWalletReason] = useState(null);
-  const { logout } = useAuth();
+  const [aiChoiceOpen, setAiChoiceOpen] = useState(false);
+  const { user, logout } = useAuth();
+  const isAdmin = user?.role === 'ADMIN';
 
   // Whether access has lapsed is the server's answer, not a sum over the JWT.
-  const { isExpired, lapsedPlanId, refresh: refreshPlan } = usePlanStatus();
+  const { inGrace, graceEndsAt, lapsedPlanId, aiControl, refresh: refreshPlan } = usePlanStatus();
+  const needsAiChoice = isAdmin && aiControl?.needsChoice === true;
 
   const [aiTypingStatus, setAiTypingStatus] = useState(null); // { chatId, customerName, phone }
 
@@ -70,6 +75,9 @@ export default function DashboardLayout() {
   const viewportBox = useMobileViewport();
 
   useTenantWebSocket((msg) => {
+    // Autopilot spends credits with nobody pressing anything; re-reading the
+    // plan is what puts the 80% / finished banner on screen.
+    if (msg?.type === 'AI_CREDITS_ALERT') refreshPlan();
     if (msg?.type === 'WHATSAPP_AI_TYPING') {
       if (msg.typing) {
         setAiTypingStatus({
@@ -101,6 +109,36 @@ export default function DashboardLayout() {
     window.addEventListener('ai-wallet:open', onOpen);
     return () => window.removeEventListener('ai-wallet:open', onOpen);
   }, [refreshPlan]);
+
+  // Saving or sending on a view-only account.
+  useEffect(() => {
+    const onReadOnly = () => {
+      setPaywallOpen(true);
+      refreshPlan();
+    };
+    window.addEventListener('plan:read-only', onReadOnly);
+    return () => window.removeEventListener('plan:read-only', onReadOnly);
+  }, [refreshPlan]);
+
+  // In the days left to renew, the plan picker opens by itself once a day.
+  useEffect(() => {
+    if (!inGrace || !isAdmin) return;
+    const key = `renew_reminder:${user?.tenantId || ''}`;
+    const today = new Date().toDateString();
+    if (localStorage.getItem(key) === today) return;
+    localStorage.setItem(key, today);
+    setPaywallOpen(true);
+  }, [inGrace, isAdmin, user?.tenantId]);
+
+  // "Keep AI on?" after buying a plan. Closed without an answer it does not
+  // reopen by itself this session; the banner stays as the way back.
+  useEffect(() => {
+    if (!needsAiChoice) return;
+    const key = `ai_choice_shown:${user?.tenantId || ''}`;
+    if (sessionStorage.getItem(key)) return;
+    sessionStorage.setItem(key, '1');
+    setAiChoiceOpen(true);
+  }, [needsAiChoice, user?.tenantId]);
 
   return (
     // h-dvh on desktop; visualViewport-pinned fixed box on mobile so software
@@ -159,29 +197,7 @@ export default function DashboardLayout() {
           } 
         />
 
-        {/* Top Grace Notice Banner when Trial/Subscription Expired (Non-blocking) */}
-        {isExpired && (
-          <div className="bg-gradient-to-r from-amber-600 via-orange-600 to-amber-600 text-white px-3 sm:px-4 py-2.5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5 sm:gap-3 text-xs font-semibold shadow-md shrink-0">
-            <div className="flex items-start sm:items-center gap-2">
-              <span className="px-2 py-0.5 rounded bg-black/25 text-white font-black text-[10px] uppercase tracking-wider shrink-0 mt-0.5 sm:mt-0">
-                {lapsedPlanId ? 'Plan Ended' : 'Trial Ended'}
-              </span>
-              <span className="leading-snug">
-                {lapsedPlanId
-                  ? 'Your subscription has ended. AI features are paused.'
-                  : 'Your free trial has ended. AI features & automation are paused.'}
-                {' '}You can continue viewing your Dashboard, Bookings, Leads & Invoices.
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setPaywallOpen(true)}
-              className="w-full sm:w-auto text-center px-3.5 py-1.5 bg-white text-orange-700 hover:bg-orange-50 font-extrabold rounded-lg transition shadow-xs cursor-pointer shrink-0"
-            >
-              {lapsedPlanId ? 'Renew Subscription ➔' : 'Upgrade Plan ➔'}
-            </button>
-          </div>
-        )}
+        <AccountBanner onRenew={() => setPaywallOpen(true)} onChooseAi={() => setAiChoiceOpen(true)} />
 
         <main
           ref={mainRef}
@@ -197,6 +213,10 @@ export default function DashboardLayout() {
         <LeadFormDrawer open={addOpen} onClose={() => setAddOpen(false)} />
       </MountWhenOpened>
 
+      <MountWhenOpened open={aiChoiceOpen}>
+        <AiChoiceModal open={aiChoiceOpen} onClose={() => setAiChoiceOpen(false)} />
+      </MountWhenOpened>
+
       {/* Plan expired: the same plan picker as Profile, dismissible so the
           read-only workspace stays usable. */}
       <MountWhenOpened open={paywallOpen}>
@@ -205,9 +225,9 @@ export default function DashboardLayout() {
         onClose={() => setPaywallOpen(false)}
         title={lapsedPlanId ? 'Your subscription has ended' : 'Your free trial has ended'}
         subtitle={
-          lapsedPlanId
-            ? 'Renew to turn AI replies, automation and team features back on.'
-            : 'Pick a plan to keep AI replies, automation and your team working.'
+          inGrace
+            ? `AI is paused. Everything else works until ${new Date(graceEndsAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}, then your account becomes view-only.`
+            : 'Your account is view-only and your data is safe. Everything opens again as soon as you pay.'
         }
         footer={
           <div className="flex items-center gap-3">
@@ -216,7 +236,7 @@ export default function DashboardLayout() {
               onClick={() => setPaywallOpen(false)}
               className="text-xs font-semibold text-slate-600 dark:text-zinc-300 hover:underline cursor-pointer"
             >
-              Continue to Dashboard
+              Not now
             </button>
             <button
               type="button"

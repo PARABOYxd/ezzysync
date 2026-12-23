@@ -226,6 +226,10 @@ async function processIncomingWebhook(body) {
             allowAutoReply: true,
           });
 
+      // One customer message is one credit: when the AI's answer to it was
+      // charged, filling the lead from the same message is included.
+      let replyWasCharged = false;
+
       // Trigger Automated AI Reply if enabled
       try {
         // The same gates the QR path applies. This used to check only
@@ -259,7 +263,11 @@ async function processIncomingWebhook(body) {
           );
         }
 
-        if (!windowClosed && settings.whatsappAiAutoReply !== false && verdict.allowed && aiPolicy.claim(saved.chat.id)) {
+        if (!windowClosed && verdict.allowed && !aiPolicy.claim(saved.chat.id)) {
+          // Another message of this burst is already being answered, and that
+          // one reply covers this message too.
+          replyWasCharged = true;
+        } else if (!windowClosed && verdict.allowed) {
           // Human-like delay, and time for the rest of a burst to arrive.
           await new Promise((resolve) => setTimeout(resolve, 5000));
 
@@ -290,6 +298,7 @@ async function processIncomingWebhook(body) {
             // sending three quick messages costs one credit, not three.
             const allowance = await require('./aiUsageService').tryConsume(tenantId, 'autopilot_reply');
             aiCharge = allowance.ok ? allowance.charge : null;
+            replyWasCharged = allowance.ok;
             if (!allowance.ok) {
               logger.info({ tenantId, from }, '[WhatsApp Webhook] Monthly AI allowance used up - leaving the chat for a person');
               aiPolicy.release(saved.chat.id);
@@ -409,6 +418,10 @@ async function processIncomingWebhook(body) {
                 }
               }
             } else {
+              // No answer came back, so it is not charged.
+              if (aiCharge) await require('./aiUsageService').refund(tenantId, aiCharge).catch(() => {});
+              aiCharge = null;
+              replyWasCharged = false;
               logger.warn({ tenantId, from }, '[WhatsApp Webhook] AI returned no response or GEMINI_API_KEY is unconfigured. Triggering fallback handoff.');
               try {
                 const fallbackMsg = `🙏 Thank you for contacting us! Our team has received your message and will assist you shortly.`;
@@ -436,6 +449,7 @@ async function processIncomingWebhook(body) {
           } catch (aiErr) {
             logger.error({ err: aiErr }, '[WhatsApp Webhook] Error during AI auto-reply processing');
             if (aiCharge) await require('./aiUsageService').refund(tenantId, aiCharge).catch(() => {});
+            replyWasCharged = false;
           } finally {
             aiPolicy.release(saved.chat.id);
             // Broadcast AI typing completed
@@ -456,7 +470,7 @@ async function processIncomingWebhook(body) {
       if (text && text.trim().length > 1) {
         try {
           const leadService = require('./leadService');
-          await leadService.autoFillFromChatHistory(tenantId, from, { latestMessage: text });
+          await leadService.autoFillFromChatHistory(tenantId, from, { latestMessage: text, coveredByReply: replyWasCharged });
         } catch (fillErr) {
           logger.warn({ err: fillErr }, '[WhatsApp Webhook] Lead auto-fill from conversation failed');
         }

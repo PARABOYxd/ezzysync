@@ -371,6 +371,21 @@ export default function RegisteredAgenciesTab({ onAgencyUpdated }) {
     }
   };
 
+  // Typing the bonus days by hand moves a stored end date by the same amount;
+  // on its own the number does nothing once an end date is saved.
+  const setBonusDays = (value) => {
+    const days = Math.max(0, Math.trunc(Number(value) || 0));
+    setPlanForm((prev) => {
+      const next = { ...prev, trialExtendedDays: days };
+      if (prev.planExpiresAt) {
+        const end = new Date(prev.planExpiresAt);
+        end.setDate(end.getDate() + days - (Number(prev.trialExtendedDays) || 0));
+        next.planExpiresAt = end.toISOString().split('T')[0];
+      }
+      return next;
+    });
+  };
+
   // Quick Extend Helper
   const quickExtend = (days) => {
     setPlanForm((prev) => {
@@ -871,7 +886,7 @@ export default function RegisteredAgenciesTab({ onAgencyUpdated }) {
                     type="number"
                     min="0"
                     value={planForm.trialExtendedDays}
-                    onChange={(e) => setPlanForm({ ...planForm, trialExtendedDays: Number(e.target.value) })}
+                    onChange={(e) => setBonusDays(e.target.value)}
                     className="w-20 px-2 py-1 bg-slate-50 dark:bg-zinc-950 border rounded text-center font-bold"
                   />
                 </div>

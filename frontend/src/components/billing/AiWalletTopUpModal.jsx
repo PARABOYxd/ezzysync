@@ -18,8 +18,9 @@ import { openWalletCheckout } from '../../services/aiWalletService';
 export default function AiWalletTopUpModal({ open, onClose, reason = null, onPurchased }) {
   const { user } = useAuth();
   const toast = useToast();
-  const { walletPacks, loading, error } = usePlanCatalog();
-  const { usage, limits, isExpired, refresh } = usePlanStatus();
+  const { walletPacks, aiCreditCosts: cost, loading, error } = usePlanCatalog();
+  const { usage, limits, isExpired, inGrace, refresh } = usePlanStatus();
+  const planEnded = isExpired || inGrace;
   const [buying, setBuying] = useState(null);
   const isAdmin = user?.role === 'ADMIN';
 
@@ -79,9 +80,9 @@ export default function AiWalletTopUpModal({ open, onClose, reason = null, onPur
           </div>
         </div>
 
-        {isExpired && (
+        {planEnded && (
           <p className="text-xs text-rose-600 dark:text-rose-400 flex items-center gap-1.5">
-            <Lock size={13} /> Your plan is not active. Renew your plan first, then top up AI credits.
+            <Lock size={13} /> Your plan has ended. Renew your plan first, then top up AI credits.
           </p>
         )}
         {!isAdmin && (
@@ -102,7 +103,7 @@ export default function AiWalletTopUpModal({ open, onClose, reason = null, onPur
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             {walletPacks.map((pack) => {
               const isBuying = buying === pack.id;
-              const disabled = Boolean(buying) || !isAdmin || isExpired;
+              const disabled = Boolean(buying) || !isAdmin || planEnded;
               return (
                 <div
                   key={pack.id}
@@ -114,7 +115,7 @@ export default function AiWalletTopUpModal({ open, onClose, reason = null, onPur
                 >
                   {pack.popular && (
                     <span className="absolute -top-2.5 left-4 bg-[#F97316] text-white text-[9px] uppercase tracking-widest font-black py-0.5 px-2.5 rounded-full">
-                      Best value
+                      Recommended
                     </span>
                   )}
                   <p className="text-base font-bold text-slate-900 dark:text-zinc-100 tabular-nums">
@@ -146,7 +147,7 @@ export default function AiWalletTopUpModal({ open, onClose, reason = null, onPur
 
         <ul className="text-[11.5px] text-slate-500 dark:text-zinc-400 space-y-1">
           <li className="flex gap-1.5"><Check size={13} className="text-emerald-500 shrink-0 mt-px" /> Plan credits are used first; wallet credits only after they run out.</li>
-          <li className="flex gap-1.5"><Check size={13} className="text-emerald-500 shrink-0 mt-px" /> AI reply or draft 1 credit · PDF extraction 2 · AI itinerary 5.</li>
+          <li className="flex gap-1.5"><Check size={13} className="text-emerald-500 shrink-0 mt-px" /> AI reply or draft {cost.reply_draft || 1} credit · PDF extraction {cost.itinerary_pdf || '–'} · AI itinerary {cost.itinerary_generate || '–'}.</li>
           <li className="flex gap-1.5"><Check size={13} className="text-emerald-500 shrink-0 mt-px" /> Wallet credits never expire. Prices are before 18% GST, shown in full before you pay.</li>
         </ul>
       </div>

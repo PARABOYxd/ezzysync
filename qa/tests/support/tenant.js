@@ -38,6 +38,9 @@ export async function provisionTenant(label = 'qa') {
     `UPDATE tenants SET plan_id = 'PRO', plan_expires_at = now() + interval '30 days' WHERE id = $1`,
     [user.tenantId]
   );
+  // The "Keep AI on?" question after buying a plan would sit over every page.
+  // Its own tests ask for it again.
+  await db.query('UPDATE settings SET ai_choice_at = now(), ai_notice_pending = FALSE WHERE tenant_id = $1', [user.tenantId]);
   return { ...account, tenantId: user.tenantId, userId: user.userId || user.id };
 }
 

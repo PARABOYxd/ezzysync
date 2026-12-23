@@ -60,6 +60,13 @@ export function usePlanStatus() {
     expiresAt: status?.plan?.expiresAt || null,
     isLegacy: status?.plan?.isLegacy === true,
     billingCycle: status?.plan?.billingCycle || null,
+    // Up to 3 days after the end date: all but AI works. Then view-only.
+    inGrace: status?.plan?.inGrace === true,
+    graceEndsAt: status?.plan?.graceEndsAt || null,
+    graceDaysLeft: status?.plan?.graceDaysLeft ?? null,
+    isReadOnly: status?.plan?.isReadOnly === true,
+    // The switches over AI that runs on its own (Settings > AI Control).
+    aiControl: status?.aiControl || null,
   };
 }
 

@@ -148,10 +148,13 @@ async function setSessionStatus(tenantId, status) {
   );
 }
 
+/** An agency that never linked a number has no row yet, so this must create it. */
 async function setAutopilotDefault(tenantId, enabled) {
   await query(
-    `UPDATE whatsapp_sessions SET ai_autopilot_enabled = $1, updated_at = now() WHERE tenant_id = $2`,
-    [Boolean(enabled), tenantId]
+    `INSERT INTO whatsapp_sessions (tenant_id, status, ai_autopilot_enabled, updated_at)
+     VALUES ($1, 'disconnected', $2, now())
+     ON CONFLICT (tenant_id) DO UPDATE SET ai_autopilot_enabled = $2, updated_at = now()`,
+    [tenantId, Boolean(enabled)]
   );
 }
 

@@ -328,7 +328,7 @@ export default function Team() {
                     {planInfo.plan.name} —{' '}
                     <strong className={seatsFull ? 'text-rose-600' : 'text-slate-700'}>
                       {planInfo.usage.teamMembers}
-                      {planInfo.limits.maxTeamMembers === -1 ? '' : ` / ${planInfo.limits.maxTeamMembers}`}
+                      {planInfo.limits.maxTeamMembers > 0 ? ` / ${planInfo.limits.maxTeamMembers}` : ''}
                     </strong>{' '}
                     {planInfo.limits.maxTeamMembers === -1 ? 'logins (unlimited)' : 'logins used'}
                   </span>

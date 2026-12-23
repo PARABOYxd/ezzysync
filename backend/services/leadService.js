@@ -4,6 +4,7 @@ const leadRepository = require('../repositories/leadRepository');
 const bookingRepository = require('../repositories/bookingRepository');
 const customerService = require('./customerService');
 const bookingService = require('./bookingService');
+const { MAX_AUTOFILLS_PER_LEAD } = require('../config/planCatalog');
 const { rowToLead } = require('../models/leadSchema');
 const { findLeadUpdateProblem } = require('../validators/leadValidators');
 const { cleanPhoneValue, canonicalPhone } = require('../utils/sqlSearch');
@@ -651,8 +652,15 @@ function hasLeadExtractionSignal(text, knownTitles = []) {
  * note when stated) from the conversation using AI extraction. Never
  * overwrites values already entered by a user or an earlier extraction, and
  * skips non-informative inbound messages when `latestMessage` has no signal.
+ *
+ * What it costs (Settings > AI Control tells the agency the same):
+ *   - nothing when the agency switched auto-fill off;
+ *   - nothing extra when Autopilot already answered this same message
+ *     (`coveredByReply`) - one customer message is one credit;
+ *   - otherwise 1 credit, given back if no detail was filled;
+ *   - at most MAX_AUTOFILLS_PER_LEAD runs per customer.
  */
-async function autoFillFromConversation(tenantId, phone, conversationText, { latestMessage = '' } = {}) {
+async function autoFillFromConversation(tenantId, phone, conversationText, { latestMessage = '', coveredByReply = false } = {}) {
   if (await leadRepository.isNonLeadPhone(tenantId, phone).catch(() => false)) {
     return;
   }
@@ -681,6 +689,8 @@ async function autoFillFromConversation(tenantId, phone, conversationText, { lat
     }
   }
   if (!lead) return;
+  if (Number(lead.ai_autofill_count) >= MAX_AUTOFILLS_PER_LEAD) return;
+  if (!(await require('./aiControlService').getControl(tenantId)).autofillActive) return;
 
   const missingName = !lead.customer_name || lead.customer_name === 'WhatsApp Contact' || lead.customer_name === 'Guest' || lead.customer_name === 'New Inquiry' || lead.customer_name === 'EZZYSYNC';
   const missingTrip = !lead.interest || lead.interest === 'Inquiry via WhatsApp' || lead.interest === 'Inquiry';
@@ -699,11 +709,20 @@ async function autoFillFromConversation(tenantId, phone, conversationText, { lat
   // An AI credit, like any other: skipped quietly once plan credits and the
   // AI Wallet are both empty - the lead just keeps what a person typed.
   const aiUsageService = require('./aiUsageService');
-  const allowance = await aiUsageService.tryConsume(tenantId, 'lead_autofill');
-  if (!allowance.ok) return;
+  if (!(await leadRepository.claimAutoFillRun(tenantId, lead.id, MAX_AUTOFILLS_PER_LEAD))) return;
+  const allowance = coveredByReply
+    ? { ok: true, charge: null }
+    : await aiUsageService.tryConsume(tenantId, 'lead_autofill');
+  if (!allowance.ok) {
+    await leadRepository.releaseAutoFillRun(tenantId, lead.id);
+    return;
+  }
+  // A run that filled nothing delivered nothing, so the credit goes back (it
+  // may have come from the prepaid wallet).
+  const giveBack = async () => {
+    if (allowance.charge) await aiUsageService.refund(tenantId, allowance.charge).catch(() => {});
+  };
 
-  // A failed or empty extraction delivered nothing, so the credit goes back
-  // (it may have come from the prepaid wallet).
   const aiService = require('./aiService');
   const currentDate = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
   let extracted;
@@ -714,11 +733,14 @@ async function autoFillFromConversation(tenantId, phone, conversationText, { lat
       adContext: lead.notes || '',
     });
   } catch (err) {
-    await aiUsageService.refund(tenantId, allowance.charge).catch(() => {});
+    // The model never answered, so this does not use up one of the runs.
+    await giveBack();
+    await leadRepository.releaseAutoFillRun(tenantId, lead.id);
     throw err;
   }
   if (!extracted) {
-    await aiUsageService.refund(tenantId, allowance.charge).catch(() => {});
+    await giveBack();
+    await leadRepository.releaseAutoFillRun(tenantId, lead.id);
     return;
   }
 
@@ -758,7 +780,10 @@ async function autoFillFromConversation(tenantId, phone, conversationText, { lat
       filled.push(`Pickup/Drop: ${cleanPickup}`);
     }
   }
-  if (Object.keys(updates).length === 0) return;
+  if (Object.keys(updates).length === 0) {
+    await giveBack();
+    return;
+  }
 
   await updateLead(tenantId, lead.lead_id, updates, 'AI Auto-Fill');
   await leadRepository.insertFollowUp(
@@ -779,7 +804,7 @@ async function autoFillFromConversation(tenantId, phone, conversationText, { lat
 }
 
 /** Loads recent WhatsApp turns for a contact phone and runs auto-fill. */
-async function autoFillFromChatHistory(tenantId, phone, { latestMessage = '', limit = 12 } = {}) {
+async function autoFillFromChatHistory(tenantId, phone, { latestMessage = '', limit = 12, coveredByReply = false } = {}) {
   if (await leadRepository.isNonLeadPhone(tenantId, phone).catch(() => false)) {
     return;
   }
@@ -789,7 +814,7 @@ async function autoFillFromChatHistory(tenantId, phone, { latestMessage = '', li
     .map((r) => `${r.direction === 'inbound' ? 'Customer' : 'Agent'}: ${r.message_text || ''}`)
     .join('\n');
   if (!conversationText) return;
-  await autoFillFromConversation(tenantId, phone, conversationText, { latestMessage });
+  await autoFillFromConversation(tenantId, phone, conversationText, { latestMessage, coveredByReply });
 }
 
 module.exports = {
