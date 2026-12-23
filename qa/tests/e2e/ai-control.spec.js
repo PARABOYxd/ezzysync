@@ -64,6 +64,59 @@ test('AI Control: both switches save, and stay after a reload', async ({ page, a
   expect(await aiRow(account.tenantId)).toMatchObject({ ap: true, af: false });
 });
 
+test('AI Control: who AI answers - new customers and old chats, in one place', async ({ page, account }) => {
+  const id = account.tenantId;
+  const newRow = async () => (await sql('SELECT ai_autopilot_enabled on_ FROM whatsapp_sessions WHERE tenant_id = $1', [id])).rows[0]?.on_;
+  const aiChats = async () => (await sql('SELECT count(*) FILTER (WHERE ai_enabled)::int n FROM whatsapp_chats WHERE tenant_id = $1', [id])).rows[0].n;
+  // Never linked a number: this is where the switch used to say saved and forget.
+  await sql('DELETE FROM whatsapp_sessions WHERE tenant_id = $1', [id]);
+  await createWhatsAppChat(sql, id, { phone: uniquePhone(), name: unique('Old A') });
+  await createWhatsAppChat(sql, id, { phone: uniquePhone(), name: unique('Old B') });
+  await sql('UPDATE whatsapp_chats SET ai_enabled = FALSE WHERE tenant_id = $1', [id]);
+
+  await page.goto('/settings?tab=ai');
+  await expect(page.getByText('WhatsApp is not connected')).toBeVisible();
+  await sw(page, 'New customers').click();
+  await expectToast(page, 'AI will answer new customers.');
+  await page.reload();
+  await expect(sw(page, 'New customers')).toHaveAttribute('aria-checked', 'true');
+  await sw(page, 'New customers').click();
+  await expect(sw(page, 'New customers')).toHaveAttribute('aria-checked', 'false');
+  expect(await newRow()).toBe(false);
+
+  // Main switch off greys out both; on again brings new customers with it, not old chats.
+  await sw(page, 'Autopilot replies').click();
+  await expect(sw(page, 'New customers')).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Give all to AI' })).toBeDisabled();
+  await shot(page, '23-who-off');
+  await sw(page, 'Autopilot replies').click();
+  await expect(sw(page, 'New customers')).toHaveAttribute('aria-checked', 'true');
+  expect(await aiChats()).toBe(0);
+  await shot(page, '24-who-on');
+
+  await page.getByRole('button', { name: 'Give all to AI' }).click();
+  await expect(page.getByText('Give all old chats to AI?')).toBeVisible();
+  await shot(page, '25-give-all');
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  expect(await aiChats()).toBe(0);
+  await page.getByRole('button', { name: 'Give all to AI' }).click();
+  await page.getByRole('button', { name: 'Give all to AI' }).last().click();
+  await expectToast(page, 'given to AI.');
+  expect(await aiChats()).toBeGreaterThanOrEqual(2);
+  await page.getByRole('button', { name: 'Take all back' }).click();
+  await page.getByRole('button', { name: 'Take all back' }).last().click();
+  await expectToast(page, 'taken back.');
+  expect(await aiChats()).toBe(0);
+
+  // Gone from WhatsApp Configuration, with a way back.
+  await page.getByRole('button', { name: 'Connect WhatsApp' }).click();
+  await expect(page.getByText('Your WhatsApp setup right now')).toBeVisible();
+  await expect(page.getByText('Which chats AI answers')).toHaveCount(0);
+  await shot(page, '26-whatsapp-tab');
+  await page.getByRole('button', { name: 'AI Control' }).last().click();
+  await expect(sw(page, 'New customers')).toBeVisible();
+});
+
 test('After buying a plan: asked once, off until answered', async ({ page, account }) => {
   await setAi(account.tenantId, { chosen: false });
   await page.goto('/dashboard');

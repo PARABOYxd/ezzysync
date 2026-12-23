@@ -2169,8 +2169,8 @@ async function sendAiCatchUpMessage(tenantId, chatId) {
 }
 
 /**
- * Replies to recent waiting customer conversations after "Let AI answer all
- * existing chats" is turned ON, spaced cleanly through the rate limiter.
+ * Replies to recent waiting customer conversations after "Give all to AI"
+ * (Settings > AI Control) is pressed, spaced cleanly through the rate limiter.
  */
 async function catchUpWaitingChats(tenantId, { limit = 10, hours = 12 } = {}) {
   const waitingIds = await whatsappWebRepository.listWaitingAiChatIds(tenantId, { limit, hours });

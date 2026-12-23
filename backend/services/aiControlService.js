@@ -1,5 +1,6 @@
 const planService = require('./planService');
 const settingsRepository = require('../repositories/settingsRepository');
+const whatsappWebRepository = require('../repositories/whatsappWebRepository');
 const { ValidationError } = require('../errors/AppError');
 
 /**
@@ -57,7 +58,13 @@ async function updateControl(tenantId, { autopilot, autofill } = {}) {
     // A trial switch is not the answer: the question is asked at purchase.
     markChosen: limits.canUseAi === true && !limits.isTrial,
   });
-  return getControl(tenantId, limits);
+  const after = await getControl(tenantId, limits);
+  // Switching replies on has to mean somebody gets one, so new customers are
+  // included. Chats that already exist are only ever handed over by a person.
+  if (after.autopilotActive && !before.autopilotActive) {
+    await whatsappWebRepository.setAutopilotDefault(tenantId, true);
+  }
+  return after;
 }
 
 async function dismissNotice(tenantId) {

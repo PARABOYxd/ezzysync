@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
-import { AlertTriangle, Lock } from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Lock } from 'lucide-react';
 import AiSwitchCard from '../ai/AiSwitchCard.jsx';
 import { AI_FEATURES } from '../ai/aiFeatures.js';
+import AiReplyAudience from '../ai/AiReplyAudience.jsx';
 import AiUsageMeter from '../common/AiUsageMeter.jsx';
 import { useToast } from '../../hooks/useToast.jsx';
 import { usePlanStatus } from '../../hooks/usePlanStatus.js';
@@ -23,13 +24,18 @@ export default function AiControlTab({ onOpenWhatsApp }) {
   const { limits, usage, aiControl, loading } = usePlanStatus();
   const { aiCreditCosts } = usePlanCatalog();
   const [savingKey, setSavingKey] = useState(null);
-  const [chats, setChats] = useState(null);
+  const [overview, setOverview] = useState(null);
+  const [overviewFailed, setOverviewFailed] = useState(false);
 
-  useEffect(() => {
-    let active = true;
-    whatsappWebService.getConnectionOverview().then((o) => active && setChats(o.ai)).catch(() => {});
-    return () => { active = false; };
+  const loadOverview = useCallback(async () => {
+    try {
+      setOverview(await whatsappWebService.getConnectionOverview());
+      setOverviewFailed(false);
+    } catch {
+      setOverviewFailed(true);
+    }
   }, []);
+  useEffect(() => { loadOverview(); }, [loadOverview]);
 
   if (!aiControl) {
     return loading ? <div className="skeleton h-72 rounded-2xl" /> : <p className="card text-sm text-slate-600">Could not load your AI settings. Please refresh the page.</p>;
@@ -43,6 +49,8 @@ export default function AiControlTab({ onOpenWhatsApp }) {
     setSavingKey(key);
     try {
       await updateAiControl({ [key]: on });
+      // Turning replies on also includes new customers.
+      if (key === 'autopilot') await loadOverview();
       toast.success(`${AI_FEATURES[key].title} is ${on ? 'ON' : 'OFF'}.`);
     } catch (err) {
       toast.error(err.response?.data?.message || 'Could not change this. Please try again.');
@@ -56,7 +64,7 @@ export default function AiControlTab({ onOpenWhatsApp }) {
       <div className="lg:col-span-2 space-y-4">
         <div>
           <h2 className="text-lg font-bold text-slate-900 dark:text-zinc-100">AI Control</h2>
-          <p className="text-sm text-slate-600 dark:text-zinc-400">Choose what AI does by itself. Off means no AI and no credits.</p>
+          <p className="text-sm text-slate-600 dark:text-zinc-400">Two things AI can do by itself. Off means no AI and no credits.</p>
         </div>
 
         {paused && (
@@ -66,18 +74,12 @@ export default function AiControlTab({ onOpenWhatsApp }) {
         )}
 
         <AiSwitchCard {...AI_FEATURES.autopilot} on={isOn('autopilot')} busy={savingKey === 'autopilot'} disabled={Boolean(savingKey) || paused} onChange={(on) => change('autopilot', on)}>
-          {isOn('autopilot') && !paused && chats && (
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-zinc-400">
-              <span className="flex items-center gap-1.5">
-                {chats.chatsWithAiOn === 0 && <AlertTriangle size={14} className="text-amber-500 shrink-0" />}
-                {chats.chatsWithAiOn === 0
-                  ? 'No chat is set to AI yet, so AI is not replying to anyone.'
-                  : `AI is replying in ${chats.chatsWithAiOn.toLocaleString('en-IN')} of ${chats.totalChats.toLocaleString('en-IN')} chats.`}
-              </span>
-              <button type="button" onClick={onOpenWhatsApp} className="font-semibold text-brand-700 dark:text-brand-400 hover:underline cursor-pointer">
-                Choose chats
-              </button>
-            </div>
+          {overview && <AiReplyAudience active={isOn('autopilot') && !paused} overview={overview} onChanged={loadOverview} onConnectWhatsApp={onOpenWhatsApp} />}
+          {!overview && overviewFailed && (
+            <p className="mt-3 text-xs text-slate-600 dark:text-zinc-400">
+              Could not load your chats.{' '}
+              <button type="button" onClick={loadOverview} className="font-semibold text-brand-700 dark:text-brand-400 hover:underline cursor-pointer">Try again</button>
+            </p>
           )}
         </AiSwitchCard>
 
@@ -106,7 +108,7 @@ export default function AiControlTab({ onOpenWhatsApp }) {
             ))}
           </ul>
           <p className="mt-2 text-[11px] text-slate-500 dark:text-zinc-400 leading-relaxed">
-            When credits finish, only AI stops. Leads, chats and bookings keep working. Money is never taken automatically.
+            Drafts, PDFs and itineraries have no switch: they run only when you press their button. When credits finish, only AI stops. Leads, chats and bookings keep working. Money is never taken automatically.
           </p>
         </div>
       </div>

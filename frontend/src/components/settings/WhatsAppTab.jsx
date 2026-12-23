@@ -10,7 +10,7 @@ import { FileCheck, Sparkles, RefreshCw, MessageSquare, ChevronDown, ChevronUp, 
 import Input from '../ui/Input.jsx';
 import Button from '../ui/Button.jsx';
 
-export default function WhatsAppTab({ settings, setSettings }) {
+export default function WhatsAppTab({ settings, setSettings, onOpenAiControl }) {
   const toast = useToast();
   const confirm = useConfirm();
   const templateTextareaRef = useRef(null);
@@ -29,9 +29,7 @@ export default function WhatsAppTab({ settings, setSettings }) {
   // AI answer" - the page used to leave the owner to work that out from three
   // separate cards.
   const [overview, setOverview] = useState(null);
-  const [togglingAutopilot, setTogglingAutopilot] = useState(false);
   const [togglingContacts, setTogglingContacts] = useState(false);
-  const [applyingToAll, setApplyingToAll] = useState(false);
   const [qrModalOpen, setQrModalOpen] = useState(false);
   const [disconnectingQr, setDisconnectingQr] = useState(false);
   const [savingWaCreds, setSavingWaCreds] = useState(false);
@@ -87,29 +85,6 @@ export default function WhatsAppTab({ settings, setSettings }) {
       .catch(() => setOverview(null));
   };
 
-  const handleAiForAllChats = async (enabled) => {
-    const count = overview?.ai?.totalChats || 0;
-    const confirmed = await confirm({
-      title: enabled ? 'Let AI answer all chats?' : 'Take all chats back?',
-      message: enabled
-        ? `Hand all ${count} existing conversations to the AI? It will start replying to them on its own.`
-        : `Take all ${count} conversations back from the AI? You will reply to them yourself.`,
-      danger: !enabled,
-      confirmText: enabled ? 'Hand over to AI' : 'Take them back',
-    });
-    if (!confirmed) return;
-    setApplyingToAll(true);
-    try {
-      const res = await whatsappWebService.setAiForAllChats(enabled);
-      toast.success(`${res.updated} conversation${res.updated === 1 ? '' : 's'} updated.`);
-      refreshQrSession();
-    } catch (err) {
-      toast.error(err.response?.data?.message || 'Could not update the existing chats.');
-    } finally {
-      setApplyingToAll(false);
-    }
-  };
-
   const handleToggleSavedContacts = async () => {
     if (!overview) return;
     const next = !overview.leads?.ignoreSavedContacts;
@@ -122,21 +97,6 @@ export default function WhatsAppTab({ settings, setSettings }) {
       toast.error(err.response?.data?.message || 'Could not change this setting.');
     } finally {
       setTogglingContacts(false);
-    }
-  };
-
-  const handleToggleAutopilot = async () => {
-    if (!overview) return;
-    const next = !overview.ai.autopilotForNewChats;
-    setTogglingAutopilot(true);
-    try {
-      await whatsappWebService.toggleAiAutopilot(next);
-      setOverview((prev) => ({ ...prev, ai: { ...prev.ai, autopilotForNewChats: next } }));
-      toast.success(next ? 'AI will answer new chats on its own.' : 'New chats will wait for a person.');
-    } catch (err) {
-      toast.error(err.response?.data?.message || 'Could not change the AI default.');
-    } finally {
-      setTogglingAutopilot(false);
     }
   };
 
@@ -521,64 +481,10 @@ export default function WhatsAppTab({ settings, setSettings }) {
             </div>
           )}
 
-          <div className="p-3.5 rounded-xl border border-slate-200 space-y-2.5">
-            {overview.ai.autopilotActive === false && (
-              <p className="text-xs font-semibold text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-                Autopilot is OFF, so AI is not replying in any chat. Turn it on in the AI Control tab first.
-              </p>
-            )}
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <p className="text-xs font-bold text-slate-700">Which chats AI answers</p>
-                <p className="text-[11px] text-slate-500 mt-0.5">
-                  Answer brand-new chats by itself, before anyone reads them.
-                </p>
-              </div>
-              <Button
-                type="button"
-                variant={overview.ai.autopilotForNewChats ? 'danger' : 'primary'}
-                onClick={handleToggleAutopilot}
-                disabled={togglingAutopilot}
-                className="text-xs px-4 shrink-0"
-              >
-                {togglingAutopilot ? 'Saving...' : overview.ai.autopilotForNewChats ? 'Turn off' : 'Turn on'}
-              </Button>
-            </div>
-            <div className="pt-2.5 border-t border-slate-100 space-y-2">
-              <p className="text-[11px] text-slate-600">
-                Right now the AI is answering{' '}
-                <span className="font-bold text-slate-800">{overview.ai.chatsWithAiOn} of {overview.ai.totalChats}</span>{' '}
-                conversations
-                {overview.ai.chatsNeedingHuman > 0 && (
-                  <span className="text-amber-700 font-semibold"> · {overview.ai.chatsNeedingHuman} waiting for a person</span>
-                )}
-                . The switch above only decides the starting point for <em>new</em> chats, so chats
-                you already have keep whatever they are on now.
-              </p>
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  type="button"
-                  onClick={() => handleAiForAllChats(true)}
-                  disabled={applyingToAll || overview.ai.totalChats === 0 || overview.ai.chatsWithAiOn === overview.ai.totalChats}
-                  className="text-xs px-3"
-                >
-                  {applyingToAll ? 'Applying...' : 'Let AI answer all existing chats'}
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  onClick={() => handleAiForAllChats(false)}
-                  disabled={applyingToAll || overview.ai.chatsWithAiOn === 0}
-                  className="text-xs px-3"
-                >
-                  Take them all back
-                </Button>
-              </div>
-              <p className="text-[11px] text-slate-400">
-                A single conversation can always be switched from the AI button inside that chat.
-              </p>
-            </div>
-          </div>
+          <p className="text-[11px] text-slate-500">
+            Looking for AI replies? They are in the{' '}
+            <button type="button" onClick={onOpenAiControl} className="font-semibold text-brand-700 dark:text-brand-400 hover:underline cursor-pointer">AI Control</button> tab.
+          </p>
         </div>
       )}
 
