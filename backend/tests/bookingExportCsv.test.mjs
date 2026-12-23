@@ -70,6 +70,8 @@ describe('Bookings CSV export (filtered & unfiltered, no pagination limit)', () 
         trip: 'Spiti',
         departure: '2027-05-01',
         members: 3,
+        boysCount: 2,
+        girlsCount: 1,
         pricePerPerson: 7500,
         travelStatus: 'Booked',
         teamMember: 'Payal',
@@ -90,13 +92,13 @@ describe('Bookings CSV export (filtered & unfiltered, no pagination limit)', () 
 
     await bookingController.exportCSV({
       user: { tenantId: tenant.tenantId, role: 'ADMIN', name: 'Admin' },
-      query: { fields: 'customerName,teamMember,pickup,sharingType,pricePerPerson' },
+      query: { fields: 'customerName,boysCount,girlsCount,teamMember,pickup,sharingType,pricePerPerson' },
     }, res, (e) => { throw e; });
 
     expect(statusCode).toBe(200);
     const lines = body.replace(/^\uFEFF/, '').trim().split('\n');
-    expect(lines[0]).toBe('"Customer","Assigned","Pickup","Sharing","Per Price"');
-    expect(lines[1]).toContain('"Aarav","Payal","Chandigarh ISBT","Triple","7500"');
+    expect(lines[0]).toBe('"Customer","Boys","Girls","Assigned","Pickup","Sharing","Per Price"');
+    expect(lines[1]).toContain('"Aarav","2","1","Payal","Chandigarh ISBT","Triple","7500"');
 
     // Unknown-only fields -> 400
     await bookingController.exportCSV({

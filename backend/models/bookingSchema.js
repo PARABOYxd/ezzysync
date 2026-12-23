@@ -15,6 +15,8 @@ function rowToBooking(row) {
     departure: row.departure,
     pickup: row.pickup || '',
     members: Number(row.members || 0),
+    boysCount: Number(row.boys_count || 0),
+    girlsCount: Number(row.girls_count || 0),
     pricePerPerson: Number(row.price_per_person || 0),
     totalAmount: Number(row.total_amount || 0),
     paid: Number(row.paid || 0),

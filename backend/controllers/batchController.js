@@ -138,7 +138,7 @@ async function exportRosterCsv(req, res, next) {
 
     const { batch, bookings = [] } = detail;
     const headers = [
-      'Booking ID', 'Customer Name', 'Phone', 'Members', 'Travel Status', 'Payment Status',
+      'Booking ID', 'Customer Name', 'Phone', 'Members', 'Boys', 'Girls', 'Travel Status', 'Payment Status',
       'Total Amount', 'Paid', 'Pending', 'Pickup Location', 'Pickup Time',
       'Room Category', 'Vehicle Type', 'Driver Name', 'Driver Phone', 'Notes',
     ];
@@ -147,6 +147,8 @@ async function exportRosterCsv(req, res, next) {
       b.customerName,
       b.phone,
       Number(b.members || 0),
+      Number(b.boysCount || 0),
+      Number(b.girlsCount || 0),
       b.travelStatus,
       b.paymentStatus,
       Number(b.totalAmount || 0),

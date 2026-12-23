@@ -319,11 +319,26 @@ export default function BookingViewDrawer({ open, onClose, booking, onRefresh })
               </div>
               <div>
                 <span className="block text-[10px] text-slate-400 font-semibold mb-0.5">Group Size</span>
-                <span className="font-medium text-slate-600">{booking.members} Person(s)</span>
+                <span className="font-medium text-slate-600">
+                  {booking.members} Pax
+                  {(Number(booking.boysCount || 0) > 0 || Number(booking.girlsCount || 0) > 0) && (
+                    <span className="text-slate-400 font-normal ml-1">
+                      ({booking.boysCount || 0}B · {booking.girlsCount || 0}G)
+                    </span>
+                  )}
+                </span>
               </div>
               <div>
                 <span className="block text-[10px] text-slate-400 font-semibold mb-0.5">Pickup Location</span>
                 <span className="font-medium text-slate-600">{booking.pickup || <span className="text-slate-400 italic">-</span>}</span>
+              </div>
+              <div>
+                <span className="block text-[10px] text-slate-400 font-semibold mb-0.5">Sharing Type</span>
+                <span className="font-medium text-slate-600">{booking.sharingType || 'Double'} Sharing</span>
+              </div>
+              <div>
+                <span className="block text-[10px] text-slate-400 font-semibold mb-0.5">Booked On</span>
+                <span className="font-medium text-slate-600">{booking.bookingTimestamp ? formatDate(booking.bookingTimestamp) : '-'}</span>
               </div>
               {booking.sourceQuotationId && (
                 <div className="col-span-2">

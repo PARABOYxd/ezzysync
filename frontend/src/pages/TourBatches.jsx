@@ -70,7 +70,15 @@ function BatchCard({ b, onOpen, onEdit, onDelete, canEdit, canDelete }) {
         <div className="space-y-2 bg-[var(--surface-muted)] rounded-xl p-3.5 border border-[var(--border)]/60">
           <div className="flex justify-between items-baseline text-xs font-semibold text-[var(--text-secondary)]">
             <span className="flex items-center gap-1.5"><Users size={13} strokeWidth={1.75} /> Seats filled</span>
-            <span className="text-[var(--text-primary)] tabular-nums">{b.confirmedSeats}<span className="text-[var(--text-secondary)] font-normal"> / {b.totalCapacity}</span></span>
+            <span className="text-[var(--text-primary)] tabular-nums">
+              {b.confirmedSeats}
+              <span className="text-[var(--text-secondary)] font-normal"> / {b.totalCapacity}</span>
+              {(Number(b.confirmedBoys || 0) > 0 || Number(b.confirmedGirls || 0) > 0) && (
+                <span className="text-[var(--text-secondary)] font-normal ml-1">
+                  ({b.confirmedBoys || 0}B · {b.confirmedGirls || 0}G)
+                </span>
+              )}
+            </span>
           </div>
           <ProgressBar value={b.confirmedSeats} max={b.totalCapacity} showLabel />
           <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-[var(--text-secondary)]">

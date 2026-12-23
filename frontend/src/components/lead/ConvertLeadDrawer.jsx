@@ -53,6 +53,8 @@ export default function ConvertLeadDrawer({ open, onClose, lead, onConverted }) 
       setForm({
         departure: lead.departureDate || '',
         members: lead.travelers ? Math.max(1, Number(lead.travelers)) : 1,
+        boysCount: 0,
+        girlsCount: 0,
         pricePerPerson: '',
         email: lead.email || '',
         interest: lead.interest || '',
@@ -115,7 +117,7 @@ export default function ConvertLeadDrawer({ open, onClose, lead, onConverted }) 
 
   const set = (key) => (e) => {
     let val = e.target.value;
-    if (key === 'members' || key === 'pricePerPerson' || key === 'paid') {
+    if (key === 'members' || key === 'boysCount' || key === 'girlsCount' || key === 'pricePerPerson' || key === 'paid') {
       const strVal = String(val ?? '').trim();
       if (strVal.startsWith('-') || (strVal !== '' && Number(strVal) < 0)) {
         val = key === 'members' ? '1' : '0';
@@ -125,7 +127,20 @@ export default function ConvertLeadDrawer({ open, onClose, lead, onConverted }) 
       }
       if (key === 'members') setLargeGroupConfirmed(false);
     }
-    setForm({ ...form, [key]: val });
+    setForm((prev) => {
+      const next = { ...prev, [key]: val };
+      if (key === 'boysCount' || key === 'girlsCount') {
+        const prevSum = Number(prev.boysCount || 0) + Number(prev.girlsCount || 0);
+        const nextBoys = Number(key === 'boysCount' ? (val || 0) : (prev.boysCount || 0));
+        const nextGirls = Number(key === 'girlsCount' ? (val || 0) : (prev.girlsCount || 0));
+        const nextSum = nextBoys + nextGirls;
+        const currMembers = Number(prev.members || 1);
+        if (nextSum > 0 && (prevSum === currMembers || (prevSum === 0 && currMembers <= 1) || nextSum > currMembers)) {
+          next.members = nextSum;
+        }
+      }
+      return next;
+    });
   };
 
   const handleTripChange = (e) => {
@@ -273,6 +288,8 @@ export default function ConvertLeadDrawer({ open, onClose, lead, onConverted }) 
         pickup: (form.pickup || '').trim(),
         pickupLocation: (form.pickup || '').trim(),
         members: Number(form.members || 1),
+        boysCount: Math.max(0, Number(form.boysCount || 0)),
+        girlsCount: Math.max(0, Number(form.girlsCount || 0)),
         pricePerPerson: Number(form.pricePerPerson || 0),
         email: form.email,
         interest: form.interest,
@@ -446,6 +463,36 @@ export default function ConvertLeadDrawer({ open, onClose, lead, onConverted }) 
               }}
               onChange={set('members')}
             />
+            <div className="grid grid-cols-2 gap-2">
+              <Input
+                label="Boys (Optional)"
+                type="number"
+                min={0}
+                max={500}
+                value={form.boysCount ?? 0}
+                onKeyDown={(e) => {
+                  if (e.key === '-' || e.key === 'e' || e.key === 'E') e.preventDefault();
+                }}
+                onChange={set('boysCount')}
+              />
+              <Input
+                label="Girls (Optional)"
+                type="number"
+                min={0}
+                max={500}
+                value={form.girlsCount ?? 0}
+                onKeyDown={(e) => {
+                  if (e.key === '-' || e.key === 'e' || e.key === 'E') e.preventDefault();
+                }}
+                onChange={set('girlsCount')}
+              />
+            </div>
+            {(Number(form.boysCount || 0) + Number(form.girlsCount || 0)) > 0 &&
+              (Number(form.boysCount || 0) + Number(form.girlsCount || 0)) !== Number(form.members || 0) && (
+              <p className="text-[11px] text-amber-600 dark:text-amber-400">
+                Boys + Girls = {Number(form.boysCount || 0) + Number(form.girlsCount || 0)} (Total Travelers: {form.members || 0})
+              </p>
+            )}
             {Number(form.members || 0) > 20 && (
               <div className="rounded-lg border border-amber-200 dark:border-amber-900/50 bg-amber-50/80 dark:bg-amber-950/30 px-2.5 py-2 text-[11px] text-amber-800 dark:text-amber-300 space-y-1.5">
                 <p className="font-semibold">⚠️ Large group ({form.members} travelers) — please verify.</p>

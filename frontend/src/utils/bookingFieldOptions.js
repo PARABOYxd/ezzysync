@@ -21,10 +21,19 @@ function formatOrdinalDate(dateStr) {
   return `${day}${suffix(day)} ${month}`;
 }
 
+export function formatGenderBreakdown(boys, girls) {
+  const b = Number(boys || 0);
+  const g = Number(girls || 0);
+  if (b <= 0 && g <= 0) return '';
+  return `${b}B · ${g}G`;
+}
+
 export const UPCOMING_COPY_FIELDS = [
   { key: 'customerName', label: 'Name', format: (b) => b.customerName || 'N/A' },
   { key: 'phone', label: 'Phone No', format: (b) => b.phone || 'N/A' },
   { key: 'members', label: 'Pax', format: (b) => `${b.members || 1} pax` },
+  { key: 'boysCount', label: 'Boys', format: (b) => Number(b.boysCount || 0) },
+  { key: 'girlsCount', label: 'Girls', format: (b) => Number(b.girlsCount || 0) },
   { key: 'departure', label: 'Departure Date', format: (b) => (b.departure ? formatDate(b.departure) : 'N/A') },
   { key: 'pickup', label: 'Pickup', format: (b) => b.pickup || b.pickupLocation || 'No pickup location' },
   { key: 'sharingType', label: 'Sharing', format: (b) => b.sharingType || 'Double' },
@@ -45,6 +54,8 @@ export const BOOKING_CSV_FIELDS = [
   { key: 'trip', label: 'Trip' },
   { key: 'departure', label: 'Departure' },
   { key: 'members', label: 'Members' },
+  { key: 'boysCount', label: 'Boys' },
+  { key: 'girlsCount', label: 'Girls' },
   { key: 'pricePerPerson', label: 'Per Price' },
   { key: 'totalAmount', label: 'Total Amount' },
   { key: 'paid', label: 'Paid' },
@@ -61,8 +72,8 @@ export const BOOKING_CSV_FIELDS = [
 
 export const DEFAULT_BOOKING_CSV_KEYS = [
   'bookingId', 'customerName', 'email', 'phone', 'trip', 'departure', 'members',
-  'pricePerPerson', 'totalAmount', 'paid', 'remaining', 'travelStatus', 'paymentStatus',
-  'teamMember', 'pickup', 'sharingType',
+  'boysCount', 'girlsCount', 'pricePerPerson', 'totalAmount', 'paid', 'remaining',
+  'travelStatus', 'paymentStatus', 'teamMember', 'pickup', 'sharingType',
 ];
 
 export function loadSavedFieldKeys(storageKey, catalog, defaultKeys) {

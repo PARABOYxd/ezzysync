@@ -494,6 +494,8 @@ export default function UpcomingTrips() {
                 customerName: 'ABC',
                 phone: '+919876543210',
                 members: 2,
+                boysCount: 1,
+                girlsCount: 1,
                 departure: copyDateFrom || getTodayString(),
                 pickup: 'Delhi',
                 sharingType: 'Double',
