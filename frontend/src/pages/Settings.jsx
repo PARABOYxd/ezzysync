@@ -312,7 +312,7 @@ export default function SettingsPage() {
 
       {user?.role === 'ADMIN' && activeTab === 'whatsapp' && (
         <Suspense fallback={<TabSkeleton />}>
-          <WhatsAppTab settings={settings} setSettings={setSettings} />
+          <WhatsAppTab settings={settings} setSettings={setSettings} onOpenAiControl={() => setActiveTab('ai')} />
         </Suspense>
       )}
 

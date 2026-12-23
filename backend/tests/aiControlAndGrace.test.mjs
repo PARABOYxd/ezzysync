@@ -234,6 +234,37 @@ describe('AI switches', () => {
     expect((await aiControlService.getControl(b.tenantId)).autofillActive).toBe(true);
   });
 
+  it('turning replies on includes new customers, never the chats that already exist', async () => {
+    const t = await createTenant({ planId: 'STARTER' });
+    const { rows: [chat] } = await query(
+      `INSERT INTO whatsapp_chats (tenant_id, phone, customer_name) VALUES ($1, '919812345670', 'Old chat') RETURNING id`, [t.tenantId]);
+    const newCustomers = () => whatsappWebRepository.getAutopilotDefault(t.tenantId);
+
+    await aiControlService.updateControl(t.tenantId, { autopilot: false, autofill: true });
+    expect(await newCustomers()).toBe(false);
+    await aiControlService.updateControl(t.tenantId, { autopilot: true });
+    expect(await newCustomers()).toBe(true);
+    expect((await query('SELECT ai_enabled FROM whatsapp_chats WHERE id = $1', [chat.id])).rows[0].ai_enabled).toBe(false);
+
+    // Already on: changing the other switch must not undo the owner's choice.
+    await whatsappWebRepository.setAutopilotDefault(t.tenantId, false);
+    await aiControlService.updateControl(t.tenantId, { autopilot: true, autofill: false });
+    expect(await newCustomers()).toBe(false);
+  });
+
+  it('the new-customers switch is saved even when WhatsApp was never linked', async () => {
+    const t = await createTenant({ planId: 'STARTER' });
+    const other = await createTenant({ planId: 'STARTER' });
+    const set = (enabled) => request(app()).post('/api/whatsapp-web/toggle-autopilot').set('Authorization', authHeaderFor(t)).send({ enabled });
+    const read = async (who) => (await request(app()).get('/api/whatsapp-web/overview').set('Authorization', authHeaderFor(who))).body;
+
+    expect((await set(true)).status).toBe(200);
+    expect(await read(t)).toMatchObject({ ai: { autopilotForNewChats: true }, qr: { status: 'disconnected' } });
+    expect((await read(other)).ai.autopilotForNewChats).toBe(false);
+    expect((await set(false)).status).toBe(200);
+    expect((await read(t)).ai.autopilotForNewChats).toBe(false);
+  });
+
   it('the notice shows once', async () => {
     const t = await createTenant({ planId: 'STARTER' });
     await query('UPDATE settings SET ai_notice_pending = TRUE WHERE tenant_id = $1', [t.tenantId]);
