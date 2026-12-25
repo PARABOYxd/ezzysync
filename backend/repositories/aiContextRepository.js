@@ -19,20 +19,24 @@ const { query } = require('../config/db');
  */
 async function findCustomerContext(tenantId, phone) {
   const digits = (phone || '').replace(/[^\d]/g, '');
-  const suffix = `%${digits.slice(-10)}`;
+  // An Instagram handle ("IG_name") has no number to compare; matching on its
+  // empty digits returned some other customer's booking.
+  const byNumber = digits.length >= 7 && !String(phone).startsWith('IG_');
+  const match = byNumber ? "regexp_replace(phone, '[^0-9]', '', 'g') LIKE $2" : 'phone = $2';
+  const target = byNumber ? `%${digits.slice(-10)}` : String(phone || '');
 
   const [bookingRes, leadRes] = await Promise.all([
     query(
       `SELECT * FROM bookings
-       WHERE tenant_id = $1 AND deleted = FALSE AND regexp_replace(phone, '[^0-9]', '', 'g') LIKE $2
+       WHERE tenant_id = $1 AND deleted = FALSE AND ${match}
        ORDER BY updated_at DESC LIMIT 1`,
-      [tenantId, suffix]
+      [tenantId, target]
     ),
     query(
       `SELECT * FROM leads
-       WHERE tenant_id = $1 AND deleted = FALSE AND regexp_replace(phone, '[^0-9]', '', 'g') LIKE $2
+       WHERE tenant_id = $1 AND deleted = FALSE AND ${match}
        ORDER BY created_at DESC LIMIT 1`,
-      [tenantId, suffix]
+      [tenantId, target]
     ),
   ]);
 
@@ -114,7 +118,7 @@ async function getChatHistoryByPhone(tenantId, phone, limit = 10) {
            OR ($4 <> '' AND LENGTH(regexp_replace(phone, '[^0-9]', '', 'g')) >= 7 AND RIGHT(regexp_replace(phone, '[^0-9]', '', 'g'), 10) = $4)
          )
      )
-     ORDER BY message_timestamp DESC
+     ORDER BY message_timestamp DESC, seq DESC
      LIMIT $5`,
     [tenantId, phone, rawDigits, last10, limit]
   );

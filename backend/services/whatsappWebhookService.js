@@ -327,6 +327,28 @@ async function processIncomingWebhook(body) {
             if (aiReplyResult && aiReplyResult.reply) {
               const parsed = aiPolicy.parseAiDirectives(aiReplyResult.reply);
 
+              const sendItineraryPdf = async () => {
+                if (!parsed.sendPdfQuotationId) return;
+                try {
+                  const pdfRes = await require('./whatsappSendService').sendQuotationPdf(tenantId, {
+                    chat: saved.chat,
+                    quotationId: parsed.sendPdfQuotationId,
+                    sender: 'ai_bot',
+                    caption: '',
+                  });
+                  if (pdfRes?.message) {
+                    broadcastToTenant(tenantId, {
+                      type: 'WHATSAPP_MESSAGE_RECEIVED',
+                      chatId: saved.chat.id,
+                      chat: saved.chat,
+                      message: pdfRes.message,
+                    });
+                  }
+                } catch (pdfErr) {
+                  logger.warn({ err: pdfErr.message, tenantId, from, quotationId: parsed.sendPdfQuotationId }, '[WhatsApp Webhook] AI itinerary PDF auto-send failed');
+                }
+              };
+
               if (parsed.needsHuman) {
                 logger.info({ tenantId, from }, '[WhatsApp Webhook] AI fallback triggered. Sending handoff message then switching to human.');
 
@@ -343,6 +365,8 @@ async function processIncomingWebhook(body) {
                 } catch (handoffErr) {
                   logger.warn({ err: handoffErr }, '[WhatsApp Webhook] Failed to send handoff message');
                 }
+
+                await sendItineraryPdf();
 
                 // Hand this chat to a human with needs_human = TRUE (matching Web/QR path)
                 await whatsappWebRepository.flagChatForHuman(saved.chat.id, 'AI escalated: needs a human');
@@ -396,26 +420,7 @@ async function processIncomingWebhook(body) {
                   message: outboundSaved.message
                 });
 
-                if (parsed.sendPdfQuotationId) {
-                  try {
-                    const pdfRes = await require('./whatsappSendService').sendQuotationPdf(tenantId, {
-                      chat: saved.chat,
-                      quotationId: parsed.sendPdfQuotationId,
-                      sender: 'ai_bot',
-                      caption: '',
-                    });
-                    if (pdfRes?.message) {
-                      broadcastToTenant(tenantId, {
-                        type: 'WHATSAPP_MESSAGE_RECEIVED',
-                        chatId: saved.chat.id,
-                        chat: saved.chat,
-                        message: pdfRes.message,
-                      });
-                    }
-                  } catch (pdfErr) {
-                    logger.warn({ err: pdfErr.message, tenantId, from, quotationId: parsed.sendPdfQuotationId }, '[WhatsApp Webhook] AI itinerary PDF auto-send failed');
-                  }
-                }
+                await sendItineraryPdf();
               }
             } else {
               // No answer came back, so it is not charged.
