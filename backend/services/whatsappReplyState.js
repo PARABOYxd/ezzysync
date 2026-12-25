@@ -259,15 +259,21 @@ function nextDepartures(schedule, today, near = null) {
   return [...before, ...sorted.filter((d) => d > near)].slice(0, 3);
 }
 
-/** "Next departures" as it is written for the model. */
+/** "Next departures" as it is written for the model; null when nobody saved any. */
 function departuresText(packages, today, near = null) {
   const schedule = scheduleOf(packages);
-  if (!schedule.known) return 'not fixed, any date can be requested';
+  if (!schedule.known) return null;
   if (schedule.days.size === 7) return 'daily';
   return nextDepartures(schedule, today, near).map(formatDate).join(', ') || 'none open right now';
 }
 
 const ITINERARY_REQUEST_RE = /\bit\w{0,3}n\w{0,4}r\w{0,3}y\b|\bbrochures?\b|\bpdf\b|\bday\s*-?\s*wise\b/i;
+const PRICE_QUESTION_RE = /\b(?:price|prices|pricing|cost|costs|rate|rates|charges?|kitna|kitne|kitni|how much)\b/i;
+const DAY_PLAN_QUESTION_RE = /\bday\s*-?\s*\d+\b|\bschedule\b|\bsight\s*seeing\b|\bplaces\b|\bkya\s+kya\b/i;
+const DEPARTURE_QUESTION_RE = /\b(?:when|kab|which\s+(?:days?|dates?)|what\s+(?:days?|dates?)|departures?|batch(?:es)?|dates?)\b/i;
+const YES_NO_QUESTION_RE = /\?|\bkya\b|\bsakt[eai]\b|\bpossible\b|\bavailable\b|\bho\s*(?:ga|jayega)\b|\bmilega\b/i;
+// STATE notes the model sometimes copies into its reply.
+const STATE_NOTE_RE = /[ \t]*\((?:matches|does NOT match|noted, the team checks it)\)/gi;
 const ACCEPT_RE = /^\W*(?:yes|yep|yeah|ya|ok|okay|okk|sure|fine|works|done|haa?n?|ji|theek|thik|perfect|great|chalega|that works|no problem)\b/i;
 const REFUSE_RE = /\b(?:no|not|nahi|nhi|nahin|but|lekin|instead)\b/i;
 const isMediaOnly = (text) => /^\s*\[[^\]]*\]\s*$/.test(text);
@@ -404,13 +410,13 @@ function buildReplyState({ booking, lead, itineraries, chatHistory, message, cur
   if (needsFormat && !known.format) missing.push('group or private tour');
 
   const dateText = known.date
-    ? `${formatDate(known.date)} ${dateMismatch ? '(does NOT match)' : '(matches)'}`
+    ? `${formatDate(known.date)} ${dateMismatch ? '(does NOT match)' : !known.trip || schedule.known ? '(matches)' : '(noted, the team checks it)'}`
     : known.vagueDate ? `not clear, they said "${known.vagueDate}"` : 'missing';
   const lines = [
     `Active trip: ${known.trip || (known.unclearTrips.length ? `not clear, could be: ${known.unclearTrips.join(' / ')}` : 'none')}`,
     `Members: ${known.members || 'missing'}`,
     `Travel date: ${dateText}`,
-    `Pickup: ${known.pickup ? `${known.pickup} ${pickupMismatch ? '(does NOT match)' : '(matches)'}` : 'missing'}`,
+    `Pickup: ${known.pickup ? `${known.pickup} ${pickupMismatch ? '(does NOT match)' : !known.trip || cities.length ? '(matches)' : '(noted, the team checks it)'}` : 'missing'}`,
   ];
   if (needsFormat) lines.push(`Tour format: ${known.format || 'missing'}`);
   lines.push(
@@ -420,8 +426,25 @@ function buildReplyState({ booking, lead, itineraries, chatHistory, message, cur
     `Booked: ${booking ? 'YES' : 'NO'}`
   );
 
+  const hasPrice = rows.some((p) => Number(p.price_quote || p.price_per_person) > 0 || pickupsOf(p).some((o) => Number(o.price) > 0));
+  const hasDayPlan = rows.some((p) => Array.isArray(p.itinerary_days) && p.itinerary_days.length > 0);
+  const unknown = known.trip
+    ? [!hasPrice && 'price', !schedule.known && 'departure days', !cities.length && 'pickup cities', !hasDayPlan && 'day plan'].filter(Boolean)
+    : [];
+  // Asked about something nobody saved for this trip (often a PDF-only one).
+  // The model answers such questions from imagination, so a person must.
+  const latestDate = readDate(latest, today);
+  const asksUnknown = Boolean(known.trip && !booking && (
+    (!hasPrice && PRICE_QUESTION_RE.test(latest))
+    || (!hasDayPlan && DAY_PLAN_QUESTION_RE.test(latest))
+    || (!schedule.known && (DEPARTURE_QUESTION_RE.test(latest)
+      || ((latestDate.iso || latestDate.vague) && YES_NO_QUESTION_RE.test(latest))))
+  ));
+  if (unknown.length) lines.push(`Only the team knows: ${unknown.join(', ')} (if they ask about these, use CASE A)`);
+
   return {
     text: lines.join('\n'),
+
     activeTrip: known.trip,
     unclearTrips: known.unclearTrips,
     members: known.members,
@@ -440,6 +463,7 @@ function buildReplyState({ booking, lead, itineraries, chatHistory, message, cur
     alreadyOffered,
     latest,
     asksItinerary: ITINERARY_REQUEST_RE.test(latest),
+    asksUnknown,
   };
 }
 
@@ -452,7 +476,11 @@ function buildReplyState({ booking, lead, itineraries, chatHistory, message, cur
  */
 function finalizeReply(reply, state, { itineraryFor, validTags }) {
   // The model sometimes runs its bullets together on one line.
-  let text = String(reply || '').replace(/[ \t]+•[ \t]+/g, '\n• ').trim();
+  let text = String(reply || '').replace(/[ \t]+•[ \t]+/g, '\n• ')
+    .replace(STATE_NOTE_RE, '')
+    .replace(/^•[^\n:]*:\*?[ \t]*$\n?/gm, '') // a label with nothing after it
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
   if (!text) return text;
 
   const tag = text.match(PDF_TAG_RE)?.[0] || null;
@@ -469,6 +497,15 @@ function finalizeReply(reply, state, { itineraryFor, validTags }) {
   }
 
   const mismatch = state.dateMismatch || state.pickupMismatch;
+  // Details nobody saved: the AI may neither refuse a date for them nor answer
+  // questions about them. A person does.
+  const refusesWrongly = state.activeTrip && !mismatch && !state.alreadyOffered
+    && (!state.hasSchedule || !state.cities.length) && /does not leave on|pickup from .+ is not available/i.test(text);
+  if (refusesWrongly || state.asksUnknown) {
+    const itinerary = state.asksItinerary ? itineraryFor(state.activeTrip) : null;
+    return `Let me check this and get back to you shortly. [FALLBACK_HUMAN_NEEDED]${itinerary ? `\n${itinerary}` : ''}`;
+  }
+
   const saysMismatch = /does not leave|not available/i.test(text);
   if (state.asksItinerary && mismatch && promises && !saysMismatch) {
     const itinerary = itineraryFor(state.activeTrip);

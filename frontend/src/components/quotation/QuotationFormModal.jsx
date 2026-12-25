@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import AiUsageMeter from '../common/AiUsageMeter.jsx';
 import AiCostTag from '../ai/AiCostTag.jsx';
 import { usePlanCatalog } from '../../hooks/usePlanCatalog.js';
@@ -20,6 +20,9 @@ import { usePlanStatus } from '../../hooks/usePlanStatus.js';
 import TagListEditor from './TagListEditor.jsx';
 import PickupOptionsEditor from './PickupOptionsEditor.jsx';
 import CustomSectionsEditor from './CustomSectionsEditor.jsx';
+import PdfReadChoice from './PdfReadChoice.jsx';
+import ConfirmDialog from '../common/ConfirmDialog.jsx';
+import { PLACEHOLDER_DAY_TITLE, joinDetails, missingAiDetails } from '../../utils/itineraryAiDetails.js';
 import {
   MapPin, Plus, Trash, ArrowUp, ArrowDown,
   ClipboardList, Sparkles, Wand2, IndianRupee, CheckCircle2, XCircle,
@@ -45,7 +48,7 @@ const tripNameFromFilename = (name) =>
 
 const emptyForm = {
   tripName: '', priceQuote: '',
-  itineraryDays: [{ day: 1, title: 'Day 1: Arrival & Exploration', description: '', stay: '', meals: '' }],
+  itineraryDays: [{ day: 1, title: PLACEHOLDER_DAY_TITLE, description: '', stay: '', meals: '' }],
   inclusions: [], exclusions: [], highlights: [], pickupOptions: [], customSections: [], galleryUrls: [],
   departureDays: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
   tripTypes: ['group', 'customized'],
@@ -79,6 +82,17 @@ export default function QuotationFormModal({ open, onClose, onSaved, quotation, 
   const [parsingItineraryPdf, setParsingItineraryPdf] = useState(false);
   const [autoExtractOnUpload, setAutoExtractOnUpload] = useState(true);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const [confirmMissing, setConfirmMissing] = useState(null);
+  // A new form starts on "daily". Until someone picks the days that is only a
+  // default, and must not be told to customers as the PDF's schedule.
+  const departureDaysChosen = useRef(false);
+  const chooseDepartureDays = (departureDays) => {
+    departureDaysChosen.current = true;
+    setForm((prev) => ({ ...prev, departureDays }));
+  };
+  const clearUnchosenDepartureDays = () => {
+    if (!isEdit && !departureDaysChosen.current) setForm((prev) => ({ ...prev, departureDays: [] }));
+  };
 
   const brochureLimit = limits?.maxBrochurePdfs;
   const brochureUsed = Number(planUsage?.brochurePdfs ?? 0);
@@ -119,6 +133,7 @@ export default function QuotationFormModal({ open, onClose, onSaved, quotation, 
       }
       if (Array.isArray(plan.departureDays) && plan.departureDays.length > 0) {
         updated.departureDays = plan.departureDays;
+        departureDaysChosen.current = true;
       }
       if (Array.isArray(plan.tripTypes) && plan.tripTypes.length > 0) {
         updated.tripTypes = plan.tripTypes;
@@ -174,7 +189,8 @@ export default function QuotationFormModal({ open, onClose, onSaved, quotation, 
     });
 
     if (isAiLocked || !autoExtractOnUpload) {
-      toast.success(`Brochure PDF "${file.name}" attached & set for WhatsApp sharing.`);
+      clearUnchosenDepartureDays();
+      toast.success('PDF attached. Fill the details below so AI can answer customers about this trip.');
       return;
     }
 
@@ -188,9 +204,11 @@ export default function QuotationFormModal({ open, onClose, onSaved, quotation, 
         setAiGeneratedSuccess(true);
         toast.success(`PDF attached & ${plan.itineraryDays?.length || 0} days extracted with AI!`);
       } else {
+        clearUnchosenDepartureDays();
         toast.success(`Brochure PDF "${file.name}" attached. Fill price & basic details below.`);
       }
     } catch (err) {
+      clearUnchosenDepartureDays();
       toast.warning(err.response?.data?.message || `PDF attached, but AI extraction failed — you can fill fields manually.`);
     } finally {
       setParsingItineraryPdf(false);
@@ -326,12 +344,15 @@ export default function QuotationFormModal({ open, onClose, onSaved, quotation, 
         galleryUrls: Array.isArray(quotation.galleryUrls) ? quotation.galleryUrls : [],
         departureDays: Array.isArray(quotation.departureDays || quotation.departure_days) && (quotation.departureDays || quotation.departure_days).length > 0
           ? (quotation.departureDays || quotation.departure_days)
-          : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
+          // Left empty on purpose for a PDF; opening the form must not make it "daily".
+          : quotation.brochurePdfUrl ? [] : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
         tripTypes: Array.isArray(quotation.tripTypes || quotation.trip_types) && (quotation.tripTypes || quotation.trip_types).length > 0
           ? (quotation.tripTypes || quotation.trip_types)
           : ['group', 'customized'],
       } : emptyForm);
       setErrors({});
+      setConfirmMissing(null);
+      departureDaysChosen.current = false;
       setShowAiBuilder(false);
       setShowBrochureSection(false);
       setAiGeneratedSuccess(false);
@@ -448,9 +469,16 @@ export default function QuotationFormModal({ open, onClose, onSaved, quotation, 
     return Object.keys(e).length === 0;
   };
 
-  const handleSubmit = async (ev) => {
+  const handleSubmit = (ev) => {
     ev.preventDefault();
     if (!validate()) return;
+    const missing = form.brochurePdfUrl ? missingAiDetails(form) : [];
+    if (missing.length) setConfirmMissing(missing);
+    else save();
+  };
+
+  const save = async () => {
+    setConfirmMissing(null);
 
     const hasUploadedPdf = Boolean(String(form.brochurePdfUrl || '').trim());
     let finalDays = (form.itineraryDays || []).filter((d) => String(d?.title || '').trim() || String(d?.description || '').trim());
@@ -459,7 +487,7 @@ export default function QuotationFormModal({ open, onClose, onSaved, quotation, 
       hasUploadedPdf &&
       form.sharePreference === 'uploaded_pdf' &&
       finalDays.length === 1 &&
-      finalDays[0].title === 'Day 1: Arrival & Exploration' &&
+      finalDays[0].title === PLACEHOLDER_DAY_TITLE &&
       !String(finalDays[0].description || '').trim()
     ) {
       finalDays = [];
@@ -517,6 +545,7 @@ export default function QuotationFormModal({ open, onClose, onSaved, quotation, 
 
   const brochureBusy = uploadingBrochure || parsingItineraryPdf;
   const hasBrochure = Boolean(form.brochurePdfUrl);
+  const aiCannotAnswer = missingAiDetails(form);
   const canSyncSavedPdf = Boolean(
     !isAiLocked && isEdit && hasBrochure && form.brochurePdfUrl === quotation?.brochurePdfUrl
   );
@@ -581,6 +610,15 @@ export default function QuotationFormModal({ open, onClose, onSaved, quotation, 
                   </span>
                 )}
               </div>
+
+              {!atBrochureQuota && (
+                <PdfReadChoice
+                  readWithAi={!isAiLocked && autoExtractOnUpload}
+                  onChange={setAutoExtractOnUpload}
+                  aiLocked={isAiLocked}
+                  disabled={brochureBusy}
+                />
+              )}
 
               {hasBrochure ? (
                 <div className="flex flex-wrap items-center justify-between gap-2.5 p-3 rounded-xl bg-white border border-teal-200">
@@ -663,21 +701,13 @@ export default function QuotationFormModal({ open, onClose, onSaved, quotation, 
                       onChange={handleItineraryPdfUpload}
                     />
                   </label>
-
-                  {!isAiLocked && (
-                    <label className="flex items-center gap-2 text-[11px] text-slate-600 cursor-pointer select-none pl-0.5">
-                      <input
-                        type="checkbox"
-                        checked={autoExtractOnUpload}
-                        onChange={(e) => setAutoExtractOnUpload(e.target.checked)}
-                        className="rounded border-slate-300 text-violet-600 focus:ring-violet-500"
-                      />
-                      <span>
-                        Auto-fill Trip Name, Price & Days from uploaded PDF using AI <AiCostTag feature="itinerary_pdf" className="font-semibold text-violet-700" />
-                      </span>
-                    </label>
-                  )}
                 </div>
+              )}
+
+              {hasBrochure && !brochureBusy && aiCannotAnswer.length > 0 && (
+                <p role="status" className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900 leading-relaxed">
+                  AI cannot answer customers about <strong>{joinDetails(aiCannotAnswer)}</strong> yet. It reads only what is filled below, not the PDF.
+                </p>
               )}
 
               {/* Share Preference Selector */}
@@ -760,6 +790,12 @@ export default function QuotationFormModal({ open, onClose, onSaved, quotation, 
               {showAiBuilder ? 'Close' : 'Use AI'}
             </button>
           </div>
+
+          {showAiBuilder && (
+            <p className="mt-2 text-[11px] text-slate-600">
+              Prefer to write it yourself? Fill the form below for 0 credits. AI answers customers the same way in both cases.
+            </p>
+          )}
 
           {showAiBuilder && (
             isAiLocked ? (
@@ -1149,7 +1185,7 @@ export default function QuotationFormModal({ open, onClose, onSaved, quotation, 
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() => setForm({ ...form, departureDays: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] })}
+                      onClick={() => chooseDepartureDays(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'])}
                       className="text-[10px] font-bold text-brand-600 hover:underline px-1.5 py-0.5 rounded cursor-pointer"
                     >
                       Daily (All 7)
@@ -1157,7 +1193,7 @@ export default function QuotationFormModal({ open, onClose, onSaved, quotation, 
                     <span className="text-slate-300">|</span>
                     <button
                       type="button"
-                      onClick={() => setForm({ ...form, departureDays: ['Fri', 'Sat'] })}
+                      onClick={() => chooseDepartureDays(['Fri', 'Sat'])}
                       className="text-[10px] font-bold text-slate-600 hover:underline px-1.5 py-0.5 rounded cursor-pointer"
                     >
                       Weekends (Fri-Sat)
@@ -1165,7 +1201,7 @@ export default function QuotationFormModal({ open, onClose, onSaved, quotation, 
                     <span className="text-slate-300">|</span>
                     <button
                       type="button"
-                      onClick={() => setForm({ ...form, departureDays: [] })}
+                      onClick={() => chooseDepartureDays([])}
                       className="text-[10px] font-medium text-slate-400 hover:text-rose-600 px-1 py-0.5 rounded cursor-pointer"
                     >
                       Clear
@@ -1186,7 +1222,7 @@ export default function QuotationFormModal({ open, onClose, onSaved, quotation, 
                           const updated = days.includes(day)
                             ? days.filter((d) => d !== day)
                             : [...days, day];
-                          setForm({ ...form, departureDays: updated });
+                          chooseDepartureDays(updated);
                         }}
                         className={`h-9 rounded-xl text-xs font-bold transition flex items-center justify-center cursor-pointer border ${
                           isSelected
@@ -1415,6 +1451,16 @@ export default function QuotationFormModal({ open, onClose, onSaved, quotation, 
           </div>
         </div>
       </form>
+      <ConfirmDialog
+        open={Boolean(confirmMissing)}
+        onClose={() => setConfirmMissing(null)}
+        onConfirm={save}
+        danger={false}
+        title="Some details are empty"
+        message={`Empty: ${joinDetails(confirmMissing || [])}.\n\nAI can send this PDF, but it cannot answer customers about these. It will pass those chats to your team.`}
+        confirmText="Save anyway"
+        cancelText="Go back and fill"
+      />
     </Drawer>
   );
 }

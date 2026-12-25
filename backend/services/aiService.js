@@ -604,7 +604,8 @@ function formatPackagesForPrompt(itineraries, {
 
     const isActive = state?.activeTrip === nameOf(it);
     const sameTrip = itineraries.filter((other) => nameOf(other) === nameOf(it));
-    parts.push(`Next departures: ${isActive ? state.departures : replyState.departuresText(sameTrip, currentDate)}`);
+    const departures = isActive ? state.departures : replyState.departuresText(sameTrip, currentDate);
+    if (departures) parts.push(`Next departures: ${departures}`);
 
     const types = it.trip_types || it.tripTypes;
     if (Array.isArray(types) && types.length > 0) {
@@ -760,13 +761,13 @@ STEP 1. UNDERSTAND (silently, never write this out)
 - Note which details you already have for the active trip: trip, number of members, travel date, pickup city, tour format.
 - Short answers together: "Manali 4 Sunday Delhi" means trip Manali, 4 members, date Sunday, pickup Delhi. A number on its own is the number of members.
 - A detail given in any earlier customer message for the SAME trip still counts. Look for it again in every customer message.
-- Date and pickup: STATE already says "(matches)" or "(does NOT match)" next to each. Trust it. If STATE says the date is not clear, ask for the exact date.
+- Date and pickup: STATE already says "(matches)", "(does NOT match)" or "(noted, the team checks it)" next to each. Trust it. A noted date or pickup is not a problem: collect it like any other detail, but never promise it is possible. If STATE says the date is not clear, ask for the exact date.
 - If the customer now accepts a date or pickup they refused before, accept it.
 
 STEP 2. USE ONLY THE FIRST CASE THAT FITS
 Write the reply for that one case only. Never join two cases. Words in <angle brackets> are blanks: fill them from DATA and never write the brackets.
 
-CASE A. Discount, payment, refund, complaint, custom plan, a call or a real person, or a question DATA cannot answer.
+CASE A. Discount, payment, refund, complaint, custom plan, a call or a real person, or a question DATA cannot answer. This includes any question about what STATE lists under "Only the team knows".
 Do not say yes or no and do not explain. Reply only: "Let me check this and get back to you shortly." [FALLBACK_HUMAN_NEEDED]
 
 CASE K. STATE says "Booked: YES" and the message is about that booking (or is only a greeting or thanks).
@@ -810,7 +811,7 @@ CASE F. STATE lists something under "Still missing".
 - If STATE says "Trip shared: NO", share this trip once:
 *<trip>*
 • *Price:* <price per person, with pickup city>
-• *Departures:* <next dates or days>
+• *Departures:* <next dates or days> (leave out any line DATA has no value for)
   and add its itinerary tag or link.
 - Then ask for all missing details together:
 Please share:
