@@ -1338,6 +1338,7 @@ async function processInboundMessage(tenantId, { senderJid, altJid = null, sende
             });
           } catch (e) {}
         }
+        await sendAiItineraryPdf(tenantId, { chat, phone: senderPhone, quotationId: replyData.sendPdfQuotationId });
         await sock.sendPresenceUpdate('paused', senderJid).catch(() => {});
         await whatsappWebRepository.flagChatForHuman(chat.id, 'AI escalated: needs a human');
         logger.warn({ tenantId, senderPhone, chatId: chat.id }, 'AI escalated this chat to a human');
@@ -1386,29 +1387,7 @@ async function processInboundMessage(tenantId, { senderJid, altJid = null, sende
           });
         } catch (e) {}
 
-        if (replyData.sendPdfQuotationId) {
-          try {
-            await new Promise((resolve) => setTimeout(resolve, 900));
-            const pdfRes = await require('./whatsappSendService').sendQuotationPdf(tenantId, {
-              chat,
-              quotationId: replyData.sendPdfQuotationId,
-              sender: 'ai_bot',
-              caption: '',
-            });
-            if (pdfRes?.message) {
-              const websocketService = require('./websocketService');
-              websocketService.broadcastToTenant(tenantId, {
-                type: 'WHATSAPP_MESSAGE_RECEIVED',
-                chatId: chat.id,
-                phone: senderPhone,
-                customerName: chat.customer_name || 'Customer',
-                message: pdfRes.message,
-              });
-            }
-          } catch (pdfErr) {
-            logger.warn({ err: pdfErr.message, tenantId, chatId: chat.id, quotationId: replyData.sendPdfQuotationId }, 'AI itinerary PDF auto-send failed');
-          }
-        }
+        await sendAiItineraryPdf(tenantId, { chat, phone: senderPhone, quotationId: replyData.sendPdfQuotationId });
 
         await sock.sendPresenceUpdate('paused', senderJid).catch(() => {});
       } else {
@@ -1479,6 +1458,31 @@ function queueLeadAutoFill(tenantId, senderPhone, messageText, { coveredByReply 
   next.finally(() => {
     if (autoFillChains.get(key) === next) autoFillChains.delete(key);
   });
+}
+
+/** Sends the itinerary PDF an AI reply asked for. Never throws: the text already went out. */
+async function sendAiItineraryPdf(tenantId, { chat, phone, quotationId }) {
+  if (!quotationId) return;
+  try {
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    const pdfRes = await require('./whatsappSendService').sendQuotationPdf(tenantId, {
+      chat,
+      quotationId,
+      sender: 'ai_bot',
+      caption: '',
+    });
+    if (pdfRes?.message) {
+      require('./websocketService').broadcastToTenant(tenantId, {
+        type: 'WHATSAPP_MESSAGE_RECEIVED',
+        chatId: chat.id,
+        phone,
+        customerName: chat.customer_name || 'Customer',
+        message: pdfRes.message,
+      });
+    }
+  } catch (pdfErr) {
+    logger.warn({ err: pdfErr.message, tenantId, chatId: chat.id, quotationId }, 'AI itinerary PDF auto-send failed');
+  }
 }
 
 /**
@@ -2099,6 +2103,7 @@ async function sendAiCatchUpMessage(tenantId, chatId) {
         });
         await whatsappWebRepository.recordAiReplyOnChat(chatId, replyData.reply);
       }
+      await sendAiItineraryPdf(tenantId, { chat, phone: chat.phone, quotationId: replyData.sendPdfQuotationId });
       await whatsappWebRepository.flagChatForHuman(chatId, 'AI escalated: needs a human');
       logger.warn({ tenantId, chatId }, 'AI declined takeover and escalated back to a human');
       try {
@@ -2144,19 +2149,7 @@ async function sendAiCatchUpMessage(tenantId, chatId) {
     });
     await whatsappWebRepository.recordAiReplyOnChat(chatId, replyData.reply);
 
-    if (replyData.sendPdfQuotationId) {
-      try {
-        await new Promise((resolve) => setTimeout(resolve, 900));
-        await require('./whatsappSendService').sendQuotationPdf(tenantId, {
-          chat,
-          quotationId: replyData.sendPdfQuotationId,
-          sender: 'ai_bot',
-          caption: '',
-        });
-      } catch (pdfErr) {
-        logger.warn({ err: pdfErr.message, tenantId, chatId, quotationId: replyData.sendPdfQuotationId }, 'Catch-up AI itinerary PDF auto-send failed');
-      }
-    }
+    await sendAiItineraryPdf(tenantId, { chat, phone: chat.phone, quotationId: replyData.sendPdfQuotationId });
 
     logger.info({ tenantId, chatId }, 'AI autopilot sent a catch-up reply on takeover');
     return { sent: true, reply: replyData.reply };

@@ -38,8 +38,14 @@ describe('WhatsApp AI handoff parser', () => {
     expect(aiPolicy.parseAiDirectives('Transferring [SEND_ITINERARY_PDF:uuid-1] [FALLBACK_HUMAN_NEEDED]')).toEqual({
       reply: 'Transferring',
       needsHuman: true,
-      sendPdfQuotationId: null,
+      sendPdfQuotationId: 'uuid-1',
     });
+  });
+
+  it('never lets a misspelt or cut-off tag reach the customer', () => {
+    expect(aiPolicy.parseAiDirectives('One moment. [FALLBACK_HUMAN')).toMatchObject({ reply: 'One moment.', needsHuman: true });
+    expect(aiPolicy.parseAiDirectives('Here it is. [SEND_ITINERARY_PDF:abc-1')).toMatchObject({ reply: 'Here it is.', needsHuman: false });
+    expect(aiPolicy.parseAiDirectives('***Harshil*** is open')).toMatchObject({ needsHuman: false });
   });
 });
 
@@ -110,10 +116,16 @@ describe('AI prompt & package grounding', () => {
     expect(prompt).toContain('Travellers=4');
     expect(prompt).toContain('Departure Date=2026-12-18');
     expect(prompt).toContain('Departures: Every Fri');
-    expect(prompt).not.toContain('Daily Rishikesh Rafting');
+    // The other trip is offered by name only; its details stay out.
+    expect(prompt).toContain('ALL TRIPS WE OFFER: Chopta Tungnath Trek, Daily Rishikesh Rafting');
+    expect(prompt).not.toContain('Fixed Group Batch Date');
+    expect(prompt).toContain('Next departures: Fri 11 Dec 2026, Fri 18 Dec 2026, Fri 25 Dec 2026');
+    expect(prompt).toContain('Travel date: Fri 18 Dec 2026 (matches)');
+    expect(prompt).toContain('Pickup: Delhi (matches)');
+    expect(prompt).toContain('Still missing: group or private tour');
     expect(prompt).toContain('Fixed Group Batch & Customized Private');
     expect(prompt).toContain('Exclusions: Personal expenses');
-    expect(prompt).toContain('2-4 short lines');
+    expect(prompt).toContain('At most 10 short lines');
     expect(prompt).toContain('[FALLBACK_HUMAN_NEEDED]');
   });
 
@@ -137,10 +149,10 @@ describe('AI prompt & package grounding', () => {
       currentDate: '2026-12-05',
     });
 
-    expect(prompt).toContain('TRIPS WE OFFER');
+    expect(prompt).toContain('ALL TRIPS WE OFFER');
     expect(prompt).toContain('Chopta Tungnath Trek, Spiti Valley');
     expect(prompt).not.toContain('Secret Tent');
-    expect(prompt).toContain('Is First Message Ever: NO');
+    expect(prompt).toContain('First message ever: NO');
   });
 });
 

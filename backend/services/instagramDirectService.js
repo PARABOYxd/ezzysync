@@ -620,12 +620,16 @@ async function pollInbox(tenantId) {
         const aiReplyResult = await aiService.generateWhatsappReply(
           tenantId,
           { phone: `IG_${handle}`, message: text },
-          { onHistoryError: (histErr) => logger.warn({ err: histErr }, 'Error loading history for IG DM') }
+          {
+            // Instagram replies are text only, so an itinerary goes as a link.
+            canSendPdf: false,
+            onHistoryError: (histErr) => logger.warn({ err: histErr }, 'Error loading history for IG DM'),
+          }
         );
 
-        const replyText = (aiReplyResult?.reply || '').trim();
+        const { reply: replyText, needsHuman } = require('./whatsappAiPolicy').parseAiDirectives(aiReplyResult?.reply);
 
-        if (!replyText || replyText.includes('[FALLBACK_HUMAN_NEEDED]')) {
+        if (!replyText || needsHuman) {
           // Nothing is sent on a handoff. The old code posted a canned "our
           // team will reply shortly" here, which is exactly the reassurance a
           // customer should get from a person, not a bot that just gave up.

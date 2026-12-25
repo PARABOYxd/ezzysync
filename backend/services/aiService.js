@@ -2,6 +2,7 @@ const axios = require('axios');
 const env = require('../config/env');
 const bookingService = require('./bookingService');
 const settingsService = require('./settingsService');
+const replyState = require('./whatsappReplyState');
 const logger = require('../utils/logger');
 
 const PRIMARY_GEMINI_MODEL = env.gemini.model;
@@ -114,7 +115,8 @@ const GEMINI_RETRY_BASE_MS = 1000;
 const GEMINI_MAX_RETRY_DELAY_MS = 8000;
 
 const WHATSAPP_REPLY_CONFIG = {
-  maxOutputTokens: 280,
+  // Ten short lines plus a PDF tag; at 280 the tag itself could be cut in half.
+  maxOutputTokens: 400,
   temperature: 0.35,
   thinkingConfig: { thinkingBudget: 0 },
 };
@@ -521,16 +523,43 @@ function formatInrAmount(val) {
   return num.toLocaleString('en-IN', { maximumFractionDigits: 0 });
 }
 
-function formatPackagesForPrompt(itineraries, { maxPackages = 4, maxDays = 8, focusQuery = '', matchedOnly = false } = {}) {
+/** The one thing to send when a trip's itinerary is shared: a PDF tag, a link, or null. */
+function itineraryShareFor(it, { canSendPdf = true } = {}) {
+  const hasUploadedPdf = Boolean(String(it.brochure_pdf_url || '').trim());
+  const sharePref = it.share_preference || (hasUploadedPdf ? 'uploaded_pdf' : 'crm_link');
+  const sendsPdf = it.id && ((sharePref === 'uploaded_pdf' && hasUploadedPdf) || sharePref === 'crm_pdf');
+  if (sendsPdf && canSendPdf) return `[SEND_ITINERARY_PDF:${it.id}]`;
+  return it.previewUrl || null;
+}
+
+/** A group batch has no itinerary of its own, so it shares its trip's. */
+function itineraryShareForTitle(itineraries, title, options) {
+  for (const it of itineraries || []) {
+    if ((it.trip_name || it.name) !== title) continue;
+    const share = itineraryShareFor(it, options);
+    if (share) return share;
+  }
+  return null;
+}
+
+function formatPackagesForPrompt(itineraries, {
+  maxPackages = 4, maxDays = 8, focusQuery = '', matchedOnly = false,
+  state = null, canSendPdf = true, currentDate = replyState.storedDateToIso(new Date()),
+} = {}) {
   if (!itineraries || itineraries.length === 0) return '';
 
-  const matched = scorePackageMatches(itineraries, focusQuery);
+  // The trips the customer is on come first; a typo in the chat must not hide them.
+  const nameOf = (it) => it.trip_name || it.name;
+  const pinned = new Set([state?.activeTrip, ...(state?.unclearTrips || [])].filter(Boolean));
+  const matched = Array.from(new Set([
+    ...itineraries.filter((it) => pinned.has(nameOf(it))),
+    ...scorePackageMatches(itineraries, focusQuery),
+  ]));
   const usingStageOne = matchedOnly && matched.length === 0;
 
-  if (usingStageOne) {
-    const titles = Array.from(new Set(itineraries.map((i) => i.trip_name || i.name).filter(Boolean)));
-    return `TRIPS WE OFFER (ask which trip they want naturally without saying "listed" or "system"; hand off if they ask for another destination):\n${titles.slice(0, 20).join(', ')}\n\n`;
-  }
+  const titles = Array.from(new Set(itineraries.map(nameOf).filter(Boolean)));
+  const allTrips = `ALL TRIPS WE OFFER: ${titles.slice(0, 20).join(', ')}\n\n`;
+  if (usingStageOne) return allTrips;
 
   const list = matched.length > 0 ? matched : itineraries;
   const lines = list.slice(0, maxPackages).map((it, idx) => {
@@ -546,7 +575,8 @@ function formatPackagesForPrompt(itineraries, { maxPackages = 4, maxDays = 8, fo
     parts.push(priceStr ? `Base Price: ₹${priceStr}` : 'Price: on request');
 
     if (it.departure_date) {
-      const dateStr = new Date(it.departure_date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+      const iso = replyState.storedDateToIso(it.departure_date);
+      const dateStr = iso ? replyState.formatDate(iso) : String(it.departure_date);
       const totalSeats = Number(it.total_capacity || 0);
       const bookedSeats = Number(it.confirmed_seats || 0);
       const seatInfo = totalSeats > 0 ? ` (${Math.max(0, totalSeats - bookedSeats)} seats open)` : '';
@@ -571,6 +601,10 @@ function formatPackagesForPrompt(itineraries, { maxPackages = 4, maxDays = 8, fo
     if (Array.isArray(depDays) && depDays.length > 0) {
       parts.push(depDays.length === 7 ? 'Departures: Daily (All 7 days)' : `Departures: Every ${depDays.join(', ')}`);
     }
+
+    const isActive = state?.activeTrip === nameOf(it);
+    const sameTrip = itineraries.filter((other) => nameOf(other) === nameOf(it));
+    parts.push(`Next departures: ${isActive ? state.departures : replyState.departuresText(sameTrip, currentDate)}`);
 
     const types = it.trip_types || it.tripTypes;
     if (Array.isArray(types) && types.length > 0) {
@@ -617,25 +651,11 @@ function formatPackagesForPrompt(itineraries, { maxPackages = 4, maxDays = 8, fo
       if (secSummary) parts.push(secSummary);
     }
 
-    const hasUploadedPdf = Boolean(String(it.brochure_pdf_url || '').trim());
-    const sharePref = it.share_preference || (hasUploadedPdf ? 'uploaded_pdf' : 'crm_link');
-    const wantsPdfAutoSend =
-      it.id &&
-      ((sharePref === 'uploaded_pdf' && hasUploadedPdf) || sharePref === 'crm_pdf');
-
-    if (hasUploadedPdf && days.length === 0) {
-      parts.push(`Brochure PDF: ${it.brochure_pdf_name || `${it.trip_name || it.name}.pdf`} (ready to send as PDF)`);
-    }
-
-    if (wantsPdfAutoSend) {
-      parts.push(`PdfShareTag: [SEND_ITINERARY_PDF:${it.id}] (Share as PDF brochure — append [SEND_ITINERARY_PDF:${it.id}] at the END of your reply the first time you share this package)`);
-    } else if (it.previewUrl) {
-      parts.push(`Itinerary Link: ${it.previewUrl}`);
-    }
+    parts.push(`Itinerary: ${itineraryShareFor(it, { canSendPdf }) || itineraryShareForTitle(itineraries, nameOf(it), { canSendPdf }) || 'NOT AVAILABLE'}`);
     return parts.join(' | ');
   });
 
-  return `MATCHING PACKAGES & BATCHES (ONLY source of trip facts):\n${lines.join('\n')}\n\n`;
+  return `MATCHING PACKAGES & BATCHES (ONLY source of trip facts):\n${lines.join('\n')}\n\n${allTrips}`;
 }
 
 /**
@@ -670,6 +690,10 @@ async function loadChatContext(tenantId, phone) {
   return { booking, lead };
 }
 
+// STATE is read from a longer stretch of chat than the model is shown.
+const PROMPT_HISTORY_MESSAGES = 10;
+const STATE_HISTORY_MESSAGES = 40;
+
 function buildWhatsappReplyPrompt({
   booking,
   lead,
@@ -680,8 +704,10 @@ function buildWhatsappReplyPrompt({
   message,
   companyName = 'our agency',
   currentDate = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }),
+  canSendPdf = true,
+  state = replyState.buildReplyState({ booking, lead, itineraries, chatHistory, message, currentDate }),
 }) {
-  let context = `Today: ${currentDate}\n`;
+  let context = `Today: ${replyState.formatDate(currentDate)}. Tomorrow: ${replyState.formatDate(replyState.addDays(currentDate, 1))}.\n`;
 
   if (booking) {
     context += `BOOKING: Name=${booking.customerName}, Trip=${booking.trip}, Date=${booking.departure}, Pax=${booking.members}, Total=₹${booking.totalAmount}, Paid=₹${booking.paid}, Pending=₹${booking.remaining}, Pickup=${booking.pickup || 'none'}, Status=${booking.travelStatus}/${booking.paymentStatus}, Notes=${booking.notes || 'none'}, FollowUps=${followUpHistory}\n`;
@@ -697,7 +723,7 @@ function buildWhatsappReplyPrompt({
   const recentText = (chatHistory || []).slice(-4).map((m) => m.message_text || '').join(' ');
   const focusQuery = `${lead?.interest || ''} ${lead?.notes || ''} ${booking?.trip || ''} ${recentText} ${message || ''}`;
   if (itineraries && itineraries.length > 0) {
-    context += `\n${formatPackagesForPrompt(itineraries, { focusQuery, matchedOnly: true })}`;
+    context += `\n${formatPackagesForPrompt(itineraries, { focusQuery, matchedOnly: true, state, canSendPdf, currentDate })}`;
   } else {
     context += `\nNo active packages listed.\n\n`;
   }
@@ -708,6 +734,7 @@ function buildWhatsappReplyPrompt({
   const historyContext = chatHistory && chatHistory.length > 0
     ? `CHAT HISTORY (oldest -> newest):\n` +
       chatHistory
+        .slice(-PROMPT_HISTORY_MESSAGES)
         .map((m) => {
           const who = m.direction === 'inbound' ? 'Customer' : m.sender === 'ai_bot' ? 'AI' : 'Agent';
           return `[${who}]: ${String(m.message_text || '').replace(/\s+/g, ' ').slice(0, 260)}`;
@@ -715,30 +742,93 @@ function buildWhatsappReplyPrompt({
         .join('\n') + '\n'
     : 'CHAT HISTORY: empty (first message)\n';
 
-  return `You are a helpful human travel advisor at ${companyName} on WhatsApp.
-GOAL: Reply briefly (2-4 short lines max), collect basic trip details, share real package details, then hand over to the team.
+  return `You are a helpful travel advisor at ${companyName}, chatting with a customer on WhatsApp.
+GOAL: Answer what the customer asked, share the right trip once, collect the missing details in one go, then hand over for booking.
 
-DATA:
-${context}${historyContext}Latest Customer Message: "${message}"
-Is First Message Ever: ${hasPriorHistory ? 'NO — continue naturally from history; NEVER repeat "Welcome" or repeat your last reply' : 'YES — start with "Welcome to ' + companyName + '! Thanks for reaching out 🙂"'}
+DATA (the only facts you may use):
+${context}${historyContext.trimEnd()}
 
-STRICT RULES:
-1. TONE & FORMAT: Talk naturally like a real travel advisor — NEVER sound like a bot/system and NEVER say "system", "listed", "listed in our system", "database", "records", or "data provided". Use WhatsApp single *bold* ONLY (never double **bold**). Reply in clear English even if customer writes Hindi/Hinglish.
-2. NO HALLUCINATION: Use ONLY facts in DATA above. Never guess prices, pickup/drop cities, hotels, routes, dates, discounts, or custom details.
-3. BASIC DETAILS NEEDED (ask only missing ones concisely; NEVER re-ask what is already in LEAD or CHAT HISTORY, and NEVER repeat the exact previous AI reply):
-   - Trip / Destination (if they ask what trips you offer, name them naturally like "We offer Chopta, Manali..." — never say "listed in our system")
-   - No. of members
-   - Travel / Departure date
-   - Pickup & drop city
-   - Tour format (Group vs Private — ask ONLY if Trip Formats shows BOTH Group & Private)
-4. WHILE COLLECTING DETAILS: If the trip matches DATA, share real *Price*, *Schedule* (if present), and its itinerary once (include \`Itinerary Link\` if listed, OR append the exact \`[SEND_ITINERARY_PDF:...]\` tag at the very end of your reply if DATA shows \`PdfShareTag\` — never invent URLs or tags), then ask ONLY for the missing basic details. Do NOT say "team will confirm shortly" while still asking questions!
-5. HAND OVER TO HUMAN ([FALLBACK_HUMAN_NEEDED]):
-   Output a brief reply ending with [FALLBACK_HUMAN_NEEDED] ONLY when:
-   - ALL basic details (Trip, Members, Date, Pickup & Drop) are collected AND package price/itinerary have been shared -> send a short 2-line summary + "Connecting you with our travel team now to finalize your booking." [FALLBACK_HUMAN_NEEDED]
-   - Customer asks anything NOT in DATA (unlisted trip/pickup/drop, custom changes, discount, complaint/refund, payment/UPI, or asks for human) -> one short line ("Connecting you with our travel team right away to confirm these details.") [FALLBACK_HUMAN_NEEDED]
-   - Customer still hasn't shared basic details clearly after being asked.
+STATE (what is already known; trust it over CHAT HISTORY, but the latest message is always newer than STATE):
+${state.text}
 
-Output ONLY the WhatsApp reply text.`;
+Latest customer message: "${state.latest}"
+First message ever: ${hasPriorHistory ? 'NO, continue naturally and do not welcome them again' : `YES, start with "Welcome to ${companyName}! Thanks for reaching out 🙂"`}
+
+STEP 1. UNDERSTAND (silently, never write this out)
+- Read LEAD, CHAT HISTORY, STATE and the latest message together.
+- The active trip is in STATE. If the latest message names a different trip that is in DATA, that one becomes the active trip.
+- Note which details you already have for the active trip: trip, number of members, travel date, pickup city, tour format.
+- Short answers together: "Manali 4 Sunday Delhi" means trip Manali, 4 members, date Sunday, pickup Delhi. A number on its own is the number of members.
+- A detail given in any earlier customer message for the SAME trip still counts. Look for it again in every customer message.
+- Date and pickup: STATE already says "(matches)" or "(does NOT match)" next to each. Trust it. If STATE says the date is not clear, ask for the exact date.
+- If the customer now accepts a date or pickup they refused before, accept it.
+
+STEP 2. USE ONLY THE FIRST CASE THAT FITS
+Write the reply for that one case only. Never join two cases. Words in <angle brackets> are blanks: fill them from DATA and never write the brackets.
+
+CASE A. Discount, payment, refund, complaint, custom plan, a call or a real person, or a question DATA cannot answer.
+Do not say yes or no and do not explain. Reply only: "Let me check this and get back to you shortly." [FALLBACK_HUMAN_NEEDED]
+
+CASE K. STATE says "Booked: YES" and the message is about that booking (or is only a greeting or thanks).
+Answer from BOOKING in one or two short lines. If BOOKING does not have the answer, use CASE A.
+
+CASE H. The customer clearly wants two trips together, such as "Harshil and Chopta both".
+Ask only: "Would you like these as two separate trips, or one combined trip?" If they already said combined, it is a custom plan, so use CASE A.
+
+CASE B. You already offered the available date or pickup, and the customer refused or repeated their own choice (STATE shows "Already offered: YES").
+Do not offer it again. Reply only: "Let me check if we can arrange this and get back to you shortly." [FALLBACK_HUMAN_NEEDED]
+
+CASE C. The customer wants a trip that is not in DATA.
+- If DATA has no trips at all: if they have not named a destination, ask "Which destination are you looking for?". If they have, reply only: "Let me check this and get back to you shortly." [FALLBACK_HUMAN_NEEDED]
+- Else say you do not have it right now, list up to 3 trips from DATA as bullets, and ask which one they like.
+
+CASE D. The customer asks for the itinerary, PDF or brochure.
+1. "Itinerary" shows NOT AVAILABLE: do not say "Here is the itinerary". Reply only: "Let me arrange the itinerary and share it with you shortly." [FALLBACK_HUMAN_NEEDED]
+2. Otherwise write "Here is the itinerary for *<trip>*." and add the exact tag or link at the very end, even if it was sent before.
+3. If their date or pickup does not match, also add the CASE E lines and ask "Would this work for you?". If it matches, ask for the missing details instead.
+
+CASE E. STATE says "(does NOT match)" for the travel date or the pickup city.
+Never accept it and do not hand over yet. Check date and pickup separately, and write one line for each that does not match:
+"Sorry, *<trip>* does not leave on <their date>."
+"Pickup from <their city> is not available."
+Then:
+• *Next departures:* <dates>
+• *Pickup:* <cities with price per person>
+Ask: "Would this work for you?"
+
+CASE G. STATE says "Still missing: nothing" and nothing says "(does NOT match)".
+Never stop at the trip details here: the customer has given everything, so always confirm it. If they asked a question, answer it first in one line. Do not ask anything. Write this summary:
+• *Trip:* <trip>
+• *Members:* <number>
+• *Date:* <date>
+• *Pickup:* <city> (<price> per person)
+Then: "Checking seat availability, I will share the confirmation details shortly." [FALLBACK_HUMAN_NEEDED]
+If STATE says "Trip shared: NO", also add the itinerary tag or link at the very end.
+
+CASE F. STATE lists something under "Still missing".
+- If the customer asked a question, answer it first, in one or two lines.
+- If STATE says "Trip shared: NO", share this trip once:
+*<trip>*
+• *Price:* <price per person, with pickup city>
+• *Departures:* <next dates or days>
+  and add its itinerary tag or link.
+- Then ask for all missing details together:
+Please share:
+• <only the missing ones>
+
+STEP 3. CHECK BEFORE SENDING
+- Short lines and • bullets. No paragraphs. At most 10 short lines. Itinerary tags, links and PDF links do NOT count toward the line limit.
+- Simple English only, even if the customer writes in Hindi or Hinglish.
+- Single *bold* only, never **double**.
+- Every price, date, city and trip is copied from DATA. Never guess, and never calculate a total.
+- Do not mention hotels, meals or inclusions unless the customer asked.
+- Details you may ask for: trip, members, travel date, pickup and drop city, and group or private (only if DATA shows both). Never ask for budget or email. Never ask for the name.
+- Do not repeat your last reply. Do not send the itinerary again unless the customer asks.
+- Never mention a system, database, records, data, STATE or a list. Never say you are connecting them to a team.
+- Never bring up that you are a bot or an AI. If the customer asks, do not say you are human. Say only: "I am the assistant at ${companyName}, happy to help you with your trip." and continue.
+- Put tags and links at the very end, copied exactly. Never invent one.
+
+Output only the WhatsApp message.`;
 }
 
 /**
@@ -770,7 +860,7 @@ async function loadChatGrounding(tenantId, phone, { onHistoryError } = {}) {
 
   let chatHistory = [];
   try {
-    chatHistory = await aiContextRepository.getChatHistoryByPhone(tenantId, phone);
+    chatHistory = await aiContextRepository.getChatHistoryByPhone(tenantId, phone, STATE_HISTORY_MESSAGES);
   } catch (err) {
     if (onHistoryError) onHistoryError(err);
   }
@@ -791,7 +881,7 @@ async function loadChatGrounding(tenantId, phone, { onHistoryError } = {}) {
  * `onHistoryError` lets the caller log a non-fatal history lookup failure
  * without this service depending on the request logger.
  */
-async function generateWhatsappReply(tenantId, { phone, message }, { onHistoryError } = {}) {
+async function generateWhatsappReply(tenantId, { phone, message }, { onHistoryError, canSendPdf = true } = {}) {
   const { booking, lead, itineraries, chatHistory, companyName, currentDate } =
     await loadChatGrounding(tenantId, phone, { onHistoryError });
 
@@ -805,6 +895,7 @@ async function generateWhatsappReply(tenantId, { phone, message }, { onHistoryEr
     }
   }
 
+  const state = replyState.buildReplyState({ booking, lead, itineraries, chatHistory, message, currentDate });
   const prompt = buildWhatsappReplyPrompt({
     booking,
     lead,
@@ -815,8 +906,14 @@ async function generateWhatsappReply(tenantId, { phone, message }, { onHistoryEr
     message,
     companyName,
     currentDate,
+    canSendPdf,
+    state,
   });
-  const reply = await generateContent([{ text: prompt }], WHATSAPP_REPLY_CONFIG);
+  const written = await generateContent([{ text: prompt }], WHATSAPP_REPLY_CONFIG);
+  const reply = replyState.finalizeReply(written, state, {
+    itineraryFor: (title) => itineraryShareForTitle(itineraries, title, { canSendPdf }),
+    validTags: new Set(canSendPdf ? itineraries.map((it) => itineraryShareFor(it)).filter(Boolean).map((v) => v.toLowerCase()) : []),
+  });
 
   return { reply: reply || null, booking: booking || null, lead: lead || null };
 }
@@ -896,11 +993,7 @@ Keep it warm and casual. ${KEEP_FACTS}`,
   const text = await generateContent([{ text: `${base}
 
 ${task}` }], WHATSAPP_REPLY_CONFIG);
-  const formatted = String(text || '')
-    .replace(/\*\*([^*\n]+)\*\*/g, '*$1*')
-    .replace(/\[SEND_ITINERARY_PDF(?::[^\]]*)?\]/gi, '')
-    .replace(/\[FALLBACK_HUMAN_NEEDED\]/gi, '')
-    .trim();
+  const formatted = require('./whatsappAiPolicy').stripInternalTags(text);
   return { suggestion: formatted || null };
 }
 

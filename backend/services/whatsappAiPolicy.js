@@ -119,9 +119,12 @@ async function withReplyLock(chatId, work) {
 }
 
 const HUMAN_HANDOFF_MARKER = '[FALLBACK_HUMAN_NEEDED]';
-const DEFAULT_HANDOFF_MESSAGE = 'Connecting you with our travel team right away to confirm these details.';
+const DEFAULT_HANDOFF_MESSAGE = 'Let me check this and get back to you shortly.';
 const PDF_MARKER_RE = /\[SEND_ITINERARY_PDF:([^\]]+)\]/i;
-const PDF_MARKER_GLOBAL_RE = /\[SEND_ITINERARY_PDF(?::[^\]]*)?\]/gi;
+// Tolerant on purpose: a tag the model misspelt or that was cut off by the
+// output cap must still never reach the customer.
+const PDF_MARKER_GLOBAL_RE = /\[\s*SEND[_ ]ITINERARY[^\]\n]*(?:\]|$)/gim;
+const HANDOFF_MARKER_RE = /\[\s*FALLBACK[^\]\n]*(?:\]|$)/gim;
 
 /**
  * Normalises an AI reply that may contain the escalation marker or an itinerary
@@ -137,6 +140,11 @@ function stripItineraryPdfMarkers(text) {
   return formatForWhatsapp(String(text || '').replace(PDF_MARKER_GLOBAL_RE, ''));
 }
 
+/** Text safe to show anyone: every internal tag removed. */
+function stripInternalTags(text) {
+  return formatForWhatsapp(stripItineraryPdfMarkers(text).replace(HANDOFF_MARKER_RE, ''));
+}
+
 function parseAiDirectives(rawText) {
   const raw = String(rawText || '');
   const pdfMatch = raw.match(PDF_MARKER_RE);
@@ -144,9 +152,10 @@ function parseAiDirectives(rawText) {
 
   const text = stripItineraryPdfMarkers(raw);
   if (!text) return { reply: null, needsHuman: false, sendPdfQuotationId };
-  if (text.includes(HUMAN_HANDOFF_MARKER)) {
-    const cleaned = formatForWhatsapp(text.replace(/\[FALLBACK_HUMAN_NEEDED\]/g, ''));
-    return { reply: cleaned || DEFAULT_HANDOFF_MESSAGE, needsHuman: true, sendPdfQuotationId: null };
+  const cleaned = stripInternalTags(text);
+  if (text.search(HANDOFF_MARKER_RE) !== -1) {
+    // The itinerary still goes out: the handover reply may be the one sharing it.
+    return { reply: cleaned || DEFAULT_HANDOFF_MESSAGE, needsHuman: true, sendPdfQuotationId };
   }
   return { reply: text, needsHuman: false, sendPdfQuotationId };
 }
@@ -164,6 +173,7 @@ module.exports = {
   release,
   formatForWhatsapp,
   stripItineraryPdfMarkers,
+  stripInternalTags,
   parseAiDirectives,
   parseAiHandoff,
   HUMAN_HANDOFF_MARKER,
