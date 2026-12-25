@@ -574,6 +574,12 @@ async function listBookingsPaged(tenantId, params) {
   };
 }
 
+async function listBookingsForExport(tenantId, params = {}) {
+  await ensurePastBookingsCompleted(tenantId);
+  const rows = await bookingRepository.listBookingsForExport({ ...params, tenantId });
+  return rows.map(rowToBooking);
+}
+
 async function getFollowUps(tenantId, bookingIdText) {
   return bookingRepository.listFollowUps(tenantId, bookingIdText);
 }
@@ -1090,6 +1096,7 @@ module.exports = {
   dashboardStats,
   computeAmounts,
   listBookingsPaged,
+  listBookingsForExport,
   getFollowUps,
   addFollowUp,
   getPayments,

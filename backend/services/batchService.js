@@ -105,6 +105,8 @@ async function getBatchDetail(tenantId, batchId) {
     summary: {
       totalCapacity: batch.totalCapacity,
       confirmedSeats: batch.confirmedSeats,
+      confirmedBoys: batch.confirmedBoys,
+      confirmedGirls: batch.confirmedGirls,
       remainingSeats: Math.max(batch.totalCapacity - batch.confirmedSeats, 0),
       pipelineLeadsCount,
       pipelineSeats,

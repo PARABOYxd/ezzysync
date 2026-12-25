@@ -256,12 +256,12 @@ async function insertBooking(tenantId, bookingId, data, now, paid, totalAmount, 
        batch_id, cost_template_id, sharing_type,
        meal_plan, hotel_check_in, hotel_check_out, vehicle_type, driver_name, driver_phone,
        vehicle_number, pickup_time, pickup_location, drop_location, voucher_notes,
-       transports, hotels_stay
+       transports, hotels_stay, boys_count, girls_count
      ) VALUES (
        $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,FALSE,
        $22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,
        $36,$37,$38,$39,$40,$41,$42,$43,$44,$45,$46,
-       $47,$48
+       $47,$48,$49,$50
      )
      RETURNING *`,
     [
@@ -280,7 +280,9 @@ async function insertBooking(tenantId, bookingId, data, now, paid, totalAmount, 
       vehicleType, driverName, driverPhone,
       vehicleNumber, pickupTime, pickupLocation,
       dropLocation, voucherNotes,
-      JSON.stringify(transports), JSON.stringify(hotelsStay)
+      JSON.stringify(transports), JSON.stringify(hotelsStay),
+      Math.max(0, Number.parseInt(data.boysCount, 10) || 0),
+      Math.max(0, Number.parseInt(data.girlsCount, 10) || 0)
     ]
   );
   return rows[0];
@@ -328,7 +330,8 @@ async function updateBooking(tenantId, bookingId, merged, totalAmount, remaining
        meal_plan = $35, hotel_check_in = $36, hotel_check_out = $37, vehicle_type = $38,
        driver_name = $39, driver_phone = $40, vehicle_number = $41, pickup_time = $42,
        pickup_location = $43, drop_location = $44, voucher_notes = $45,
-       transports = $46, hotels_stay = $47, source_quotation_id = $48
+       transports = $46, hotels_stay = $47, source_quotation_id = $48,
+       boys_count = $49, girls_count = $50
      WHERE tenant_id = $24 AND booking_id = $25
      RETURNING *`,
     [
@@ -344,17 +347,17 @@ async function updateBooking(tenantId, bookingId, merged, totalAmount, remaining
       vehicleType, driverName, driverPhone,
       vehicleNumber, pickupTime, pickupLocation,
       dropLocation, voucherNotes,
-      JSON.stringify(transports), JSON.stringify(hotelsStay), merged.sourceQuotationId || null
+      JSON.stringify(transports), JSON.stringify(hotelsStay), merged.sourceQuotationId || null,
+      Math.max(0, Number.parseInt(merged.boysCount, 10) || 0),
+      Math.max(0, Number.parseInt(merged.girlsCount, 10) || 0)
     ]
   );
   return rows[0];
 }
 
-async function listBookingsPaged(params) {
+function buildBookingFilterClause(params) {
   const {
     tenantId,
-    page = 1,
-    limit = 10,
     search = '',
     status = '',
     trip = '',
@@ -364,14 +367,13 @@ async function listBookingsPaged(params) {
     departureTo = '',
     createdFrom = '',
     createdTo = '',
-    sort = 'newest',
-    includeDeleted = false
+    includeDeleted = false,
   } = params;
 
   const values = [tenantId];
   let paramIndex = 2;
 
-  let whereClauses = ['b.tenant_id = $1'];
+  const whereClauses = ['b.tenant_id = $1'];
 
   if (!includeDeleted) {
     whereClauses.push('b.deleted = FALSE');
@@ -442,14 +444,20 @@ async function listBookingsPaged(params) {
     whereClauses.push(`(${searchConditions.join(' AND ')})`);
   }
 
-  const whereSql = whereClauses.join(' AND ');
+  return { whereSql: whereClauses.join(' AND '), values, nextParamIndex: paramIndex };
+}
 
-  let orderSql = 'ORDER BY b.booking_timestamp DESC';
-  if (sort === 'oldest') {
-    orderSql = 'ORDER BY b.booking_timestamp ASC';
-  } else if (sort === 'departure_asc') {
-    orderSql = 'ORDER BY b.departure ASC';
-  }
+function bookingOrderSql(sort) {
+  if (sort === 'oldest') return 'ORDER BY b.booking_timestamp ASC';
+  if (sort === 'departure_asc') return 'ORDER BY b.departure ASC';
+  return 'ORDER BY b.booking_timestamp DESC';
+}
+
+async function listBookingsPaged(params) {
+  const { page = 1, limit = 10, sort = 'newest' } = params;
+  const { whereSql, values, nextParamIndex } = buildBookingFilterClause(params);
+  let paramIndex = nextParamIndex;
+  const orderSql = bookingOrderSql(sort);
 
   // Exact total matching count query
   const countRes = await query(`SELECT COUNT(*)::int as count FROM bookings b WHERE ${whereSql}`, values);
@@ -478,6 +486,26 @@ async function listBookingsPaged(params) {
     bookings: rows,
     totalCount,
   };
+}
+
+/**
+ * Returns every non-deleted booking matching active filters without pagination limits
+ * for CSV export.
+ */
+async function listBookingsForExport(params) {
+  const { sort = 'newest' } = params;
+  const { whereSql, values } = buildBookingFilterClause(params);
+  const orderSql = bookingOrderSql(sort);
+
+  const { rows } = await query(
+    `SELECT b.*, tb.name AS batch_name, tb.batch_id AS batch_custom_id
+     FROM bookings b
+     LEFT JOIN tour_batches tb ON b.batch_id = tb.id
+     WHERE ${whereSql}
+     ${orderSql}`,
+    values
+  );
+  return rows;
 }
 
 async function listFollowUps(tenantId, bookingIdText) {
@@ -777,6 +805,7 @@ module.exports = {
   insertBooking,
   updateBooking,
   listBookingsPaged,
+  listBookingsForExport,
   listFollowUps,
   insertFollowUp,
   getBookingBySourceQuotation,

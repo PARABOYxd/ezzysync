@@ -209,7 +209,7 @@ export default function BookingFilters({ filters, onChange, onExport }) {
           />
 
           <DateRangeField
-            label="Created"
+            label="Booked Date"
             from={filters.createdFrom}
             to={filters.createdTo}
             onFromChange={set('createdFrom')}

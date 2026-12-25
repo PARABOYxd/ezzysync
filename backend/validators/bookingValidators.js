@@ -65,10 +65,21 @@ const travellerCount = body('members')
   .custom((value) => Number.isInteger(Number(value)) && Number(value) >= 1)
   .withMessage('Travelers must be a whole number of at least 1.');
 
+const nonNegativeGenderCount = (field, label) =>
+  body(field)
+    .optional({ values: 'falsy' })
+    .custom((value) => {
+      const n = Number(value);
+      return Number.isInteger(n) && n >= 0 && n <= 500;
+    })
+    .withMessage(`${label} must be a whole number between 0 and 500.`);
+
 const createBookingValidators = [
   // Left out entirely means one person, as the booking form defaults to.
   body('members').default(1),
   travellerCount,
+  nonNegativeGenderCount('boysCount', 'Boys count'),
+  nonNegativeGenderCount('girlsCount', 'Girls count'),
   advancePaid,
   body('phone').custom(isValidPhone).withMessage('A valid phone number is required.'),
   requiredWhenBooked('customerName', 'Customer name is required when status is Booked or Completed.', { withDefault: true }),
@@ -91,6 +102,8 @@ const createBookingValidators = [
 
 const updateBookingValidators = [
   travellerCount,
+  nonNegativeGenderCount('boysCount', 'Boys count'),
+  nonNegativeGenderCount('girlsCount', 'Girls count'),
   requiredWhenBooked('customerName', 'Customer name is required when status is Booked or Completed.', { withDefault: false }),
   body('phone').optional().custom(isValidPhone).withMessage('A valid phone number is required.'),
   optionalEmail(),

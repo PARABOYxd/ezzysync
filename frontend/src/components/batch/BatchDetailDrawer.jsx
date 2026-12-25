@@ -228,7 +228,12 @@ export default function BatchDetailDrawer({ open, onClose, batchId, onChanged })
             <div className="flex flex-wrap gap-2">
               <MetaChip icon={MapPin}>{batch.tripName}</MetaChip>
               <MetaChip icon={Calendar}>{formatDate(batch.departureDate)}</MetaChip>
-              <MetaChip icon={Users}>Confirmed: {summary.confirmedSeats} / {summary.totalCapacity} seats</MetaChip>
+              <MetaChip icon={Users}>
+                Confirmed: {summary.confirmedSeats} / {summary.totalCapacity} seats
+                {(Number(summary.confirmedBoys || 0) > 0 || Number(summary.confirmedGirls || 0) > 0)
+                  ? ` (${summary.confirmedBoys || 0}B · ${summary.confirmedGirls || 0}G)`
+                  : ''}
+              </MetaChip>
               <MetaChip icon={Target}>Pipeline: {summary.pipelineLeadsCount ?? leads.length} leads ({summary.pipelineSeats ?? 0} pax)</MetaChip>
             </div>
             {batch.notes && <p className="text-sm text-[var(--text-secondary)]">{batch.notes}</p>}
@@ -344,7 +349,12 @@ export default function BatchDetailDrawer({ open, onClose, batchId, onChanged })
                     </div>
                     <div className="text-xs min-w-0 flex-1">
                       <p className="font-semibold text-[var(--text-primary)] truncate">{b.customerName}</p>
-                      <p className="text-[var(--text-secondary)] truncate">{b.phone} &middot; {b.members} pax</p>
+                      <p className="text-[var(--text-secondary)] truncate">
+                        {b.phone} &middot; {b.members} pax
+                        {(Number(b.boysCount || 0) > 0 || Number(b.girlsCount || 0) > 0)
+                          ? ` (${b.boysCount || 0}B · ${b.girlsCount || 0}G)`
+                          : ''}
+                      </p>
                       <div className="flex gap-1.5 mt-1.5">
                         <TravelStatusBadge status={b.travelStatus} />
                         <PaymentStatusBadge status={b.paymentStatus} />
