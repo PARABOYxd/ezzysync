@@ -133,6 +133,7 @@ const HANDOFF_MARKER_RE = /\[\s*FALLBACK[^\]\n]*(?:\]|$)/gim;
 function formatForWhatsapp(text) {
   return String(text || '')
     .replace(/\*\*([^*\n]+)\*\*/g, '*$1*')
+    .replace(/\n[ \t]*(?:\n[ \t]*){2,}/g, '\n\n')
     .trim();
 }
 

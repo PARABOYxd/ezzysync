@@ -80,7 +80,11 @@ describe('buildReplyState', () => {
   it('never calls a date or city wrong for a trip that has no schedule or pickups saved', () => {
     const s = stateOf([], 'Manali 2 tomorrow from Pune');
     expect(s).toMatchObject({ activeTrip: 'Delhi to Manali', dateMismatch: false, pickupMismatch: false, missing: [] });
-    expect(s.departures).toContain('not fixed');
+    // Nor does it call them right: only the agency can confirm.
+    expect(s.departures).toBeNull();
+    expect(s.text).toContain('Travel date: Sat 26 Dec 2026 (noted, the team checks it)');
+    expect(s.text).toContain('Pickup: Pune (noted, the team checks it)');
+    expect(s.text).toContain('Only the team knows: price, departure days, pickup cities, day plan');
   });
 
   it('counts a fixed batch as a departure only while it has seats', () => {
@@ -116,8 +120,25 @@ describe('finalizeReply', () => {
     expect(finalizeReply('*Trip* • Price: ₹1 • Date: Fri', stateOf([], 'hi'), opts)).toBe('*Trip*\n• Price: ₹1\n• Date: Fri');
   });
 
+  it('removes notes meant for the AI and labels with no value', () => {
+    expect(finalizeReply('• *Date:* Sun 10 Jan 2027 (noted, the team checks it)\n• *Itinerary:* \n• *Pickup:* Pune', stateOf([], 'hi'), opts))
+      .toBe('• *Date:* Sun 10 Jan 2027\n• *Pickup:* Pune');
+  });
+
   it('hands over instead of promising an itinerary that does not exist', () => {
     expect(finalizeReply('Here is the itinerary.', stateOf([], 'Chopta pdf'), opts)).toContain('[FALLBACK_HUMAN_NEEDED]');
+  });
+
+  it('lets a person answer what a PDF-only trip has no details for', () => {
+    const handover = 'Let me check this and get back to you shortly. [FALLBACK_HUMAN_NEEDED]';
+    expect(finalizeReply('Price is on request. How many people?', stateOf([], 'Manali ka price kya hai?'), opts)).toBe(handover);
+    expect(finalizeReply('Sorry, *Delhi to Manali* does not leave on 10 Jan.', stateOf([], 'Manali 2 on 10 Jan from Pune'), opts)).toBe(handover);
+    expect(finalizeReply('Yes, tomorrow works.', stateOf([cust('Manali')], 'Kal ja sakte hain kya?'), opts)).toBe(handover);
+    expect(finalizeReply('Day 2 is sightseeing.', stateOf([cust('Manali')], 'Day 2 mein kya hai?'), opts)).toBe(handover);
+    // Giving a date is not asking about one: details are still collected.
+    expect(finalizeReply('How many people?', stateOf([], 'Manali 10 January'), opts)).toBe('How many people?');
+    // A trip with a saved price is answered normally.
+    expect(finalizeReply('It is ₹6,500.', stateOf([], 'Harshil price?'), opts)).toBe('It is ₹6,500.');
   });
 
   it('adds the date and pickup problem when the itinerary reply left it out', () => {

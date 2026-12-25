@@ -161,7 +161,16 @@ export default function WhatsAppChat() {
 
   const [replyingTo, setReplyingTo] = useState(null);
   const [forwardTargets, setForwardTargets] = useState([]);
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQueryState] = useState('');
+  // The 10-second refresh and the socket handler outlive the render they were
+  // made in, so they read the search from here. Reading the state gave them the
+  // empty search the page opened with, and the list jumped back to all chats.
+  const searchQueryRef = useRef('');
+  const chatListReqRef = useRef({ sent: 0, shown: 0 });
+  const setSearchQuery = (value) => {
+    searchQueryRef.current = value;
+    setSearchQueryState(value);
+  };
 
   const activeDraftKey = selectedChat?.id
     ? String(selectedChat.id)
@@ -448,10 +457,15 @@ export default function WhatsAppChat() {
     }
   };
 
-  const loadChats = async (search = searchQuery, limitOverride = null) => {
+  const loadChats = async (limitOverride = null) => {
+    const search = searchQueryRef.current;
+    const reqNo = ++chatListReqRef.current.sent;
     try {
       const limit = limitOverride ?? chatLimitRef.current;
       const data = await whatsappWebService.listChats({ search, limit });
+      // A slower answer, for an older search or an older refresh, must not replace this one.
+      if (search !== searchQueryRef.current || reqNo < chatListReqRef.current.shown) return;
+      chatListReqRef.current.shown = reqNo;
       setChats(data.chats || []);
       setHasMoreChats(Boolean(data.hasMore));
     } catch {
@@ -465,7 +479,7 @@ export default function WhatsAppChat() {
     try {
       const nextLimit = Math.min(chatLimitRef.current + CHAT_PAGE_SIZE, 200);
       chatLimitRef.current = nextLimit;
-      await loadChats(searchQuery, nextLimit);
+      await loadChats(nextLimit);
     } finally {
       setLoadingMoreChats(false);
     }
@@ -505,6 +519,9 @@ export default function WhatsAppChat() {
   };
 
   const applyDraftSelection = (draftChat, windowInfo = null) => {
+    // A thread still loading for the previous chat must not take the screen back.
+    latestChatReqRef.current = `draft:${draftChat?.phone}`;
+    setLoadingThread(false);
     setSelectedChat(draftChat);
     setChatWindow(windowInfo || null);
     setMessages([]);
@@ -1204,7 +1221,7 @@ export default function WhatsAppChat() {
       toast.success(`Sent ${photoUrls.length} stay photo${photoUrls.length > 1 ? 's' : ''} to WhatsApp!`);
       setItineraryModalOpen(false);
       await loadChatMessages(chatId);
-      loadChats({ silent: true });
+      loadChats();
     } catch (err) {
       toast.error(err.response?.data?.message || 'Could not send stay photos.');
     }
@@ -1293,6 +1310,7 @@ export default function WhatsAppChat() {
         await loadChatMessages(res.chatId);
       } else if (res?.draftChat) {
         applyDraftSelection(res.draftChat, res.window);
+        loadChats(); // the search was cleared, so bring the full list back
       }
     } catch (err) {
       toast.error(err.response?.data?.message || 'Could not start new chat. Make sure WhatsApp is connected.');
@@ -1455,7 +1473,7 @@ export default function WhatsAppChat() {
             onSearchChange={(value) => {
               setSearchQuery(value);
               chatLimitRef.current = CHAT_PAGE_SIZE;
-              loadChats(value, CHAT_PAGE_SIZE);
+              loadChats(CHAT_PAGE_SIZE);
             }}
             sessionStatus={session.status}
             cloudApiConfigured={cloudApiConfigured}
