@@ -7,6 +7,8 @@ import {
   TRIAL_AI_CREDITS,
   PRICE_GST_NOTE,
   AI_CREDIT_COSTS,
+  AI_CHAT_NOTE,
+  PLAN_END_RULES,
   AI_WALLET_PACKS,
   TRIAL_PLAN_NAME,
   INCLUDED_FEATURES,
@@ -112,6 +114,7 @@ export default function Pricing({ crmUrl, index = "06", compact = false }) {
               <p className="mt-2 text-[15px] text-ink-600 max-w-2xl">
                 Your plan&apos;s monthly credits are used first and reset on the 1st of each month (IST); wallet credits are used after that. If AI credits run out, your CRM, leads, quotes and manual WhatsApp chats keep working.
               </p>
+              <p className="mt-2 text-[15px] text-ink-600 max-w-2xl">{AI_CHAT_NOTE}</p>
             </div>
           </div>
 
@@ -139,7 +142,7 @@ export default function Pricing({ crmUrl, index = "06", compact = false }) {
                     </span>
                     {pack.popular && (
                       <span className="t-label rounded-full bg-accent text-ink-900 px-2.5 py-0.5 text-[11px]">
-                        Best value
+                        Recommended
                       </span>
                     )}
                   </div>
@@ -154,6 +157,21 @@ export default function Pricing({ crmUrl, index = "06", compact = false }) {
               </div>
             ))}
           </div>
+        </div>
+
+        <div className="mt-6 rounded-[var(--radius-panel)] border border-line bg-paper-100 p-5 sm:p-8">
+          <p className="t-label text-ink-600">When a plan or trial ends</p>
+          <h3 className="mt-2 font-display text-[clamp(22px,2vw,30px)] tracking-[-0.03em] leading-tight text-ink-900">
+            Your data stays safe, and nothing is charged automatically.
+          </h3>
+          <dl className="mt-5 grid grid-cols-1 lg:grid-cols-3 gap-x-8 border-t border-line">
+            {PLAN_END_RULES.map((r) => (
+              <div key={r.when} className="py-4 border-b border-line">
+                <dt className="text-[15px] font-medium text-ink-900">{r.when}</dt>
+                <dd className="mt-1 text-[14px] text-ink-600 leading-relaxed">{r.what}</dd>
+              </div>
+            ))}
+          </dl>
         </div>
 
         <p className="mt-8 text-[14px] text-ink-600 measure">

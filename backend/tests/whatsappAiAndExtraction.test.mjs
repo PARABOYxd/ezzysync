@@ -15,8 +15,9 @@ describe('WhatsApp AI handoff parser', () => {
       reply: 'Connecting you with our team.',
       needsHuman: true,
     });
+    // The tag alone hands over silently.
     expect(aiPolicy.parseAiHandoff('[FALLBACK_HUMAN_NEEDED]')).toEqual({
-      reply: aiPolicy.DEFAULT_HANDOFF_MESSAGE,
+      reply: null,
       needsHuman: true,
     });
   });
@@ -38,8 +39,14 @@ describe('WhatsApp AI handoff parser', () => {
     expect(aiPolicy.parseAiDirectives('Transferring [SEND_ITINERARY_PDF:uuid-1] [FALLBACK_HUMAN_NEEDED]')).toEqual({
       reply: 'Transferring',
       needsHuman: true,
-      sendPdfQuotationId: null,
+      sendPdfQuotationId: 'uuid-1',
     });
+  });
+
+  it('never lets a misspelt or cut-off tag reach the customer', () => {
+    expect(aiPolicy.parseAiDirectives('One moment. [FALLBACK_HUMAN')).toMatchObject({ reply: 'One moment.', needsHuman: true });
+    expect(aiPolicy.parseAiDirectives('Here it is. [SEND_ITINERARY_PDF:abc-1')).toMatchObject({ reply: 'Here it is.', needsHuman: false });
+    expect(aiPolicy.parseAiDirectives('***Harshil*** is open')).toMatchObject({ needsHuman: false });
   });
 });
 
@@ -110,11 +117,13 @@ describe('AI prompt & package grounding', () => {
     expect(prompt).toContain('Travellers=4');
     expect(prompt).toContain('Departure Date=2026-12-18');
     expect(prompt).toContain('Departures: Every Fri');
-    expect(prompt).not.toContain('Daily Rishikesh Rafting');
+    // The other trip is named, but none of its details are given.
+    expect(prompt).toContain('OTHER TRIPS WE OFFER');
+    expect(prompt).not.toContain('Base Price: ₹1,500');
     expect(prompt).toContain('Fixed Group Batch & Customized Private');
     expect(prompt).toContain('Exclusions: Personal expenses');
-    expect(prompt).toContain('2-4 short lines');
-    expect(prompt).toContain('[FALLBACK_HUMAN_NEEDED]');
+    expect(prompt).toContain('collect the missing basic details in one go');
+    expect(prompt).toContain('NO HALLUCINATION');
   });
 
   it('uses Stage 1 names-only when no trip matches and marks returning Hi as NOT first message', () => {

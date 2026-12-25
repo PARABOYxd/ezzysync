@@ -22,6 +22,7 @@ const QRCode = require('qrcode');
 const env = require('../config/env');
 const whatsappWebRepository = require('../repositories/whatsappWebRepository');
 const logger = require('../utils/logger');
+const { withKeyedLock, phoneLockKey } = require('../utils/keyedLock');
 const aiService = require('./aiService');
 const r2Service = require('./r2Service');
 const planService = require('./planService');
@@ -880,6 +881,9 @@ async function initWhatsAppSession(tenantId, forceNew = false, { resetAuth = fal
             mediaUrl,
             mediaFilename: media?.fileName || null,
             allowAiReply,
+            // The next message is read meanwhile: if it is from the same
+            // customer it joins this reply, if not it need not wait for it.
+            waitForReply: false,
             sentAt: msg.messageTimestamp ? Number(msg.messageTimestamp) : null,
             messageSecret,
             ad: adReferral.fromBaileys(getRawMessage(msg)),
@@ -1114,7 +1118,7 @@ async function isPersonalContact(tenantId, phone) {
   return whatsappWebRepository.isSavedContact(tenantId, phone);
 }
 
-async function processInboundMessage(tenantId, { senderJid, altJid = null, senderPhone, pushName = '', messageText, messageId, sock, messageType = 'text', mediaUrl = null, mediaFilename = null, allowAiReply = true, sentAt = null, ad = null, replyToMessageId = null, quotedSender = null, quotedText = null, isForwarded = false, messageSecret = null }) {
+async function processInboundMessage(tenantId, { senderJid, altJid = null, senderPhone, pushName = '', messageText, messageId, sock, messageType = 'text', mediaUrl = null, mediaFilename = null, allowAiReply = true, sentAt = null, ad = null, replyToMessageId = null, quotedSender = null, quotedText = null, isForwarded = false, messageSecret = null, waitForReply = true }) {
   const cleanPushName = String(pushName || '').trim();
   const [savedContactName, isNonLead] = await Promise.all([
     whatsappWebRepository.getSavedContactName(tenantId, senderPhone),
@@ -1123,101 +1127,112 @@ async function processInboundMessage(tenantId, { senderJid, altJid = null, sende
   // What the chat list shows. A caption when there is one, otherwise a short
   // stand-in so an attachment-only message is not a blank row.
   const preview = messageText || mediaPreview(messageType);
-  let chat = await whatsappWebRepository.findChatByPhone(tenantId, senderPhone, senderJid, altJid);
+  // One at a time per customer: several first messages arriving together each
+  // made their own lead, and the ones that lost the race to create the chat
+  // were not stored at all.
+  const arrival = await withKeyedLock(phoneLockKey(tenantId, senderPhone), async () => {
+    let chat = await whatsappWebRepository.findChatByPhone(tenantId, senderPhone, senderJid, altJid);
 
-  if (!chat) {
-    let leadId = isNonLead ? null : await whatsappWebRepository.findLeadIdByPhone(tenantId, senderPhone);
+    const isNewChat = !chat;
+    if (!chat) {
+      let leadId = isNonLead ? null : await whatsappWebRepository.findLeadIdByPhone(tenantId, senderPhone);
 
-    if (!isNonLead && !leadId) {
-      // Family and friends write to the same number customers do. A number
-      // saved in the phone, never seen by the CRM, is not an enquiry: no chat
-      // and no lead are made. An ad click is the exception - whoever taps an
-      // ad is asking about a trip, whatever their name is saved as.
-      if (!ad && await isPersonalContact(tenantId, senderPhone)) {
-        logger.info({ tenantId, phone: senderPhone }, 'Ignoring a message from a saved personal contact');
-        return;
-      }
+      if (!isNonLead && !leadId) {
+        // Family and friends write to the same number customers do. A number
+        // saved in the phone, never seen by the CRM, is not an enquiry: no chat
+        // and no lead are made. An ad click is the exception - whoever taps an
+        // ad is asking about a trip, whatever their name is saved as.
+        if (!ad && await isPersonalContact(tenantId, senderPhone)) {
+          logger.info({ tenantId, phone: senderPhone }, 'Ignoring a message from a saved personal contact');
+          return null;
+        }
 
-      try {
-        const created = await captureLeadFromWhatsapp(tenantId, { savedContactName, senderPhone, messageText, ad });
-        leadId = created.id;
-        logger.info({ tenantId, leadId: created.leadCode, phone: senderPhone, fromAd: Boolean(ad) }, 'Auto-created new lead from WhatsApp');
-      } catch (e) {
-        logger.warn({ err: e }, 'Failed to auto-create lead from WhatsApp');
-      }
-    } else if (!isNonLead && ad) {
-      // A returning customer tapped an ad: keep the lead, note which trip.
-      try {
-        await leadRepository.bulkInsertFollowUps(tenantId, [{ leadUuid: leadId, note: adReferral.describe(ad), createdBy: 'WhatsApp' }]);
-      } catch (e) {
-        logger.warn({ err: e }, 'Could not note the ad on the existing lead');
-      }
-    }
-
-    // A brand-new chat inherits the tenant's "autopilot for new chats" default
-    // rather than being switched on unconditionally. Non-lead chats never enable AI.
-    const aiDefault = isNonLead ? false : await whatsappWebRepository.getAutopilotDefault(tenantId);
-
-    chat = await whatsappWebRepository.createChat(tenantId, {
-      phone: senderPhone,
-      jid: senderJid,
-      customerName: '',
-      pushName: cleanPushName,
-      leadId,
-      lastMessage: preview,
-      aiEnabled: aiDefault,
-    });
-  } else {
-    // If an existing chat has no linked lead yet, find or auto-create it now (unless marked Not a Lead)
-    if (!isNonLead && !chat.lead_id) {
-      let leadId = await whatsappWebRepository.findLeadIdByPhone(tenantId, senderPhone);
-      if (!leadId) {
         try {
-          const created = await captureLeadFromWhatsapp(tenantId, {
-            savedContactName,
-            senderPhone,
-            messageText,
-            ad,
-          });
+          const created = await captureLeadFromWhatsapp(tenantId, { savedContactName, senderPhone, messageText, ad });
           leadId = created.id;
-          logger.info({ tenantId, leadId: created.leadCode, phone: senderPhone }, 'Auto-created new lead from WhatsApp for existing chat');
+          logger.info({ tenantId, leadId: created.leadCode, phone: senderPhone, fromAd: Boolean(ad) }, 'Auto-created new lead from WhatsApp');
         } catch (e) {
-          logger.warn({ err: e }, 'Failed to auto-create lead from WhatsApp for existing chat');
+          logger.warn({ err: e }, 'Failed to auto-create lead from WhatsApp');
+        }
+      } else if (!isNonLead && ad) {
+        // A returning customer tapped an ad: keep the lead, note which trip.
+        try {
+          await leadRepository.bulkInsertFollowUps(tenantId, [{ leadUuid: leadId, note: adReferral.describe(ad), createdBy: 'WhatsApp' }]);
+        } catch (e) {
+          logger.warn({ err: e }, 'Could not note the ad on the existing lead');
         }
       }
-      if (leadId) {
-        await whatsappWebRepository.setChatLeadId(tenantId, chat.id, leadId);
-        chat.lead_id = leadId;
+
+      // A brand-new chat inherits the tenant's "autopilot for new chats" default
+      // rather than being switched on unconditionally. Non-lead chats never enable AI.
+      const aiDefault = isNonLead ? false : await whatsappWebRepository.getAutopilotDefault(tenantId);
+
+      chat = await whatsappWebRepository.createChat(tenantId, {
+        phone: senderPhone,
+        jid: senderJid,
+        customerName: '',
+        pushName: cleanPushName,
+        leadId,
+        lastMessage: preview,
+        aiEnabled: aiDefault,
+      });
+    } else {
+      // If an existing chat has no linked lead yet, find or auto-create it now (unless marked Not a Lead)
+      if (!isNonLead && !chat.lead_id) {
+        let leadId = await whatsappWebRepository.findLeadIdByPhone(tenantId, senderPhone);
+        if (!leadId) {
+          try {
+            const created = await captureLeadFromWhatsapp(tenantId, {
+              savedContactName,
+              senderPhone,
+              messageText,
+              ad,
+            });
+            leadId = created.id;
+            logger.info({ tenantId, leadId: created.leadCode, phone: senderPhone }, 'Auto-created new lead from WhatsApp for existing chat');
+          } catch (e) {
+            logger.warn({ err: e }, 'Failed to auto-create lead from WhatsApp for existing chat');
+          }
+        }
+        if (leadId) {
+          await whatsappWebRepository.setChatLeadId(tenantId, chat.id, leadId);
+          chat.lead_id = leadId;
+        }
       }
     }
 
-    // jid is refreshed on every inbound message so a chat created before this
-    // column existed (or one whose addressing WhatsApp has since migrated to
-    // @lid) picks up a routable address the first time the customer writes in.
-    await whatsappWebRepository.recordInboundOnChat(chat.id, {
-      lastMessage: preview,
-      pushName: cleanPushName,
-      jid: senderJid,
+    const stored = await whatsappWebRepository.insertMessage(tenantId, {
+      chatId: chat.id,
+      messageId,
+      direction: 'inbound',
+      sender: 'customer',
+      messageText,
+      status: 'delivered',
+      messageType,
+      mediaUrl,
+      mediaFilename,
+      sentAt,
+      replyToMessageId,
+      quotedSender,
+      quotedText,
+      isForwarded,
+      messageSecret,
     });
-  }
 
-  const stored = await whatsappWebRepository.insertMessage(tenantId, {
-    chatId: chat.id,
-    messageId,
-    direction: 'inbound',
-    sender: 'customer',
-    messageText,
-    status: 'delivered',
-    messageType,
-    mediaUrl,
-    mediaFilename,
-    sentAt,
-    replyToMessageId,
-    quotedSender,
-    quotedText,
-    isForwarded,
-    messageSecret,
+    if (stored.inserted && !isNewChat) {
+      // jid is refreshed on every inbound message so a chat created before this
+      // column existed (or one whose addressing WhatsApp has since migrated to
+      // @lid) picks up a routable address the first time the customer writes in.
+      await whatsappWebRepository.recordInboundOnChat(chat.id, {
+        lastMessage: preview,
+        pushName: cleanPushName,
+        jid: senderJid,
+      });
+    }
+    return { chat, stored };
   });
+  if (!arrival) return;
+  const { chat, stored } = arrival;
 
   // WhatsApp redelivers: the same message id arrives again after a reconnect,
   // and the offline backlog can replay one we already have. The insert is
@@ -1284,189 +1299,177 @@ async function processInboundMessage(tenantId, { senderJid, altJid = null, sende
         isBacklog: !allowAiReply,
       });
 
-  if (verdict.allowed) {
-    if (!aiPolicy.claim(chat.id)) {
-      logger.info({ tenantId, chatId: chat.id }, 'AI reply already in flight for this chat - skipping duplicate');
-      return;
-    }
-
-    try {
-      await sock.sendPresenceUpdate('composing', senderJid).catch(() => {});
-      try {
-        const websocketService = require('./websocketService');
-        websocketService.broadcastToTenant(tenantId, {
-          type: 'WHATSAPP_AI_TYPING',
-          chatId: chat.id,
-          phone: senderPhone,
-          customerName: chat.customer_name || 'Customer',
-          typing: true,
-        });
-      } catch (wsErr) {
-        // ignore
-      }
-
-      const replyData = await generateAiReplyForChat(tenantId, senderPhone, messageText);
-
-      if (replyData?.needsHuman) {
-        // If AI included a polite handoff message for the customer, send it first
-        if (replyData.reply) {
-          await new Promise((resolve) => setTimeout(resolve, 1000));
-          const sentResult = await sock.sendMessage(senderJid, { text: replyData.reply });
-          const sentMessageId = sentResult?.key?.id || `out_${Date.now()}`;
-          const insertedAiMsg = await whatsappWebRepository.insertMessage(tenantId, {
-            chatId: chat.id,
-            messageId: sentMessageId,
-            direction: 'outbound',
-            sender: 'ai_bot',
-            messageText: replyData.reply,
-            status: 'sent',
-          });
-          await whatsappWebRepository.recordAiReplyOnChat(chat.id, replyData.reply);
-
-          try {
-            const websocketService = require('./websocketService');
-            websocketService.broadcastToTenant(tenantId, {
-              type: 'WHATSAPP_MESSAGE_RECEIVED',
-              chatId: chat.id,
-              phone: senderPhone,
-              customerName: chat.customer_name || 'Customer',
-              message: insertedAiMsg.message || insertedAiMsg,
-            });
-          } catch (e) {}
-        }
-        await sock.sendPresenceUpdate('paused', senderJid).catch(() => {});
-        await whatsappWebRepository.flagChatForHuman(chat.id, 'AI escalated: needs a human');
-        logger.warn({ tenantId, senderPhone, chatId: chat.id }, 'AI escalated this chat to a human');
-
-        try {
-          const websocketService = require('./websocketService');
-          websocketService.broadcastToTenant(tenantId, {
-            type: 'WHATSAPP_HUMAN_HANDOFF_TRIGGERED',
-            chatId: chat.id,
-            phone: senderPhone,
-            customerName: chat.customer_name || 'Customer',
-          });
-          websocketService.broadcastToTenant(tenantId, {
-            type: 'WHATSAPP_MESSAGE_RECEIVED',
-            chatId: chat.id,
-            phone: senderPhone,
-            customerName: chat.customer_name || 'Customer',
-            needsHuman: true,
-          });
-        } catch (e) {}
-      } else if (replyData && replyData.reply) {
-        await new Promise((resolve) => setTimeout(resolve, 1500));
-
-        const sentResult = await sock.sendMessage(senderJid, { text: replyData.reply });
-        const sentMessageId = sentResult?.key?.id || `out_${Date.now()}`;
-
-        const insertedAiMsg = await whatsappWebRepository.insertMessage(tenantId, {
-          chatId: chat.id,
-          messageId: sentMessageId,
-          direction: 'outbound',
-          sender: 'ai_bot',
-          messageText: replyData.reply,
-          status: 'sent',
-        });
-
-        await whatsappWebRepository.recordAiReplyOnChat(chat.id, replyData.reply);
-
-        try {
-          const websocketService = require('./websocketService');
-          websocketService.broadcastToTenant(tenantId, {
-            type: 'WHATSAPP_MESSAGE_RECEIVED',
-            chatId: chat.id,
-            phone: senderPhone,
-            customerName: chat.customer_name || 'Customer',
-            message: insertedAiMsg.message || insertedAiMsg,
-          });
-        } catch (e) {}
-
-        if (replyData.sendPdfQuotationId) {
-          try {
-            await new Promise((resolve) => setTimeout(resolve, 900));
-            const pdfRes = await require('./whatsappSendService').sendQuotationPdf(tenantId, {
-              chat,
-              quotationId: replyData.sendPdfQuotationId,
-              sender: 'ai_bot',
-              caption: '',
-            });
-            if (pdfRes?.message) {
-              const websocketService = require('./websocketService');
-              websocketService.broadcastToTenant(tenantId, {
-                type: 'WHATSAPP_MESSAGE_RECEIVED',
-                chatId: chat.id,
-                phone: senderPhone,
-                customerName: chat.customer_name || 'Customer',
-                message: pdfRes.message,
-              });
-            }
-          } catch (pdfErr) {
-            logger.warn({ err: pdfErr.message, tenantId, chatId: chat.id, quotationId: replyData.sendPdfQuotationId }, 'AI itinerary PDF auto-send failed');
-          }
-        }
-
-        await sock.sendPresenceUpdate('paused', senderJid).catch(() => {});
-      } else {
-        logger.warn({ tenantId, senderPhone, chatId: chat.id }, 'AI reply generation returned empty response - escalating chat to human');
-        await whatsappWebRepository.flagChatForHuman(chat.id, 'AI unavailable: check AI API key or billing');
-        try {
-          const websocketService = require('./websocketService');
-          websocketService.broadcastToTenant(tenantId, {
-            type: 'WHATSAPP_HUMAN_HANDOFF_TRIGGERED',
-            chatId: chat.id,
-            phone: senderPhone,
-            customerName: chat.customer_name || 'Customer',
-          });
-          websocketService.broadcastToTenant(tenantId, {
-            type: 'WHATSAPP_MESSAGE_RECEIVED',
-            chatId: chat.id,
-            phone: senderPhone,
-            customerName: chat.customer_name || 'Customer',
-            needsHuman: true,
-          });
-        } catch (e) {}
-      }
-    } catch (aiErr) {
-      logger.error({ err: aiErr, tenantId, senderPhone }, 'Error generating AI WhatsApp auto-reply');
-    } finally {
-      await sock.sendPresenceUpdate('paused', senderJid).catch(() => {});
-      aiPolicy.release(chat.id);
-      try {
-        const websocketService = require('./websocketService');
-        websocketService.broadcastToTenant(tenantId, {
-          type: 'WHATSAPP_AI_TYPING',
-          chatId: chat.id,
-          phone: senderPhone,
-          customerName: chat.customer_name || 'Customer',
-          typing: false,
-        });
-      } catch (wsErr) {
-        // ignore
-      }
-    }
-  } else {
-    logger.info({ tenantId, chatId: chat.id, reason: verdict.reason }, 'Skipping AI auto-reply');
-  }
-
   // Auto-fill lead details (trip destination, travelers, dates, name, pickup)
   // in BOTH AI Mode and Human Mode. A lightweight pre-filter inside
   // autoFillFromConversation skips greetings/acks ("hi", "ok") at zero AI cost.
-  // Not awaited: the extraction is a model call that can take seconds, and
-  // inbound messages are handled one at a time, so waiting here would hold up
-  // every message behind it. Runs per customer in order, so two quick messages
-  // never update the same lead at once.
-  if (messageText && messageText.trim().length > 1) {
-    queueLeadAutoFill(tenantId, senderPhone, messageText);
+  // One customer message is one credit: when the AI's answer to it was charged,
+  // filling the lead from the same message is included.
+  const fillLead = (coveredByReply) => {
+    if (messageText && messageText.trim().length > 1) queueLeadAutoFill(tenantId, senderPhone, messageText, { coveredByReply });
+  };
+
+  if (!verdict.allowed) {
+    logger.info({ tenantId, chatId: chat.id, reason: verdict.reason }, 'Skipping AI auto-reply');
+    fillLead(false);
+  } else if (!aiPolicy.claim(chat.id)) {
+    // A reply to this chat is being written: its writer answers this one too.
+    aiPolicy.noteMissed(chat.id, messageText);
+    fillLead(true);
+  } else {
+    const answered = answerCustomer(tenantId, { chat, sock, senderJid, senderPhone, messageText }).then(fillLead);
+    if (waitForReply) await answered;
+  }
+}
+
+/** Everyone at the agency with the inbox open. Never throws. */
+function tellInbox(tenantId, chat, event) {
+  try {
+    require('./websocketService').broadcastToTenant(tenantId, {
+      chatId: chat.id,
+      phone: chat.phone,
+      customerName: chat.customer_name || 'Customer',
+      ...event,
+    });
+  } catch (err) {
+    logger.debug({ err, tenantId }, 'Could not update the open inbox');
+  }
+}
+
+// After a reconnect many customers wait at once; answered all together, they
+// would use up the AI's limit per minute and leave the number in one burst.
+const REPLIES_AT_ONCE = 4;
+const replySlots = new Map(); // tenantId -> { busy, waiting: [] }
+
+/** Waits for a free slot. @returns {Promise<() => void>} call it when done */
+async function takeReplySlot(tenantId) {
+  const slots = replySlots.get(tenantId) || { busy: 0, waiting: [] };
+  replySlots.set(tenantId, slots);
+  if (slots.busy >= REPLIES_AT_ONCE) await new Promise((resolve) => { slots.waiting.push(resolve); });
+  else slots.busy += 1;
+  return () => {
+    const next = slots.waiting.shift();
+    if (next) return next(); // the slot passes on
+    slots.busy -= 1;
+    if (!slots.busy) replySlots.delete(tenantId);
+    return undefined;
+  };
+}
+
+async function handToHuman(tenantId, chat, reason) {
+  await whatsappWebRepository.flagChatForHuman(chat.id, reason);
+  logger.warn({ tenantId, chatId: chat.id, reason }, 'AI handed this chat to a human');
+  tellInbox(tenantId, chat, { type: 'WHATSAPP_HUMAN_HANDOFF_TRIGGERED' });
+  tellInbox(tenantId, chat, { type: 'WHATSAPP_MESSAGE_RECEIVED', needsHuman: true });
+}
+
+// Customers write in short lines. A moment's wait lets the next one arrive.
+const BURST_WAIT_MS = 1500;
+const MAX_REWRITES = 2;
+
+/**
+ * Writes one reply for everything the customer has said so far. A message that
+ * arrives meanwhile is added and the reply written again, so they never get an
+ * answer to half of what they asked. Costs one credit however often it is redone.
+ */
+async function writeReply(tenantId, chat, messageText) {
+  let message = messageText;
+  for (let attempt = 0; ; attempt += 1) {
+    const more = aiPolicy.takeMissed(chat.id);
+    if (more) message = `${message}\n${more}`.trim();
+    const replyData = await generateAiReplyForChat(tenantId, chat.phone, message);
+    if (attempt >= MAX_REWRITES || !aiPolicy.hasMissed(chat.id)) return replyData;
+    if (replyData.charge) await require('./aiUsageService').refund(tenantId, replyData.charge);
+  }
+}
+
+/** Whether the AI may still speak: an agent may have stepped in, or the customer said STOP. */
+async function aiStillOn(tenantId, chatId) {
+  const chat = await whatsappWebRepository.findChatById(tenantId, chatId);
+  return Boolean(chat && chat.ai_enabled && !chat.needs_human && !chat.opted_out);
+}
+
+/**
+ * Answers a customer over the linked phone. The caller holds the chat's claim;
+ * it is released here. @returns {Promise<boolean>} whether a credit was spent
+ */
+async function answerCustomer(tenantId, { chat, sock, senderJid, senderPhone, messageText }) {
+  const to = { ...chat, phone: senderPhone };
+  let charge = null;
+  let delivered = false;
+  const giveCreditBack = async () => {
+    if (charge) await require('./aiUsageService').refund(tenantId, charge).catch(() => {});
+    charge = null;
+  };
+  const done = await takeReplySlot(tenantId);
+  try {
+    await sock.sendPresenceUpdate('composing', senderJid).catch(() => {});
+    tellInbox(tenantId, to, { type: 'WHATSAPP_AI_TYPING', typing: true });
+    await new Promise((resolve) => setTimeout(resolve, BURST_WAIT_MS));
+
+    const replyData = await writeReply(tenantId, to, messageText);
+    charge = replyData.charge || null;
+    if (!(await aiStillOn(tenantId, chat.id))) {
+      await giveCreditBack();
+      logger.info({ tenantId, chatId: chat.id }, 'AI was switched off while it was writing - reply not sent');
+      return false;
+    }
+
+    if (replyData.reply) {
+      const sentResult = await sock.sendMessage(senderJid, { text: replyData.reply });
+      delivered = true;
+      const saved = await whatsappWebRepository.insertMessage(tenantId, {
+        chatId: chat.id,
+        messageId: sentResult?.key?.id || `out_${Date.now()}`,
+        direction: 'outbound',
+        sender: 'ai_bot',
+        messageText: replyData.reply,
+        status: 'sent',
+      });
+      await whatsappWebRepository.recordAiReplyOnChat(chat.id, replyData.reply);
+      tellInbox(tenantId, to, { type: 'WHATSAPP_MESSAGE_RECEIVED', message: saved.message || saved });
+    }
+    // Before the PDF: whatever a person does while it is on its way must stand.
+    if (replyData.needsHuman || !replyData.reply) {
+      await handToHuman(tenantId, to, replyData.handoffReason || 'AI escalated: needs a human');
+    }
+    if (replyData.reply) await sendAiItineraryPdf(tenantId, { chat, phone: senderPhone, quotationId: replyData.sendPdfQuotationId });
+  } catch (aiErr) {
+    logger.error({ err: aiErr, tenantId, senderPhone }, 'Error sending AI WhatsApp auto-reply');
+    if (!delivered) {
+      await giveCreditBack();
+      // The customer is still waiting, so someone has to see this chat.
+      await handToHuman(tenantId, to, 'AI reply could not be sent').catch(() => {});
+    }
+  } finally {
+    await sock.sendPresenceUpdate('paused', senderJid).catch(() => {});
+    aiPolicy.release(chat.id);
+    done();
+    tellInbox(tenantId, to, { type: 'WHATSAPP_AI_TYPING', typing: false });
+  }
+  await answerMissedMessages(tenantId, chat.id, sock);
+  return Boolean(charge);
+}
+
+/** Answers what came in after the last reply was already on its way. */
+async function answerMissedMessages(tenantId, chatId, sock = null) {
+  const message = aiPolicy.takeMissed(chatId);
+  if (message === null) return;
+  try {
+    const chat = await whatsappWebRepository.findChatById(tenantId, chatId);
+    if (!chat || !(await aiPolicy.canAiReply(tenantId, chat)).allowed) return;
+    await sendAiCatchUpMessage(tenantId, chatId, { message, liveSock: sock });
+  } catch (err) {
+    logger.error({ err, tenantId, chatId }, 'Could not answer a message that arrived during a reply');
+    await whatsappWebRepository.flagChatForHuman(chatId, 'AI reply could not be sent').catch(() => {});
   }
 }
 
 const autoFillChains = new Map();
 
-function queueLeadAutoFill(tenantId, senderPhone, messageText) {
+function queueLeadAutoFill(tenantId, senderPhone, messageText, { coveredByReply = false } = {}) {
   const key = `${tenantId}:${senderPhone}`;
   const run = () => require('./leadService')
-    .autoFillFromChatHistory(tenantId, senderPhone, { latestMessage: messageText })
+    .autoFillFromChatHistory(tenantId, senderPhone, { latestMessage: messageText, coveredByReply })
     .catch((fillErr) => {
       logger.warn({ err: fillErr, tenantId }, '[WhatsApp Web] Lead auto-fill from conversation failed');
     });
@@ -1475,6 +1478,33 @@ function queueLeadAutoFill(tenantId, senderPhone, messageText) {
   next.finally(() => {
     if (autoFillChains.get(key) === next) autoFillChains.delete(key);
   });
+}
+
+/** Not after STOP, nor once an agent has taken over (which clears both flags). */
+async function maySendItinerary(tenantId, chatId) {
+  const chat = await whatsappWebRepository.findChatById(tenantId, chatId);
+  return Boolean(chat && !chat.opted_out && (chat.ai_enabled || chat.needs_human));
+}
+
+/** Sends the itinerary PDF an AI reply asked for. Never throws: the text already went out. */
+async function sendAiItineraryPdf(tenantId, { chat, phone, quotationId }) {
+  if (!quotationId) return;
+  try {
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    if (!(await maySendItinerary(tenantId, chat.id))) return;
+    const pdfRes = await require('./whatsappSendService').sendAiItinerary(tenantId, { chat, quotationId });
+    if (pdfRes?.message) {
+      require('./websocketService').broadcastToTenant(tenantId, {
+        type: 'WHATSAPP_MESSAGE_RECEIVED',
+        chatId: chat.id,
+        phone,
+        customerName: chat.customer_name || 'Customer',
+        message: pdfRes.message,
+      });
+    }
+  } catch (pdfErr) {
+    logger.warn({ err: pdfErr.message, tenantId, chatId: chat.id, quotationId }, 'AI itinerary PDF auto-send failed');
+  }
 }
 
 /**
@@ -1490,7 +1520,7 @@ async function generateAiReplyForChat(tenantId, phone, message) {
     const limits = await planService.getTenantPlanLimits(tenantId);
     if (limits?.isExpired) {
       logger.info({ tenantId }, 'Tenant subscription expired - skipping AI auto-reply');
-      return { reply: null, needsHuman: false };
+      return { reply: null, needsHuman: false, handoffReason: 'AI is off: the plan has ended' };
     }
   } catch (e) {}
 
@@ -1502,7 +1532,7 @@ async function generateAiReplyForChat(tenantId, phone, message) {
 
   if (!aiService.isConfigured()) {
     logger.warn({ tenantId }, 'Gemini is not configured - skipping AI reply');
-    return { reply: null, needsHuman: false };
+    return { reply: null, needsHuman: false, handoffReason: 'AI unavailable: check AI API key or billing' };
   }
 
   // The one point the model is called, so the one point an action is spent.
@@ -1510,7 +1540,7 @@ async function generateAiReplyForChat(tenantId, phone, message) {
   const allowance = await aiUsageService.tryConsume(tenantId, 'autopilot_reply');
   if (!allowance.ok) {
     logger.info({ tenantId }, 'AI credits used up (monthly and wallet) - leaving the chat for a person');
-    return { reply: null, needsHuman: false };
+    return { reply: null, needsHuman: false, handoffReason: 'AI credits are used up' };
   }
 
   try {
@@ -1521,14 +1551,16 @@ async function generateAiReplyForChat(tenantId, phone, message) {
     );
 
     const parsed = aiPolicy.parseAiDirectives(reply);
-    if (!parsed.reply) {
-      await aiUsageService.refund(tenantId, allowance.charge);
-    }
-    return parsed;
-  } catch (err) {
+    if (parsed.reply) return { ...parsed, charge: allowance.charge };
+    // Nothing reaches the customer, so it is not charged.
     await aiUsageService.refund(tenantId, allowance.charge);
-    throw err;
+    if (parsed.needsHuman) return parsed;
+  } catch (err) {
+    logger.error({ err, tenantId, phone }, 'Error generating AI WhatsApp reply');
+    await aiUsageService.refund(tenantId, allowance.charge).catch(() => {});
   }
+  // The customer is told someone will answer, instead of being left waiting.
+  return { reply: aiPolicy.DEFAULT_HANDOFF_MESSAGE, needsHuman: true, handoffReason: 'AI could not answer: needs a human' };
 }
 
 function hasLiveSocket(tenantId) {
@@ -2033,7 +2065,7 @@ async function disconnectSession(tenantId) {
  * Deliberately does nothing when the last message was ours: the customer is
  * not waiting on us, and messaging them unprompted would read as spam.
  */
-async function sendAiCatchUpMessage(tenantId, chatId) {
+async function sendAiCatchUpMessage(tenantId, chatId, { message = null, liveSock = null } = {}) {
   const chat = await whatsappWebRepository.findChatById(tenantId, chatId);
   if (!chat) return { sent: false, reason: 'chat_not_found' };
 
@@ -2042,19 +2074,27 @@ async function sendAiCatchUpMessage(tenantId, chatId) {
   // nothing at all.
   const onCloudApi = chat.transport === 'cloud_api';
   const socketData = activeSockets.get(tenantId);
-  const sock = socketData?.sock;
+  const sock = liveSock || socketData?.sock;
   // Same liveness test as sendManualMessage - a stored 'connected' row is not
   // a socket that can actually deliver.
   if (!onCloudApi && !sock?.user) return { sent: false, reason: 'not_connected' };
 
   const last = await whatsappWebRepository.getLastMessage(tenantId, chatId);
   if (!last) return { sent: false, reason: 'no_messages' };
-  if (last.direction !== 'inbound') return { sent: false, reason: 'customer_not_waiting' };
+  if (chat.opted_out) return { sent: false, reason: 'opted_out' };
+  if (await leadRepository.isNonLeadPhone(tenantId, chat.phone)) return { sent: false, reason: 'not_a_lead' };
+  // `message` came in while our last reply was going out, so it may not be the newest row.
+  if (message === null && last.direction !== 'inbound') return { sent: false, reason: 'customer_not_waiting' };
+  if (!(await require('./aiControlService').getControl(tenantId)).autopilotActive) {
+    return { sent: false, reason: 'autopilot_off' };
+  }
 
   // Toggling autopilot off and on again while the previous reply is still
   // being written would otherwise send the customer the same message twice.
   if (!aiPolicy.claim(chatId)) return { sent: false, reason: 'already_replying' };
 
+  let charge = null;
+  let delivered = false;
   try {
     // Same courtesy the inbound auto-reply already extends: the customer sees
     // "typing..." while the model reads the conversation, rather than a
@@ -2062,7 +2102,12 @@ async function sendAiCatchUpMessage(tenantId, chatId) {
     const typingJid = chat.jid || getJidFromPhone(chat.phone);
     if (!onCloudApi) await sock.sendPresenceUpdate('composing', typingJid).catch(() => {});
 
-    const replyData = await generateAiReplyForChat(tenantId, chat.phone, last.message_text);
+    const replyData = await writeReply(tenantId, chat, message ?? last.message_text);
+    charge = replyData.charge || null;
+    if (!(await aiStillOn(tenantId, chatId))) {
+      if (charge) await require('./aiUsageService').refund(tenantId, charge);
+      return { sent: false, reason: 'ai_off' };
+    }
     if (replyData.needsHuman) {
       // The agent handed this to AI, but AI judged it a human's job. Send any
       // brief handoff reply and hand it straight back rather than leaving
@@ -2082,6 +2127,7 @@ async function sendAiCatchUpMessage(tenantId, chatId) {
           const sentResult = await sock.sendMessage(jid, { text: replyData.reply });
           handoffMsgId = sentResult?.key?.id || `out_${Date.now()}`;
         }
+        delivered = true;
         await whatsappWebRepository.insertMessage(tenantId, {
           chatId,
           messageId: handoffMsgId,
@@ -2092,7 +2138,8 @@ async function sendAiCatchUpMessage(tenantId, chatId) {
         });
         await whatsappWebRepository.recordAiReplyOnChat(chatId, replyData.reply);
       }
-      await whatsappWebRepository.flagChatForHuman(chatId, 'AI escalated: needs a human');
+      await whatsappWebRepository.flagChatForHuman(chatId, replyData.handoffReason || 'AI escalated: needs a human');
+      await sendAiItineraryPdf(tenantId, { chat, phone: chat.phone, quotationId: replyData.sendPdfQuotationId });
       logger.warn({ tenantId, chatId }, 'AI declined takeover and escalated back to a human');
       try {
         const websocketService = require('./websocketService');
@@ -2110,7 +2157,10 @@ async function sendAiCatchUpMessage(tenantId, chatId) {
       } catch (e) {}
       return { sent: false, reason: 'needs_human' };
     }
-    if (!replyData.reply) return { sent: false, reason: 'no_reply' };
+    if (!replyData.reply) {
+      await handToHuman(tenantId, chat, replyData.handoffReason || 'AI could not answer: needs a human');
+      return { sent: false, reason: 'needs_human' };
+    }
 
     let messageId;
     if (onCloudApi) {
@@ -2127,6 +2177,7 @@ async function sendAiCatchUpMessage(tenantId, chatId) {
       messageId = sentResult?.key?.id || `out_${Date.now()}`;
     }
 
+    delivered = true;
     await whatsappWebRepository.insertMessage(tenantId, {
       chatId,
       messageId,
@@ -2137,39 +2188,67 @@ async function sendAiCatchUpMessage(tenantId, chatId) {
     });
     await whatsappWebRepository.recordAiReplyOnChat(chatId, replyData.reply);
 
-    if (replyData.sendPdfQuotationId) {
-      try {
-        await new Promise((resolve) => setTimeout(resolve, 900));
-        await require('./whatsappSendService').sendQuotationPdf(tenantId, {
-          chat,
-          quotationId: replyData.sendPdfQuotationId,
-          sender: 'ai_bot',
-          caption: '',
-        });
-      } catch (pdfErr) {
-        logger.warn({ err: pdfErr.message, tenantId, chatId, quotationId: replyData.sendPdfQuotationId }, 'Catch-up AI itinerary PDF auto-send failed');
-      }
-    }
+    await sendAiItineraryPdf(tenantId, { chat, phone: chat.phone, quotationId: replyData.sendPdfQuotationId });
 
     logger.info({ tenantId, chatId }, 'AI autopilot sent a catch-up reply on takeover');
     return { sent: true, reply: replyData.reply };
+  } catch (err) {
+    if (!delivered) {
+      if (charge) await require('./aiUsageService').refund(tenantId, charge).catch(() => {});
+      // The customer is still waiting, so someone has to see this chat.
+      await handToHuman(tenantId, chat, 'AI reply could not be sent').catch(() => {});
+    }
+    throw err;
   } finally {
     if (!onCloudApi && sock?.user) {
       await sock.sendPresenceUpdate('paused', chat.jid || getJidFromPhone(chat.phone)).catch(() => {});
     }
     aiPolicy.release(chatId);
+    answerMissedMessages(tenantId, chatId, liveSock);
   }
 }
 
+// The CRM gives up on a request after 20 seconds. Writing a reply and sending
+// a PDF can take longer, and the agent was then told the switch had failed.
+const CATCH_UP_WAIT_MS = 6000;
+
 /**
- * Replies to recent waiting customer conversations after "Let AI answer all
- * existing chats" is turned ON, spaced cleanly through the rate limiter.
+ * Starts the catch-up reply and waits only a moment for it. A slow one goes on
+ * in the background and the open chat refreshes when it is done.
  */
-async function catchUpWaitingChats(tenantId, { limit = 10, hours = 12 } = {}) {
+async function startAiCatchUp(tenantId, chatId, { waitMs = CATCH_UP_WAIT_MS, send = sendAiCatchUpMessage } = {}) {
+  let answered = false;
+  const work = send(tenantId, chatId)
+    .catch((err) => {
+      logger.warn({ err, tenantId, chatId }, 'AI catch-up message failed after enabling autopilot');
+      return { sent: false, reason: 'error' };
+    })
+    .then((result) => {
+      if (answered) {
+        require('./websocketService').broadcastToTenant(tenantId, { type: 'WHATSAPP_MESSAGE_RECEIVED', chatId });
+      }
+      return result;
+    });
+  let timer;
+  const tooSlow = new Promise((resolve) => {
+    timer = setTimeout(() => { answered = true; resolve({ sent: false, reason: 'in_progress' }); }, waitMs);
+  });
+  const result = await Promise.race([work, tooSlow]);
+  clearTimeout(timer);
+  return result;
+}
+
+/**
+ * Replies to recent waiting customer conversations after "Give all to AI"
+ * (Settings > AI Control) is pressed, spaced cleanly through the rate limiter.
+ */
+async function catchUpWaitingChats(tenantId, { limit = 100, hours = 12 } = {}) {
   const waitingIds = await whatsappWebRepository.listWaitingAiChatIds(tenantId, { limit, hours });
   let replied = 0;
   for (const chatId of waitingIds) {
     try {
+      if (!(await aiStillOn(tenantId, chatId))) continue;
+      await whatsappRateLimiter.acquire(tenantId);
       const res = await sendAiCatchUpMessage(tenantId, chatId);
       if (res?.sent) replied += 1;
     } catch (err) {
@@ -2332,10 +2411,11 @@ async function getCloudHealthCached(tenantId, settings) {
 async function getConnectionOverview(tenantId) {
   const settingsService = require('./settingsService');
 
-  const [qr, settings, aiCounts] = await Promise.all([
+  const [qr, settings, aiCounts, aiControl] = await Promise.all([
     getSessionStatus(tenantId),
     settingsService.getSettingsWithSecrets(tenantId),
     whatsappWebRepository.countChatsByAiState(tenantId),
+    require('./aiControlService').getControl(tenantId),
   ]);
   const cloud = await getCloudHealthCached(tenantId, settings);
 
@@ -2365,6 +2445,8 @@ async function getConnectionOverview(tenantId) {
       savedContacts: await whatsappWebRepository.countSavedContacts(tenantId),
     },
     ai: {
+      // Off here means AI answers no chat, whatever each chat is set to.
+      autopilotActive: aiControl.autopilotActive,
       autopilotForNewChats: Boolean(qr.aiAutopilotEnabled),
       chatsWithAiOn: aiCounts.aiOn,
       chatsNeedingHuman: aiCounts.needsHuman,
@@ -2394,6 +2476,9 @@ module.exports = {
   decryptSecretEncryptedEdit,
   handleSecretEncryptedEdit,
   sendAiCatchUpMessage,
+  startAiCatchUp,
+  answerMissedMessages,
+  maySendItinerary,
   catchUpWaitingChats,
   autoInitConnectedSessions,
 };

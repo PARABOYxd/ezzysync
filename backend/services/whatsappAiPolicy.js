@@ -33,6 +33,12 @@ const AI_REPLY_MAX_AGE_SECONDS = env.whatsapp.aiReplyMaxAgeSeconds;
 const inFlight = new Set();
 
 /**
+ * Messages that came in while a reply to the same chat was being written. The
+ * writer picks them up: dropped, the customer's second line got no answer.
+ */
+const missed = new Map();
+
+/**
  * Whether the customer is asking us to stop.
  *
  * Matched against the whole trimmed message, so "stop" ends it but "stop
@@ -47,8 +53,13 @@ const OPT_OUT_WORDS = new Set([
 
 function isOptOutRequest(text) {
   if (!text) return false;
-  const normalised = String(text).trim().toLowerCase().replace(/[.!]+$/, '');
-  return OPT_OUT_WORDS.has(normalised);
+  const normalised = String(text).toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/\b(?:please|pls|plz|kindly|sir|madam|bhai)\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return OPT_OUT_WORDS.has(normalised)
+    || /^(?:stop|do not|dont|don t) (?:send|sending|message|messaging|msg)(?: (?:me|us))?(?: (?:any )?(?:more )?(?:messages?|msgs?))?$/.test(normalised);
 }
 
 /**
@@ -76,6 +87,12 @@ async function canAiReply(tenantId, chat, { messageAgeSeconds = 0, isBacklog = f
   const planAllows = await planService.checkFeatureAccess(tenantId, 'canUseAi');
   if (!planAllows) return { allowed: false, reason: 'plan does not include AI' };
 
+  // The agency's own Autopilot switch (Settings > AI Control).
+  const aiControlService = require('./aiControlService');
+  if (!(await aiControlService.getControl(tenantId)).autopilotActive) {
+    return { allowed: false, reason: 'Autopilot is switched off' };
+  }
+
   // Checked, not spent: a caller can still decide not to reply after this
   // (a closed window, a burst it waits out). The action is spent where the
   // model is actually called. Once the allowance is gone the chat waits for
@@ -92,11 +109,25 @@ async function canAiReply(tenantId, chat, { messageAgeSeconds = 0, isBacklog = f
 function claim(chatId) {
   if (inFlight.has(chatId)) return false;
   inFlight.add(chatId);
+  missed.delete(chatId);
   return true;
 }
 
 function release(chatId) {
   inFlight.delete(chatId);
+}
+
+function noteMissed(chatId, text) {
+  missed.set(chatId, [...(missed.get(chatId) || []), String(text || '')]);
+}
+
+const hasMissed = (chatId) => missed.has(chatId);
+
+/** The missed messages as one text, now taken care of by the caller; null when there are none. */
+function takeMissed(chatId) {
+  const texts = missed.get(chatId);
+  missed.delete(chatId);
+  return texts ? texts.filter(Boolean).join('\n') : null;
 }
 
 /** Convenience wrapper: runs `work` only if no reply is already in flight. */
@@ -113,9 +144,12 @@ async function withReplyLock(chatId, work) {
 }
 
 const HUMAN_HANDOFF_MARKER = '[FALLBACK_HUMAN_NEEDED]';
-const DEFAULT_HANDOFF_MESSAGE = 'Connecting you with our travel team right away to confirm these details.';
+const DEFAULT_HANDOFF_MESSAGE = require('./whatsappReplyGuard').HOLD_LINE;
 const PDF_MARKER_RE = /\[SEND_ITINERARY_PDF:([^\]]+)\]/i;
-const PDF_MARKER_GLOBAL_RE = /\[SEND_ITINERARY_PDF(?::[^\]]*)?\]/gi;
+// Tolerant on purpose: a tag the model misspelt or that was cut off by the
+// output cap must still never reach the customer.
+const PDF_MARKER_GLOBAL_RE = /\[\s*SEND[_ ]ITINERARY[^\]\n]*(?:\]|$)/gim;
+const HANDOFF_MARKER_RE = /\[\s*FALLBACK[^\]\n]*(?:\]|$)/gim;
 
 /**
  * Normalises an AI reply that may contain the escalation marker or an itinerary
@@ -124,11 +158,17 @@ const PDF_MARKER_GLOBAL_RE = /\[SEND_ITINERARY_PDF(?::[^\]]*)?\]/gi;
 function formatForWhatsapp(text) {
   return String(text || '')
     .replace(/\*\*([^*\n]+)\*\*/g, '*$1*')
+    .replace(/\n[ \t]*(?:\n[ \t]*){2,}/g, '\n\n')
     .trim();
 }
 
 function stripItineraryPdfMarkers(text) {
   return formatForWhatsapp(String(text || '').replace(PDF_MARKER_GLOBAL_RE, ''));
+}
+
+/** Text safe to show anyone: every internal tag removed. */
+function stripInternalTags(text) {
+  return formatForWhatsapp(stripItineraryPdfMarkers(text).replace(HANDOFF_MARKER_RE, ''));
 }
 
 function parseAiDirectives(rawText) {
@@ -138,9 +178,11 @@ function parseAiDirectives(rawText) {
 
   const text = stripItineraryPdfMarkers(raw);
   if (!text) return { reply: null, needsHuman: false, sendPdfQuotationId };
-  if (text.includes(HUMAN_HANDOFF_MARKER)) {
-    const cleaned = formatForWhatsapp(text.replace(/\[FALLBACK_HUMAN_NEEDED\]/g, ''));
-    return { reply: cleaned || DEFAULT_HANDOFF_MESSAGE, needsHuman: true, sendPdfQuotationId: null };
+  const cleaned = stripInternalTags(text);
+  if (text.search(HANDOFF_MARKER_RE) !== -1) {
+    // The itinerary still goes out: the handover reply may be the one sharing it.
+    // The tag alone is a silent handover: the customer is sent nothing.
+    return { reply: cleaned || null, needsHuman: true, sendPdfQuotationId };
   }
   return { reply: text, needsHuman: false, sendPdfQuotationId };
 }
@@ -156,8 +198,12 @@ module.exports = {
   withReplyLock,
   claim,
   release,
+  noteMissed,
+  hasMissed,
+  takeMissed,
   formatForWhatsapp,
   stripItineraryPdfMarkers,
+  stripInternalTags,
   parseAiDirectives,
   parseAiHandoff,
   HUMAN_HANDOFF_MARKER,

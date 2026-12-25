@@ -77,7 +77,15 @@ export default function Sidebar({ open, onClose }) {
   );
 
   // Plan state is the server's answer (/plans/me), not the JWT's plan id.
-  const { plan, isExpired, isTrial, trialDaysLeft, expiresAt, lapsedPlanId } = usePlanStatus();
+  const { plan, limits, usage, isExpired: isLocked, inGrace, isTrial, trialDaysLeft, expiresAt, lapsedPlanId } = usePlanStatus();
+  const isExpired = isLocked || inGrace;
+  const monthlyCredits = Number(limits?.aiActionsPerMonth ?? 0);
+  const creditsLeft = Math.max(0, monthlyCredits - Number(usage?.aiActions ?? 0)) + Number(usage?.aiWalletCredits ?? 0);
+  const creditsLine = limits?.canUseAi && monthlyCredits > 0 ? (
+    <p className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300 mb-1.5 tabular-nums">
+      {creditsLeft.toLocaleString('en-IN')} AI credits left
+    </p>
+  ) : null;
   const trialLeft = Math.max(0, Number(trialDaysLeft ?? 0));
 
   // When the paid period ends. From the server, since the JWT has no expiry
@@ -182,11 +190,12 @@ export default function Sidebar({ open, onClose }) {
                 {isExpired ? 'Expired' : `${trialLeft} ${trialLeft === 1 ? 'day' : 'days'} left`}
               </span>
             </div>
+            {creditsLine}
             <p className="text-[10px] text-slate-600 dark:text-zinc-400 mb-2 leading-tight">
               {isExpired
-                ? lapsedPlanId
-                  ? 'Renew to switch AI and automation back on.'
-                  : 'Choose a plan to keep AI and automation running.'
+                ? inGrace
+                  ? 'AI is paused. Renew before your account becomes view-only.'
+                  : 'View-only. Your data is safe; renew to open everything.'
                 : 'Every feature is unlocked during your trial.'}
             </p>
             <NavLink
@@ -217,6 +226,7 @@ export default function Sidebar({ open, onClose }) {
                   : `${daysUntilRenewal} ${daysUntilRenewal === 1 ? 'day' : 'days'} left`}
               </span>
             </div>
+            {creditsLine}
             <p className="text-[10px] text-slate-600 dark:text-zinc-400 mb-2 leading-tight">
               {renewalDate ? `Paid until ${renewalDate}. Renew from Profile to keep it going.` : 'Every feature included.'}
             </p>

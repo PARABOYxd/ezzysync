@@ -19,20 +19,24 @@ const { query } = require('../config/db');
  */
 async function findCustomerContext(tenantId, phone) {
   const digits = (phone || '').replace(/[^\d]/g, '');
-  const suffix = `%${digits.slice(-10)}`;
+  // An Instagram handle ("IG_name") has no number to compare; matching on its
+  // empty digits returned some other customer's booking.
+  const byNumber = digits.length >= 7 && !String(phone).startsWith('IG_');
+  const match = byNumber ? "regexp_replace(phone, '[^0-9]', '', 'g') LIKE $2" : 'phone = $2';
+  const target = byNumber ? `%${digits.slice(-10)}` : String(phone || '');
 
   const [bookingRes, leadRes] = await Promise.all([
     query(
       `SELECT * FROM bookings
-       WHERE tenant_id = $1 AND deleted = FALSE AND regexp_replace(phone, '[^0-9]', '', 'g') LIKE $2
+       WHERE tenant_id = $1 AND deleted = FALSE AND ${match}
        ORDER BY updated_at DESC LIMIT 1`,
-      [tenantId, suffix]
+      [tenantId, target]
     ),
     query(
       `SELECT * FROM leads
-       WHERE tenant_id = $1 AND deleted = FALSE AND regexp_replace(phone, '[^0-9]', '', 'g') LIKE $2
+       WHERE tenant_id = $1 AND deleted = FALSE AND ${match}
        ORDER BY created_at DESC LIMIT 1`,
-      [tenantId, suffix]
+      [tenantId, target]
     ),
   ]);
 
@@ -47,6 +51,21 @@ async function listQuotationsForPrompt(tenantId, limit = 25) {
      FROM quotations WHERE tenant_id = $1
      ORDER BY created_at DESC LIMIT $2`,
     [tenantId, limit]
+  );
+  return rows;
+}
+
+/** The newest quotation of each trip whose name has one of these words (plain letters only). */
+async function findQuotationsByTripWords(tenantId, words, limit = 6) {
+  const { rows } = await query(
+    `SELECT * FROM (
+       SELECT DISTINCT ON (LOWER(TRIM(trip_name)))
+              id, quotation_id, trip_name, price_quote, itinerary_days, departure_days, trip_types, pickup_options, highlights, inclusions, exclusions,
+              brochure_pdf_url, brochure_pdf_name, share_preference, custom_sections, created_at
+       FROM quotations WHERE tenant_id = $1 AND trip_name ILIKE ANY($2::text[])
+       ORDER BY LOWER(TRIM(trip_name)), created_at DESC
+     ) t ORDER BY created_at DESC LIMIT $3`,
+    [tenantId, words.map((w) => `%${w}%`), limit]
   );
   return rows;
 }
@@ -114,7 +133,7 @@ async function getChatHistoryByPhone(tenantId, phone, limit = 10) {
            OR ($4 <> '' AND LENGTH(regexp_replace(phone, '[^0-9]', '', 'g')) >= 7 AND RIGHT(regexp_replace(phone, '[^0-9]', '', 'g'), 10) = $4)
          )
      )
-     ORDER BY message_timestamp DESC
+     ORDER BY message_timestamp DESC, seq DESC
      LIMIT $5`,
     [tenantId, phone, rawDigits, last10, limit]
   );
@@ -124,6 +143,7 @@ async function getChatHistoryByPhone(tenantId, phone, limit = 10) {
 module.exports = {
   findCustomerContext,
   listQuotationsForPrompt,
+  findQuotationsByTripWords,
   listTourBatchesForPrompt,
   listKnownTripTitles,
   getChatHistoryByPhone,

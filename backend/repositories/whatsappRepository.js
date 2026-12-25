@@ -192,7 +192,7 @@ function normalizePhone(phone = '') {
  * Save an incoming or outgoing message.
  * Handles creating or updating the chat header in a single database transaction/block.
  */
-async function saveMessage(tenantId, phone, direction, text, customerName = '', incrementUnread = 0, messageId = null, status = 'sent', timestamp = null, messageType = 'text', mediaUrl = null, aiEnabled = false) {
+async function saveMessage(tenantId, phone, direction, text, customerName = '', incrementUnread = 0, messageId = null, status = 'sent', timestamp = null, messageType = 'text', mediaUrl = null, aiEnabled = false, sender = direction === 'inbound' ? 'customer' : 'agent') {
   const cleanPhone = normalizePhone(phone);
 
   // Meta delivers webhooks at least once, so the same message id genuinely
@@ -247,8 +247,9 @@ async function saveMessage(tenantId, phone, direction, text, customerName = '', 
 
   const upsert = await query(
     `INSERT INTO whatsapp_chats
-       (tenant_id, phone, customer_name, last_message, last_message_timestamp, unread_count, ai_enabled, transport)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, CASE WHEN $8::boolean THEN 'cloud_api' ELSE 'web' END)
+       (tenant_id, phone, customer_name, last_message, last_message_timestamp, unread_count, ai_enabled, transport, last_inbound_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, CASE WHEN $8::boolean THEN 'cloud_api' ELSE 'web' END,
+             CASE WHEN $8::boolean THEN now() END)
      ON CONFLICT (tenant_id, phone_key) DO UPDATE SET
        last_message = EXCLUDED.last_message,
        last_message_timestamp = EXCLUDED.last_message_timestamp,
@@ -272,10 +273,10 @@ async function saveMessage(tenantId, phone, direction, text, customerName = '', 
 
   // Insert the message
   const msgRes = await query(
-    `INSERT INTO whatsapp_messages (tenant_id, chat_id, direction, message_text, message_id, status, message_timestamp, message_type, media_url)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+    `INSERT INTO whatsapp_messages (tenant_id, chat_id, direction, message_text, message_id, status, message_timestamp, message_type, media_url, sender)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
      RETURNING *`,
-    [tenantId, chat.id, direction, text, storedMessageId, status, msgTimestamp, messageType, mediaUrl]
+    [tenantId, chat.id, direction, text, storedMessageId, status, msgTimestamp, messageType, mediaUrl, sender]
   );
 
   return { chat, message: msgRes.rows[0] };

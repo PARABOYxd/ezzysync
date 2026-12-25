@@ -23,7 +23,9 @@ export default function PlanPickerModal({ open, onClose, title, subtitle, footer
   const { user } = useAuth();
   const toast = useToast();
   const { plans, loading, error } = usePlanCatalog();
-  const { plan: current, isExpired, isTrial, lapsedPlanId } = usePlanStatus();
+  const { plan: current, isExpired, inGrace, isTrial, lapsedPlanId } = usePlanStatus();
+  // In the grace days the old plan is over too: any plan can be chosen.
+  const planEnded = isExpired || inGrace;
   const [cycle, setCycle] = useState('month');
   const [buying, setBuying] = useState(null);
   const isAdmin = user?.role === 'ADMIN';
@@ -44,7 +46,7 @@ export default function PlanPickerModal({ open, onClose, title, subtitle, footer
 
   if (!open) return null;
 
-  const activePaidId = !isExpired && !isTrial ? current?.id : null;
+  const activePaidId = !planEnded && !isTrial ? current?.id : null;
   const currentRank = plans.find((p) => p.id === activePaidId)?.rank || 0;
   const visible = plans.filter((p) => !p.legacy || p.id === activePaidId || p.id === lapsedPlanId);
   // Static class names so Tailwind keeps them; 4 cards (a legacy holder) get a
@@ -168,7 +170,7 @@ export default function PlanPickerModal({ open, onClose, title, subtitle, footer
               const yearlyAvailable = Boolean(plan.annualPriceLabel);
               const planCycle = cycle === 'year' && yearlyAvailable ? 'year' : 'month';
               const isCurrent = plan.id === activePaidId;
-              const isLapsed = plan.id === lapsedPlanId && isExpired;
+              const isLapsed = plan.id === lapsedPlanId && planEnded;
               const isLower = Boolean(activePaidId) && plan.purchasable && (plan.rank || 0) < currentRank;
               const price = planCycle === 'year' ? plan.annualPriceLabel : plan.priceLabel;
               const total = planCycle === 'year' ? plan.annualTotalWithGstLabel : plan.totalWithGstLabel;

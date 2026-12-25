@@ -618,6 +618,28 @@ async function findByPhone(tenantId, phone) {
 }
 
 /**
+ * Takes one of the customer's AI auto-fill runs. False when all are used; one
+ * statement, so two messages arriving together can never both take the last.
+ */
+async function claimAutoFillRun(tenantId, leadId, maxRuns) {
+  const { rowCount } = await query(
+    `UPDATE leads SET ai_autofill_count = ai_autofill_count + 1
+      WHERE tenant_id = $1 AND id = $2 AND ai_autofill_count < $3`,
+    [tenantId, leadId, maxRuns]
+  );
+  return rowCount === 1;
+}
+
+/** Hands a run back when the model was never actually called. */
+async function releaseAutoFillRun(tenantId, leadId) {
+  await query(
+    `UPDATE leads SET ai_autofill_count = GREATEST(ai_autofill_count - 1, 0)
+      WHERE tenant_id = $1 AND id = $2`,
+    [tenantId, leadId]
+  );
+}
+
+/**
  * Recomputes every active lead's Hot/Warm/Cold priority across all tenants
  * in one statement - run periodically by a cron job rather than derived on
  * every read, since nothing in this codebase caches a derived value.
@@ -967,6 +989,8 @@ module.exports = {
   existsByPhone,
   findActiveByPhone,
   findByPhone,
+  claimAutoFillRun,
+  releaseAutoFillRun,
   recomputeAllPriorities,
   isNonLeadPhone,
   getNonLeadByPhone,

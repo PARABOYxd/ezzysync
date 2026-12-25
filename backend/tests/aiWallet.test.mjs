@@ -280,7 +280,7 @@ describe('AI Wallet top-ups', () => {
   it('refuses to credit another agency\'s order', async () => {
     const owner = await createTenant({ planId: 'STARTER' });
     const intruder = await createTenant({ planId: 'STARTER' });
-    const order = await aiWalletService.createTopUpOrder(owner.tenantId, owner.userId, 'pack_2500');
+    const order = await aiWalletService.createTopUpOrder(owner.tenantId, owner.userId, 'pack_2200');
     await expect(
       aiWalletService.completeTopUp({ tenantId: intruder.tenantId, orderId: order.id, paymentId: unique('pay') })
     ).rejects.toMatchObject({ status: 400 });
@@ -297,7 +297,7 @@ describe('AI Wallet top-ups', () => {
         .set('Authorization', authHeaderFor({ tenantId: t.tenantId, userId: member.id, role: 'TEAM_MEMBER' }));
       expect(res.status).toBe(200);
       expect(res.body.balance).toBe(42);
-      expect(res.body.packs.map((p) => p.id)).toEqual(['pack_500', 'pack_1000', 'pack_2500']);
+      expect(res.body.packs.map((p) => p.id)).toEqual(['pack_500', 'pack_1000', 'pack_2200']);
       expect(Array.isArray(res.body.transactions)).toBe(true);
     });
 

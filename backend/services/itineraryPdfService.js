@@ -2,6 +2,7 @@ const axios = require('axios');
 const PDFDocument = require('pdfkit');
 const sharp = require('sharp');
 const env = require('../config/env');
+const { cleanTripName } = require('../utils/tripName');
 
 async function fetchPlaceholderImage(isLandscape = true) {
   try {
@@ -202,7 +203,7 @@ function buildItineraryPdf({ tripName, itineraryText, isPremium, coverImages = [
 }
 
 function itineraryFileName(tripName) {
-  const safeName = String(tripName || 'itinerary')
+  const safeName = (cleanTripName(tripName) || 'itinerary')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '') || 'itinerary';

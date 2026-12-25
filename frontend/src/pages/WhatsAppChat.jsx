@@ -7,6 +7,7 @@ import * as quotationService from '../services/quotationService';
 import * as bookingService from '../services/bookingService';
 import * as leadService from '../services/leadService';
 import { useToast } from '../hooks/useToast.jsx';
+import { usePlanStatus } from '../hooks/usePlanStatus.js';
 import { useAuth } from '../hooks/useAuth.jsx';
 import WhatsAppQRModal from '../components/whatsapp/WhatsAppQRModal.jsx';
 import AttachmentPreviewModal from '../components/whatsapp/AttachmentPreviewModal.jsx';
@@ -48,11 +49,13 @@ const MAX_ATTACHMENT_BYTES = 15 * 1024 * 1024;
 
 /** Why handing a chat to the AI did not produce a reply straight away. */
 const CATCH_UP_MESSAGE = {
+  autopilot_off: 'This chat is set to AI, but Autopilot is OFF, so AI will not reply. Turn it on in Settings → AI Control.',
   customer_not_waiting: 'AI is on for this chat. It will reply the next time the customer writes.',
   no_messages: 'AI is on for this chat. It will reply once the customer writes.',
   needs_human: 'AI read the conversation and decided this one needs you - it has handed it back.',
   not_connected: 'AI is on, but WhatsApp is not connected right now, so it could not reply.',
   already_replying: 'AI is already writing a reply on this chat.',
+  in_progress: 'AI is on for this chat and is writing a reply now. It will appear here in a moment.',
   no_reply: 'AI is on, but it had nothing to add to the last message.',
   default: 'AI is on for this chat, but it could not send a reply just now.',
 };
@@ -61,6 +64,8 @@ export default function WhatsAppChat() {
   const toast = useToast();
   // Needed to tell this agent's own messages apart from a colleague's.
   const { user } = useAuth();
+  const { aiControl } = usePlanStatus();
+  const autopilotOn = aiControl?.autopilotActive === true;
   // Settings is an admin page, so a member sees the status without the link.
   const canOpenSettings = (user?.role || 'ADMIN') === 'ADMIN';
   const MasterAiTag = canOpenSettings ? Link : 'div';
@@ -157,7 +162,16 @@ export default function WhatsAppChat() {
 
   const [replyingTo, setReplyingTo] = useState(null);
   const [forwardTargets, setForwardTargets] = useState([]);
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQueryState] = useState('');
+  // The 10-second refresh and the socket handler outlive the render they were
+  // made in, so they read the search from here. Reading the state gave them the
+  // empty search the page opened with, and the list jumped back to all chats.
+  const searchQueryRef = useRef('');
+  const chatListReqRef = useRef({ sent: 0, shown: 0 });
+  const setSearchQuery = (value) => {
+    searchQueryRef.current = value;
+    setSearchQueryState(value);
+  };
 
   const activeDraftKey = selectedChat?.id
     ? String(selectedChat.id)
@@ -444,10 +458,15 @@ export default function WhatsAppChat() {
     }
   };
 
-  const loadChats = async (search = searchQuery, limitOverride = null) => {
+  const loadChats = async (limitOverride = null) => {
+    const search = searchQueryRef.current;
+    const reqNo = ++chatListReqRef.current.sent;
     try {
       const limit = limitOverride ?? chatLimitRef.current;
       const data = await whatsappWebService.listChats({ search, limit });
+      // A slower answer, for an older search or an older refresh, must not replace this one.
+      if (search !== searchQueryRef.current || reqNo < chatListReqRef.current.shown) return;
+      chatListReqRef.current.shown = reqNo;
       setChats(data.chats || []);
       setHasMoreChats(Boolean(data.hasMore));
     } catch {
@@ -461,7 +480,7 @@ export default function WhatsAppChat() {
     try {
       const nextLimit = Math.min(chatLimitRef.current + CHAT_PAGE_SIZE, 200);
       chatLimitRef.current = nextLimit;
-      await loadChats(searchQuery, nextLimit);
+      await loadChats(nextLimit);
     } finally {
       setLoadingMoreChats(false);
     }
@@ -501,6 +520,9 @@ export default function WhatsAppChat() {
   };
 
   const applyDraftSelection = (draftChat, windowInfo = null) => {
+    // A thread still loading for the previous chat must not take the screen back.
+    latestChatReqRef.current = `draft:${draftChat?.phone}`;
+    setLoadingThread(false);
     setSelectedChat(draftChat);
     setChatWindow(windowInfo || null);
     setMessages([]);
@@ -913,17 +935,27 @@ export default function WhatsAppChat() {
     // Guarded because the takeover can send a real WhatsApp message; a double
     // click used to mean the customer got the same reply twice.
     if (!selectedChat?.id || togglingAi) return;
+    const chatId = selectedChat.id;
     const newStatus = !selectedChat.ai_enabled;
+    // The agent may open another chat meanwhile; never pull them back.
+    const stillOpen = () => String(selectedChatRef.current?.id) === String(chatId);
+    // Only a refresh: when it fails, the switch itself has still worked.
+    const refreshThread = async () => {
+      const data = await whatsappWebService.getChatMessages(chatId, { limit: PAGE_SIZE }).catch(() => null);
+      if (stillOpen()) {
+        if (data?.chat) setSelectedChat(data.chat);
+        if (data?.messages) setMessages(data.messages);
+      }
+      loadChats();
+      return data?.chat;
+    };
     setTogglingAi(true);
     try {
-      const res = await whatsappWebService.toggleChatAi(selectedChat.id, newStatus);
-      
-      // Pull fresh thread and chat metadata so agent immediately sees all messages
-      const data = await whatsappWebService.getChatMessages(selectedChat.id, { limit: PAGE_SIZE });
-      if (data?.chat) setSelectedChat(data.chat);
-      else setSelectedChat((prev) => ({ ...prev, ai_enabled: newStatus, needs_human: false }));
-      if (data?.messages) setMessages(data.messages);
-      loadChats();
+      const res = await whatsappWebService.toggleChatAi(chatId, newStatus);
+      if (stillOpen()) {
+        setSelectedChat((prev) => ({ ...prev, ai_enabled: newStatus, needs_human: newStatus ? false : prev.needs_human }));
+      }
+      await refreshThread();
 
       if (res?.catchUp?.sent) {
         toast.success('AI read the conversation and replied.');
@@ -932,8 +964,14 @@ export default function WhatsAppChat() {
       } else {
         toast.info(CATCH_UP_MESSAGE[res?.catchUp?.reason] || CATCH_UP_MESSAGE.default);
       }
-    } catch {
-      toast.error('Could not change the AI setting for this chat.');
+    } catch (err) {
+      // No answer is not a "no": look at what the server actually saved.
+      const chat = err.response ? null : await refreshThread();
+      if (chat && Boolean(chat.ai_enabled) === newStatus) {
+        toast.success(newStatus ? 'AI is on for this chat.' : 'Switched to Human Mode. You are replying to this chat now.');
+      } else {
+        toast.error(err.response?.data?.message || 'Could not change the AI setting for this chat. Please check your internet and try again.');
+      }
     } finally {
       setTogglingAi(false);
     }
@@ -1200,7 +1238,7 @@ export default function WhatsAppChat() {
       toast.success(`Sent ${photoUrls.length} stay photo${photoUrls.length > 1 ? 's' : ''} to WhatsApp!`);
       setItineraryModalOpen(false);
       await loadChatMessages(chatId);
-      loadChats({ silent: true });
+      loadChats();
     } catch (err) {
       toast.error(err.response?.data?.message || 'Could not send stay photos.');
     }
@@ -1289,6 +1327,7 @@ export default function WhatsAppChat() {
         await loadChatMessages(res.chatId);
       } else if (res?.draftChat) {
         applyDraftSelection(res.draftChat, res.window);
+        loadChats(); // the search was cleared, so bring the full list back
       }
     } catch (err) {
       toast.error(err.response?.data?.message || 'Could not start new chat. Make sure WhatsApp is connected.');
@@ -1421,20 +1460,20 @@ export default function WhatsAppChat() {
         {/* Right: Master AI Status (Read-only status with link to Settings) */}
         <div className="flex items-center gap-1.5 shrink-0">
           <MasterAiTag
-            {...(canOpenSettings ? { to: '/settings' } : {})}
-            title={canOpenSettings ? 'Master AI default for new chats. Click to manage in Settings.' : 'Master AI default for new chats, set by your admin.'}
+            {...(canOpenSettings ? { to: '/settings?tab=ai' } : {})}
+            title={canOpenSettings ? 'Whether AI may reply by itself. Click to change it in Settings.' : 'Whether AI may reply by itself. Your admin decides this.'}
             className="flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg bg-slate-50 dark:bg-slate-800/80 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 transition"
           >
-            <Bot className={`w-3.5 h-3.5 ${session.aiAutopilotEnabled ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-400'}`} />
-            <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 hidden xs:inline">Master AI:</span>
+            <Bot className={`w-3.5 h-3.5 ${autopilotOn ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-400'}`} />
+            <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Autopilot:</span>
             <span
               className={`text-[10px] font-extrabold px-1.5 py-0.5 rounded ${
-                session.aiAutopilotEnabled
+                autopilotOn
                   ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300'
                   : 'bg-slate-200 text-slate-600 dark:bg-slate-700 dark:text-slate-400'
               }`}
             >
-              {session.aiAutopilotEnabled ? 'ON' : 'OFF'}
+              {autopilotOn ? 'ON' : 'OFF'}
             </span>
           </MasterAiTag>
         </div>
@@ -1451,7 +1490,7 @@ export default function WhatsAppChat() {
             onSearchChange={(value) => {
               setSearchQuery(value);
               chatLimitRef.current = CHAT_PAGE_SIZE;
-              loadChats(value, CHAT_PAGE_SIZE);
+              loadChats(CHAT_PAGE_SIZE);
             }}
             sessionStatus={session.status}
             cloudApiConfigured={cloudApiConfigured}

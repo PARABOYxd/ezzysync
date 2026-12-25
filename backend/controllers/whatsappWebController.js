@@ -7,6 +7,7 @@ const templateRepo = require('../repositories/whatsappTemplateRepository');
 const itineraryPdfService = require('../services/itineraryPdfService');
 const aiService = require('../services/aiService');
 const hotelRepository = require('../repositories/hotelRepository');
+const leadRepository = require('../repositories/leadRepository');
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -259,7 +260,6 @@ async function createLeadFromChat(req, res, next) {
       return res.json({ message: 'Lead already linked', chat });
     }
 
-    const leadRepository = require('../repositories/leadRepository');
     const leadService = require('../services/leadService');
     const existingNonLead = await leadRepository.getNonLeadByPhone(req.user.tenantId, chat.phone);
     if (existingNonLead?.lead_id) {
@@ -429,6 +429,12 @@ async function toggleChatAi(req, res, next) {
     // could not tell "toggled" from "that chat is not yours". Look first.
     const chat = await whatsappWebRepository.findChatById(req.user.tenantId, chatId);
     if (!chat) return res.status(404).json({ message: 'Chat not found' });
+    if (enabled && chat.opted_out) {
+      return res.status(409).json({ message: 'This customer sent STOP, so AI cannot message them. You can still reply yourself.' });
+    }
+    if (enabled && await leadRepository.isNonLeadPhone(req.user.tenantId, chat.phone)) {
+      return res.status(409).json({ message: 'This contact is marked Not a Lead. Restore the lead first to use AI on this chat.' });
+    }
 
     await whatsappWebRepository.setChatAiEnabled(req.user.tenantId, chatId, enabled);
 
@@ -438,12 +444,7 @@ async function toggleChatAi(req, res, next) {
     // the toggle itself has already succeeded by this point.
     let catchUp = { sent: false, reason: 'not_requested' };
     if (Boolean(enabled)) {
-      try {
-        catchUp = await whatsappWebService.sendAiCatchUpMessage(req.user.tenantId, chatId);
-      } catch (err) {
-        catchUp = { sent: false, reason: 'error' };
-        req.log?.warn?.({ err, chatId }, 'AI catch-up message failed after enabling autopilot');
-      }
+      catchUp = await whatsappWebService.startAiCatchUp(req.user.tenantId, chatId);
     }
 
     res.json({ success: true, aiEnabled: Boolean(enabled), catchUp });
