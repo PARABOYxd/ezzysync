@@ -620,11 +620,7 @@ async function pollInbox(tenantId) {
         const aiReplyResult = await aiService.generateWhatsappReply(
           tenantId,
           { phone: `IG_${handle}`, message: text },
-          {
-            // Instagram replies are text only, so an itinerary goes as a link.
-            canSendPdf: false,
-            onHistoryError: (histErr) => logger.warn({ err: histErr }, 'Error loading history for IG DM'),
-          }
+          { onHistoryError: (histErr) => logger.warn({ err: histErr }, 'Error loading history for IG DM') }
         );
 
         const { reply: replyText, needsHuman } = require('./whatsappAiPolicy').parseAiDirectives(aiReplyResult?.reply);

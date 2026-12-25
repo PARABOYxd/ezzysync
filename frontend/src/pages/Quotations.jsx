@@ -2,7 +2,7 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { copyText } from '../utils/clipboard.js';
 import { Plus, Search, Link2, Check, Trash2, Edit, CopyPlus, FileText, Download, Lock } from 'lucide-react';
 import * as quotationService from '../services/quotationService';
-import { formatCurrency, formatDate } from '../utils/formatters';
+import { formatCurrency } from '../utils/formatters';
 import { useToast } from '../hooks/useToast.jsx';
 import { useAuth } from '../hooks/useAuth.jsx';
 import { usePermission } from '../hooks/usePermission.js';
@@ -103,6 +103,12 @@ export default function Quotations() {
     delete duplicated.quotationId;
     delete duplicated.createdAt;
     delete duplicated.updatedAt;
+    // The copy is a new trip, not another one for the same customer.
+    delete duplicated.customerId;
+    delete duplicated.customerName;
+    delete duplicated.phone;
+    delete duplicated.email;
+    delete duplicated.validUntil;
 
     setEditingQuotation(duplicated);
     setFormOpen(true);
@@ -297,10 +303,9 @@ export default function Quotations() {
                         <p className="text-lg font-bold text-slate-900 dark:text-white tabular-nums leading-tight">
                           {Number(q.priceQuote) > 0 ? formatCurrency(q.priceQuote) : <span className="text-sm font-medium text-slate-400">No price set</span>}
                         </p>
-                        <p className="text-[11px] text-slate-500 dark:text-zinc-400 truncate">
-                          {q.customerName && q.customerName !== 'TBD' ? q.customerName : 'Template'}
-                          {q.createdAt ? ` · ${formatDate(q.createdAt)}` : ''}
-                        </p>
+                        {q.customerName && q.customerName !== 'TBD' && (
+                          <p className="text-[11px] text-slate-500 dark:text-zinc-400 truncate">{q.customerName}</p>
+                        )}
                       </div>
                     </div>
                   </div>

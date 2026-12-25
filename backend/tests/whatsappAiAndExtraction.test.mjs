@@ -15,8 +15,9 @@ describe('WhatsApp AI handoff parser', () => {
       reply: 'Connecting you with our team.',
       needsHuman: true,
     });
+    // The tag alone hands over silently.
     expect(aiPolicy.parseAiHandoff('[FALLBACK_HUMAN_NEEDED]')).toEqual({
-      reply: aiPolicy.DEFAULT_HANDOFF_MESSAGE,
+      reply: null,
       needsHuman: true,
     });
   });
@@ -116,17 +117,13 @@ describe('AI prompt & package grounding', () => {
     expect(prompt).toContain('Travellers=4');
     expect(prompt).toContain('Departure Date=2026-12-18');
     expect(prompt).toContain('Departures: Every Fri');
-    // The other trip is offered by name only; its details stay out.
-    expect(prompt).toContain('ALL TRIPS WE OFFER: Chopta Tungnath Trek, Daily Rishikesh Rafting');
-    expect(prompt).not.toContain('Fixed Group Batch Date');
-    expect(prompt).toContain('Next departures: Fri 11 Dec 2026, Fri 18 Dec 2026, Fri 25 Dec 2026');
-    expect(prompt).toContain('Travel date: Fri 18 Dec 2026 (matches)');
-    expect(prompt).toContain('Pickup: Delhi (matches)');
-    expect(prompt).toContain('Still missing: group or private tour');
+    // The other trip is named, but none of its details are given.
+    expect(prompt).toContain('OTHER TRIPS WE OFFER');
+    expect(prompt).not.toContain('Base Price: ₹1,500');
     expect(prompt).toContain('Fixed Group Batch & Customized Private');
     expect(prompt).toContain('Exclusions: Personal expenses');
-    expect(prompt).toContain('At most 10 short lines');
-    expect(prompt).toContain('[FALLBACK_HUMAN_NEEDED]');
+    expect(prompt).toContain('collect the missing basic details in one go');
+    expect(prompt).toContain('NO HALLUCINATION');
   });
 
   it('uses Stage 1 names-only when no trip matches and marks returning Hi as NOT first message', () => {
@@ -149,10 +146,10 @@ describe('AI prompt & package grounding', () => {
       currentDate: '2026-12-05',
     });
 
-    expect(prompt).toContain('ALL TRIPS WE OFFER');
+    expect(prompt).toContain('TRIPS WE OFFER');
     expect(prompt).toContain('Chopta Tungnath Trek, Spiti Valley');
     expect(prompt).not.toContain('Secret Tent');
-    expect(prompt).toContain('First message ever: NO');
+    expect(prompt).toContain('Is First Message Ever: NO');
   });
 });
 

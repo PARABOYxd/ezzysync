@@ -55,6 +55,21 @@ async function listQuotationsForPrompt(tenantId, limit = 25) {
   return rows;
 }
 
+/** The newest quotation of each trip whose name has one of these words (plain letters only). */
+async function findQuotationsByTripWords(tenantId, words, limit = 6) {
+  const { rows } = await query(
+    `SELECT * FROM (
+       SELECT DISTINCT ON (LOWER(TRIM(trip_name)))
+              id, quotation_id, trip_name, price_quote, itinerary_days, departure_days, trip_types, pickup_options, highlights, inclusions, exclusions,
+              brochure_pdf_url, brochure_pdf_name, share_preference, custom_sections, created_at
+       FROM quotations WHERE tenant_id = $1 AND trip_name ILIKE ANY($2::text[])
+       ORDER BY LOWER(TRIM(trip_name)), created_at DESC
+     ) t ORDER BY created_at DESC LIMIT $3`,
+    [tenantId, words.map((w) => `%${w}%`), limit]
+  );
+  return rows;
+}
+
 /** Upcoming active group departures, soonest first, with booked seat counts. */
 async function listTourBatchesForPrompt(tenantId, limit = 10) {
   const { rows } = await query(
@@ -128,6 +143,7 @@ async function getChatHistoryByPhone(tenantId, phone, limit = 10) {
 module.exports = {
   findCustomerContext,
   listQuotationsForPrompt,
+  findQuotationsByTripWords,
   listTourBatchesForPrompt,
   listKnownTripTitles,
   getChatHistoryByPhone,

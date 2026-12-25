@@ -2,11 +2,11 @@ const axios = require('axios');
 const env = require('../config/env');
 const bookingService = require('./bookingService');
 const settingsService = require('./settingsService');
-const replyState = require('./whatsappReplyState');
 const logger = require('../utils/logger');
 
 const PRIMARY_GEMINI_MODEL = env.gemini.model;
-const FALLBACK_GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-flash-lite-latest'];
+// Google retires models: 2.0 and 2.5 flash now answer 404. Best first.
+const FALLBACK_GEMINI_MODELS = ['gemini-3-flash-preview', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
 const GEMINI_TIMEOUT_MS = env.gemini.timeoutMs;
 
 // JSON schema for Gemini structured output
@@ -107,17 +107,39 @@ const quotationPlanJsonSchema = {
  * tokens count against that same budget, so a 200 cap left only a handful for
  * the reply and returned truncated fragments with finishReason MAX_TOKENS.
  */
-// A rate limit clears in seconds, so a couple of short waits are worth it -
-// but an inbound WhatsApp message is a person waiting for a reply, so the
-// total delay stays well under the point where a bot feels broken.
-const GEMINI_MAX_RETRIES = 2;
-const GEMINI_RETRY_BASE_MS = 1000;
-const GEMINI_MAX_RETRY_DELAY_MS = 8000;
+// A per-minute limit clears in seconds, so one short wait is worth it. A used-up
+// daily quota or a retired model does not clear while a customer is waiting.
+const GEMINI_MAX_WAIT_MS = 8000;
+const MODEL_REST_MS = { unavailable: 20000, rateLimited: 5000, longest: 60 * 60 * 1000 };
+// A person is waiting on WhatsApp: a model that is slow today is passed over.
+const CHAT_REPLY_TIMEOUT_MS = 12000;
+
+/** Models not worth asking right now, and those that refuse thinkingConfig. */
+const modelRestsUntil = new Map();
+const modelsWithoutThinking = new Set();
+
+function resetModelMemory() {
+  modelRestsUntil.clear();
+  modelsWithoutThinking.clear();
+}
+
+/** How long to leave a model alone after this error; 0 means the error is not about the model. */
+function restAfter(err) {
+  const status = err.response?.status;
+  if (status === 404) return MODEL_REST_MS.longest;
+  if (status === 429) {
+    // Google sends the wait it wants in RetryInfo.
+    const info = err.response.data?.error?.details?.find((d) => String(d['@type'] || '').includes('RetryInfo'));
+    const asked = Math.round(Number.parseFloat(info?.retryDelay) * 1000);
+    return Math.min(asked > 0 ? asked : MODEL_REST_MS.rateLimited, MODEL_REST_MS.longest);
+  }
+  if (status >= 500 || err.code === 'ECONNABORTED') return MODEL_REST_MS.unavailable;
+  return 0;
+}
 
 const WHATSAPP_REPLY_CONFIG = {
-  // Ten short lines plus a PDF tag; at 280 the tag itself could be cut in half.
-  maxOutputTokens: 400,
-  temperature: 0.35,
+  maxOutputTokens: 380,
+  temperature: 0.2,
   thinkingConfig: { thinkingBudget: 0 },
 };
 
@@ -125,102 +147,65 @@ function isConfigured() {
   return Boolean(env.geminiApiKey && env.geminiApiKey.trim());
 }
 
-/** Single entry point for Gemini generateContent with automatic model fallback.
- * Returns the first candidate's text, or undefined when the model returned nothing usable. */
-async function generateContent(parts, generationConfig) {
+/**
+ * Single entry point for Gemini generateContent with automatic model fallback.
+ * Returns the first candidate's text, or undefined when no model answered.
+ *
+ * A model that is out of quota, retired or down is passed over at once and left
+ * alone for a while, so the next message does not wait for it again. Only when
+ * every model is busy, and one of them is free again within seconds, does this
+ * wait and go round a second time.
+ */
+async function generateContent(parts, generationConfig, { timeoutMs = GEMINI_TIMEOUT_MS } = {}) {
   const apiKey = (env.geminiApiKey || '').trim();
   if (!apiKey) {
     logger.warn('[aiService] GEMINI_API_KEY is not configured in env.');
     return undefined;
   }
 
-  const modelsToTry = Array.from(new Set([PRIMARY_GEMINI_MODEL, ...FALLBACK_GEMINI_MODELS]));
-  let lastError = null;
-
-  const url = (model) =>
-    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
-
-  const call = async (model, config) => {
-    const requestBody = { contents: [{ parts }] };
-    if (config) requestBody.generationConfig = config;
-    return axios.post(url(model), requestBody, {
-      headers: { 'Content-Type': 'application/json' },
-      timeout: GEMINI_TIMEOUT_MS,
-    });
-  };
-
-  /**
-   * Retries a rate-limited model before giving up on it.
-   *
-   * Gemini's free tier limits requests per minute, and a busy WhatsApp inbox
-   * reaches that easily - several customers writing at once is enough. A 429
-   * used to drop the model immediately and move to the next one, so a brief
-   * burst could exhaust the whole fallback chain in under a second and the
-   * customer got no reply at all, for a limit that had cleared moments later.
-   *
-   * Only 429 and 5xx are retried: those are the server saying "later". A 400
-   * means the request itself is wrong and will be just as wrong next time.
-   */
-  const callWithBackoff = async (model, config) => {
-    for (let attempt = 0; ; attempt += 1) {
-      try {
-        return await call(model, config);
-      } catch (err) {
-        const status = err.response?.status;
-        const worthRetrying = status === 429 || (status >= 500 && status < 600);
-        if (!worthRetrying || attempt >= GEMINI_MAX_RETRIES) throw err;
-
-        // Google sends the wait it wants in RetryInfo; honour it when present,
-        // otherwise back off 1s, 2s, 4s.
-        const retryInfo = err.response?.data?.error?.details?.find((d) =>
-          String(d['@type'] || '').includes('RetryInfo')
-        );
-        const suggestedMs = retryInfo?.retryDelay
-          ? Math.round(parseFloat(String(retryInfo.retryDelay).replace('s', '')) * 1000)
-          : null;
-        const delayMs = Math.min(
-          suggestedMs && suggestedMs > 0 ? suggestedMs : GEMINI_RETRY_BASE_MS * 2 ** attempt,
-          GEMINI_MAX_RETRY_DELAY_MS
-        );
-
-        logger.warn(
-          { model, status, attempt: attempt + 1, delayMs },
-          '[aiService] Gemini rate-limited or unavailable, backing off before retry'
-        );
-        await new Promise((resolve) => setTimeout(resolve, delayMs));
-      }
-    }
-  };
-
-  for (const model of modelsToTry) {
+  const models = Array.from(new Set([PRIMARY_GEMINI_MODEL, ...FALLBACK_GEMINI_MODELS]));
+  const call = (model, config) => axios.post(
+    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
+    { contents: [{ parts }], ...(config ? { generationConfig: config } : {}) },
+    { headers: { 'Content-Type': 'application/json' }, timeout: timeoutMs }
+  );
+  const ask = async (model) => {
+    const { thinkingConfig, ...plain } = generationConfig || {};
+    if (!thinkingConfig || modelsWithoutThinking.has(model)) return call(model, generationConfig && plain);
     try {
-      let response;
-      try {
-        response = await callWithBackoff(model, generationConfig);
-      } catch (err) {
-        // Lighter models reject thinkingConfig with a bare 400
-        // "Request contains an invalid argument" that names no field, so the
-        // trigger has to be the status code rather than the message text.
-        // Retrying without it beats skipping a model that otherwise works.
-        const rejectsThinking =
-          generationConfig?.thinkingConfig && err.response?.status === 400;
-        if (!rejectsThinking) throw err;
-
-        logger.warn({ model }, '[aiService] Model rejected thinkingConfig, retrying without it');
-        const { thinkingConfig, ...rest } = generationConfig;
-        response = await callWithBackoff(model, rest);
-      }
-
-      const text = response.data?.candidates?.[0]?.content?.parts?.[0]?.text;
-      const finishReason = response.data?.candidates?.[0]?.finishReason;
-      if (finishReason === 'MAX_TOKENS') {
-        logger.warn({ model, finishReason }, '[aiService] Reply hit the output cap and may be truncated');
-      }
-      if (text) return text;
+      return await call(model, generationConfig);
     } catch (err) {
-      lastError = err;
-      logger.warn({ model, err: err.response?.data || err.message }, `[aiService] Model ${model} generateContent failed, trying next...`);
+      // Lighter models reject thinkingConfig with a bare 400 "Request contains
+      // an invalid argument" that names no field, so only the status tells.
+      if (err.response?.status !== 400) throw err;
+      const response = await call(model, plain);
+      modelsWithoutThinking.add(model);
+      return response;
     }
+  };
+
+  let lastError = null;
+  for (let round = 0; round < 2; round += 1) {
+    for (const model of models) {
+      if ((modelRestsUntil.get(model) || 0) > Date.now()) continue;
+      try {
+        const response = await ask(model);
+        const candidate = response.data?.candidates?.[0];
+        if (candidate?.finishReason === 'MAX_TOKENS') {
+          logger.warn({ model }, '[aiService] Reply hit the output cap and may be truncated');
+        }
+        const text = candidate?.content?.parts?.[0]?.text;
+        if (text) return text;
+      } catch (err) {
+        lastError = err;
+        const restMs = restAfter(err);
+        if (restMs) modelRestsUntil.set(model, Date.now() + restMs);
+        logger.warn({ model, restMs, err: err.response?.data || err.message }, `[aiService] Model ${model} generateContent failed, trying next...`);
+      }
+    }
+    const waitMs = Math.min(...models.map((m) => modelRestsUntil.get(m) || 0)) - Date.now();
+    if (round > 0 || waitMs <= 0 || waitMs > GEMINI_MAX_WAIT_MS) break;
+    await new Promise((resolve) => setTimeout(resolve, waitMs + 50));
   }
 
   logger.error({ err: lastError?.response?.data || lastError?.message }, '[aiService] All Gemini models failed to generate content');
@@ -413,6 +398,7 @@ function findBookingByPhone(bookings, phone) {
 }
 
 const aiContextRepository = require('../repositories/aiContextRepository');
+const { tripWords, pickTripsForChat, stripNotes, reviewReply } = require('./whatsappReplyGuard');
 
 function formatFollowUpHistory(logs) {
   if (!logs || logs.length === 0) return null;
@@ -508,8 +494,9 @@ function scorePackageMatches(itineraries, focusQuery = '') {
 
   return itineraries
     .map((pkg) => {
-      const hay = `${pkg.trip_name || pkg.name || ''} ${(pkg.highlights || []).join(' ')}`.toLowerCase();
-      const score = tokens.reduce((sum, tok) => sum + (hay.includes(tok) ? 1 : 0), 0);
+      // Whole words or their start: matched anywhere, "hai" found Thailand.
+      const hay = `${pkg.trip_name || pkg.name || ''} ${(pkg.highlights || []).join(' ')}`.toLowerCase().split(/[^a-z0-9]+/);
+      const score = tokens.reduce((sum, tok) => sum + (hay.some((w) => w === tok || (tok.length >= 4 && w.startsWith(tok))) ? 1 : 0), 0);
       return { pkg, score };
     })
     .filter((item) => item.score > 0)
@@ -523,43 +510,17 @@ function formatInrAmount(val) {
   return num.toLocaleString('en-IN', { maximumFractionDigits: 0 });
 }
 
-/** The one thing to send when a trip's itinerary is shared: a PDF tag, a link, or null. */
-function itineraryShareFor(it, { canSendPdf = true } = {}) {
-  const hasUploadedPdf = Boolean(String(it.brochure_pdf_url || '').trim());
-  const sharePref = it.share_preference || (hasUploadedPdf ? 'uploaded_pdf' : 'crm_link');
-  const sendsPdf = it.id && ((sharePref === 'uploaded_pdf' && hasUploadedPdf) || sharePref === 'crm_pdf');
-  if (sendsPdf && canSendPdf) return `[SEND_ITINERARY_PDF:${it.id}]`;
-  return it.previewUrl || null;
-}
-
-/** A group batch has no itinerary of its own, so it shares its trip's. */
-function itineraryShareForTitle(itineraries, title, options) {
-  for (const it of itineraries || []) {
-    if ((it.trip_name || it.name) !== title) continue;
-    const share = itineraryShareFor(it, options);
-    if (share) return share;
-  }
-  return null;
-}
-
-function formatPackagesForPrompt(itineraries, {
-  maxPackages = 4, maxDays = 8, focusQuery = '', matchedOnly = false,
-  state = null, canSendPdf = true, currentDate = replyState.storedDateToIso(new Date()),
-} = {}) {
+function formatPackagesForPrompt(itineraries, { maxPackages = 4, maxDays = 8, focusQuery = '', matchedOnly = false, firstTrips = [] } = {}) {
   if (!itineraries || itineraries.length === 0) return '';
 
-  // The trips the customer is on come first; a typo in the chat must not hide them.
-  const nameOf = (it) => it.trip_name || it.name;
-  const pinned = new Set([state?.activeTrip, ...(state?.unclearTrips || [])].filter(Boolean));
-  const matched = Array.from(new Set([
-    ...itineraries.filter((it) => pinned.has(nameOf(it))),
-    ...scorePackageMatches(itineraries, focusQuery),
-  ]));
+  // What the customer named comes before what merely shares words with the chat.
+  const matched = [...new Set([...firstTrips, ...scorePackageMatches(itineraries, focusQuery)])];
   const usingStageOne = matchedOnly && matched.length === 0;
 
-  const titles = Array.from(new Set(itineraries.map(nameOf).filter(Boolean)));
-  const allTrips = `ALL TRIPS WE OFFER: ${titles.slice(0, 20).join(', ')}\n\n`;
-  if (usingStageOne) return allTrips;
+  if (usingStageOne) {
+    const titles = Array.from(new Set(itineraries.map((i) => i.trip_name || i.name).filter(Boolean)));
+    return `TRIPS WE OFFER (ask which trip they want naturally without saying "listed" or "system"; hand off if they ask for another destination):\n${titles.slice(0, 20).join(', ')}\n\n`;
+  }
 
   const list = matched.length > 0 ? matched : itineraries;
   const lines = list.slice(0, maxPackages).map((it, idx) => {
@@ -575,8 +536,7 @@ function formatPackagesForPrompt(itineraries, {
     parts.push(priceStr ? `Base Price: ₹${priceStr}` : 'Price: on request');
 
     if (it.departure_date) {
-      const iso = replyState.storedDateToIso(it.departure_date);
-      const dateStr = iso ? replyState.formatDate(iso) : String(it.departure_date);
+      const dateStr = new Date(it.departure_date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
       const totalSeats = Number(it.total_capacity || 0);
       const bookedSeats = Number(it.confirmed_seats || 0);
       const seatInfo = totalSeats > 0 ? ` (${Math.max(0, totalSeats - bookedSeats)} seats open)` : '';
@@ -601,11 +561,6 @@ function formatPackagesForPrompt(itineraries, {
     if (Array.isArray(depDays) && depDays.length > 0) {
       parts.push(depDays.length === 7 ? 'Departures: Daily (All 7 days)' : `Departures: Every ${depDays.join(', ')}`);
     }
-
-    const isActive = state?.activeTrip === nameOf(it);
-    const sameTrip = itineraries.filter((other) => nameOf(other) === nameOf(it));
-    const departures = isActive ? state.departures : replyState.departuresText(sameTrip, currentDate);
-    if (departures) parts.push(`Next departures: ${departures}`);
 
     const types = it.trip_types || it.tripTypes;
     if (Array.isArray(types) && types.length > 0) {
@@ -652,11 +607,30 @@ function formatPackagesForPrompt(itineraries, {
       if (secSummary) parts.push(secSummary);
     }
 
-    parts.push(`Itinerary: ${itineraryShareFor(it, { canSendPdf }) || itineraryShareForTitle(itineraries, nameOf(it), { canSendPdf }) || 'NOT AVAILABLE'}`);
+    const hasUploadedPdf = Boolean(String(it.brochure_pdf_url || '').trim());
+    const sharePref = it.share_preference || (hasUploadedPdf ? 'uploaded_pdf' : 'crm_link');
+    const wantsPdfAutoSend =
+      it.id &&
+      ((sharePref === 'uploaded_pdf' && hasUploadedPdf) || sharePref === 'crm_pdf');
+
+    if (hasUploadedPdf && days.length === 0) {
+      parts.push(`Brochure PDF: ${it.brochure_pdf_name || `${it.trip_name || it.name}.pdf`} (ready to send as PDF)`);
+    }
+
+    if (wantsPdfAutoSend) {
+      parts.push(`PdfShareTag: [SEND_ITINERARY_PDF:${it.id}] (Share as PDF brochure — append [SEND_ITINERARY_PDF:${it.id}] at the END of your reply the first time you share this package)`);
+    } else if (it.previewUrl) {
+      parts.push(`Itinerary Link: ${it.previewUrl}`);
+    }
     return parts.join(' | ');
   });
 
-  return `MATCHING PACKAGES & BATCHES (ONLY source of trip facts):\n${lines.join('\n')}\n\n${allTrips}`;
+  const shown = new Set(list.slice(0, maxPackages).map((i) => i.trip_name || i.name));
+  const others = Array.from(new Set(itineraries.map((i) => i.trip_name || i.name))).filter((t) => t && !shown.has(t));
+  const othersLine = matchedOnly && others.length > 0
+    ? `OTHER TRIPS WE OFFER (names only, if they ask what else you have): ${others.slice(0, 20).join(', ')}\n`
+    : '';
+  return `MATCHING PACKAGES & BATCHES (ONLY source of trip facts):\n${lines.join('\n')}\n${othersLine}\n`;
 }
 
 /**
@@ -691,11 +665,19 @@ async function loadChatContext(tenantId, phone) {
   return { booking, lead };
 }
 
-// STATE is read from a longer stretch of chat than the model is shown.
-const PROMPT_HISTORY_MESSAGES = 10;
-const STATE_HISTORY_MESSAGES = 40;
+const GENERIC_LEAD_VALUES = new Set(['whatsapp contact', 'guest', 'new inquiry', 'ezzysync', 'inquiry via whatsapp', 'inquiry']);
+const leadValue = (value) => (value && !GENERIC_LEAD_VALUES.has(String(value).trim().toLowerCase()) ? value : 'not set');
 
-function buildWhatsappReplyPrompt({
+/** Dates with their weekday, so "1 January" is matched to a departure day, not guessed. */
+function upcomingDays(currentDate, count = 21) {
+  const start = new Date(`${currentDate}T00:00:00Z`);
+  if (Number.isNaN(start.getTime())) return '';
+  return Array.from({ length: count }, (_, i) => new Date(start.getTime() + i * 86400000)
+    .toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }).replace(',', '')).join(', ');
+}
+
+/** The facts a reply may use, and the conversation so far. */
+function buildReplyContext({
   booking,
   lead,
   itineraries,
@@ -703,12 +685,9 @@ function buildWhatsappReplyPrompt({
   chatHistory,
   phone,
   message,
-  companyName = 'our agency',
   currentDate = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }),
-  canSendPdf = true,
-  state = replyState.buildReplyState({ booking, lead, itineraries, chatHistory, message, currentDate }),
 }) {
-  let context = `Today: ${replyState.formatDate(currentDate)}. Tomorrow: ${replyState.formatDate(replyState.addDays(currentDate, 1))}.\n`;
+  let context = `Today: ${currentDate}\nCalendar: ${upcomingDays(currentDate)}\n`;
 
   if (booking) {
     context += `BOOKING: Name=${booking.customerName}, Trip=${booking.trip}, Date=${booking.departure}, Pax=${booking.members}, Total=₹${booking.totalAmount}, Paid=₹${booking.paid}, Pending=₹${booking.remaining}, Pickup=${booking.pickup || 'none'}, Status=${booking.travelStatus}/${booking.paymentStatus}, Notes=${booking.notes || 'none'}, FollowUps=${followUpHistory}\n`;
@@ -716,7 +695,7 @@ function buildWhatsappReplyPrompt({
     const depDateStr = lead.departure_date
       ? new Date(lead.departure_date).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })
       : 'not set';
-    context += `LEAD: Name=${lead.customer_name || 'not set'}, Interested Trip=${lead.interest || 'not set'}, Travellers=${lead.travelers || 'not set'}, Departure Date=${depDateStr}, Budget=${lead.budget || 'not set'}, Stage=${lead.stage || 'New'}, Notes=${lead.notes || 'none'}\n`;
+    context += `LEAD: Name=${leadValue(lead.customer_name)}, Interested Trip=${leadValue(lead.interest)}, Travellers=${lead.travelers || 'not set'}, Departure Date=${depDateStr}, Budget=${lead.budget || 'not set'}, Stage=${lead.stage || 'New'}, Notes=${lead.notes || 'none'}\n`;
   } else {
     context += `LEAD: none yet (${phone})\n`;
   }
@@ -724,7 +703,11 @@ function buildWhatsappReplyPrompt({
   const recentText = (chatHistory || []).slice(-4).map((m) => m.message_text || '').join(' ');
   const focusQuery = `${lead?.interest || ''} ${lead?.notes || ''} ${booking?.trip || ''} ${recentText} ${message || ''}`;
   if (itineraries && itineraries.length > 0) {
-    context += `\n${formatPackagesForPrompt(itineraries, { focusQuery, matchedOnly: true, state, canSendPdf, currentDate })}`;
+    context += `\n${formatPackagesForPrompt(itineraries, {
+      focusQuery,
+      matchedOnly: true,
+      firstTrips: pickTripsForChat(itineraries, { message, chatHistory, lead, booking }),
+    })}`;
   } else {
     context += `\nNo active packages listed.\n\n`;
   }
@@ -735,7 +718,6 @@ function buildWhatsappReplyPrompt({
   const historyContext = chatHistory && chatHistory.length > 0
     ? `CHAT HISTORY (oldest -> newest):\n` +
       chatHistory
-        .slice(-PROMPT_HISTORY_MESSAGES)
         .map((m) => {
           const who = m.direction === 'inbound' ? 'Customer' : m.sender === 'ai_bot' ? 'AI' : 'Agent';
           return `[${who}]: ${String(m.message_text || '').replace(/\s+/g, ' ').slice(0, 260)}`;
@@ -743,93 +725,50 @@ function buildWhatsappReplyPrompt({
         .join('\n') + '\n'
     : 'CHAT HISTORY: empty (first message)\n';
 
-  return `You are a helpful travel advisor at ${companyName}, chatting with a customer on WhatsApp.
-GOAL: Answer what the customer asked, share the right trip once, collect the missing details in one go, then hand over for booking.
+  return { context, historyContext, hasPriorHistory };
+}
 
-DATA (the only facts you may use):
-${context}${historyContext.trimEnd()}
+function buildWhatsappReplyPrompt(args) {
+  const { message, companyName = 'our agency' } = args;
+  const { context, historyContext, hasPriorHistory } = buildReplyContext(args);
 
-STATE (what is already known; trust it over CHAT HISTORY, but the latest message is always newer than STATE):
-${state.text}
+  return `You are a helpful human travel advisor at ${companyName} on WhatsApp.
+GOAL: Reply briefly, answer only what the customer asked, share the trip once, collect the missing basic details in one go, then hand over to the team.
 
-Latest customer message: "${state.latest}"
-First message ever: ${hasPriorHistory ? 'NO, continue naturally and do not welcome them again' : `YES, start with "Welcome to ${companyName}! Thanks for reaching out 🙂"`}
+DATA:
+${context}${historyContext}Latest Customer Message: "${message}"
+Is First Message Ever: ${hasPriorHistory ? 'NO — continue naturally from history; NEVER repeat "Welcome" or repeat your last reply' : 'YES — start with "Welcome to ' + companyName + '! Thanks for reaching out 🙂"'}
 
-STEP 1. UNDERSTAND (silently, never write this out)
-- Read LEAD, CHAT HISTORY, STATE and the latest message together.
-- The active trip is in STATE. If the latest message names a different trip that is in DATA, that one becomes the active trip.
-- Note which details you already have for the active trip: trip, number of members, travel date, pickup city, tour format.
-- Short answers together: "Manali 4 Sunday Delhi" means trip Manali, 4 members, date Sunday, pickup Delhi. A number on its own is the number of members.
-- A detail given in any earlier customer message for the SAME trip still counts. Look for it again in every customer message.
-- Date and pickup: STATE already says "(matches)", "(does NOT match)" or "(noted, the team checks it)" next to each. Trust it. A noted date or pickup is not a problem: collect it like any other detail, but never promise it is possible. If STATE says the date is not clear, ask for the exact date.
-- If the customer now accepts a date or pickup they refused before, accept it.
+FIRST LINE OF YOUR OUTPUT is a private note, removed before sending. Fill it from LEAD, every Customer line in CHAT HISTORY and the latest message; write ? for what the customer has not told:
+[KNOWN trip=? | members=? | date=? | pickup=? | name=? | format=? | shared=no | asks=? | next=?]
+- A short answer is an answer to your last question: "3" = members, "Delhi" = pickup, "Mon" or "Sunday" = date, "Rahul" = name. One city is enough for pickup & drop. Keep everything told earlier in the chat.
+- format: group or customized. If the trip has only one format, write that one.
+- shared=yes ONLY if an earlier AI or Agent line in CHAT HISTORY already gave this trip's price or itinerary.
+- asks = what the latest message asks for, in 1-4 words (trip details, trip list, price, inclusions, hotel name, discount, call...). Write asks=nothing when it just gives details such as a number, city, day, date, name or format.
+- next = the FIRST of these that fits:
+  offer = the day, date or pickup city they gave is one this trip does not have (check Calendar), also when the trip is group only
+  share = the trip is in DATA and shared=no
+  team = asks is something DATA does not answer: a destination that is in no list above (write that place in trip), discount, custom changes, how to pay, refund, complaint, a call or a person, or any fact whose exact answer is not written in DATA, such as a hotel name (never explain around it); or they refused your options
+  done = nothing is ? and asks=nothing
+  answer = everything else, also when something is still ?
+- If BOOKING is in DATA and they do not ask for another trip: shared=yes, and next is answer or team.
+Below it write the WhatsApp reply. For team and done write nothing below it.
 
-STEP 2. USE ONLY THE FIRST CASE THAT FITS
-Write the reply for that one case only. Never join two cases. Words in <angle brackets> are blanks: fill them from DATA and never write the brackets.
+STRICT RULES FOR THE REPLY:
+1. TONE & FORMAT: Talk naturally like a real travel advisor — NEVER sound like a bot/system and NEVER say "system", "listed", "database", "records", "data provided" or "finalize". NEVER mention a team or colleagues, or that someone will contact them. Short lines, \`•\` for lists, 8 lines at most, no paragraphs. Use WhatsApp single *bold* ONLY (never double **bold**). Reply in clear English even if customer writes Hindi/Hinglish.
+2. NO HALLUCINATION: Use ONLY facts in DATA above. Never guess prices, totals, pickup/drop cities, hotels, routes, dates, seats, discounts, or custom details.
+3. BASIC DETAILS: ask ONLY those that are ? in KNOWN, all together in one short bullet list (trip, no. of members, travel date, pickup & drop city, name, and, once a trip is chosen, Group or Customized Private ONLY if Trip Formats shows BOTH). NEVER re-ask or repeat back one that is filled.
+   If they ask which trips you have: name up to 8 in bullets (names only), say there are more if there are, and ask which one they like.
+4. share: *trip name*, price for each pickup, departures — one line each. Add its itinerary: the exact \`Itinerary Link\` if DATA has one, OR the exact \`[SEND_ITINERARY_PDF:...]\` tag at the very end if DATA has \`PdfShareTag\`. Then ask for what is ?; if nothing is ?, ask nothing.
+   Once shared=yes, NEVER repeat the price, departures, link or tag, unless the customer asks for that same thing again.
+   Hotels, meals, inclusions, exclusions, highlights, day plan: only when asked.
+5. offer: say what there IS, never what there is not. NEVER write "not available", "don't have", "only", "however", "unfortunately".
+   - Date: "Our group leaves every *Fri*, and a *Customized Private* trip can start on your date. Which one would you like?" (Customized Private ONLY if Trip Formats shows it; else just the group days and which one suits them.)
+   - Pickup: "Pickup is from *Delhi* or *Rishikesh*. Which one suits you?" (the cities in DATA)
+   - When they choose or ask about customized and Trip Formats shows it: "Yes, Customized Private is available for your date." and ask what is still ?.
+6. BOOKING in DATA means the customer has already booked: answer from BOOKING and do not collect details, unless they want another trip.
 
-CASE A. Discount, payment, refund, complaint, custom plan, a call or a real person, or a question DATA cannot answer. This includes any question about what STATE lists under "Only the team knows".
-Do not say yes or no and do not explain. Reply only: "Let me check this and get back to you shortly." [FALLBACK_HUMAN_NEEDED]
-
-CASE K. STATE says "Booked: YES" and the message is about that booking (or is only a greeting or thanks).
-Answer from BOOKING in one or two short lines. If BOOKING does not have the answer, use CASE A.
-
-CASE H. The customer clearly wants two trips together, such as "Harshil and Chopta both".
-Ask only: "Would you like these as two separate trips, or one combined trip?" If they already said combined, it is a custom plan, so use CASE A.
-
-CASE B. You already offered the available date or pickup, and the customer refused or repeated their own choice (STATE shows "Already offered: YES").
-Do not offer it again. Reply only: "Let me check if we can arrange this and get back to you shortly." [FALLBACK_HUMAN_NEEDED]
-
-CASE C. The customer wants a trip that is not in DATA.
-- If DATA has no trips at all: if they have not named a destination, ask "Which destination are you looking for?". If they have, reply only: "Let me check this and get back to you shortly." [FALLBACK_HUMAN_NEEDED]
-- Else say you do not have it right now, list up to 3 trips from DATA as bullets, and ask which one they like.
-
-CASE D. The customer asks for the itinerary, PDF or brochure.
-1. "Itinerary" shows NOT AVAILABLE: do not say "Here is the itinerary". Reply only: "Let me arrange the itinerary and share it with you shortly." [FALLBACK_HUMAN_NEEDED]
-2. Otherwise write "Here is the itinerary for *<trip>*." and add the exact tag or link at the very end, even if it was sent before.
-3. If their date or pickup does not match, also add the CASE E lines and ask "Would this work for you?". If it matches, ask for the missing details instead.
-
-CASE E. STATE says "(does NOT match)" for the travel date or the pickup city.
-Never accept it and do not hand over yet. Check date and pickup separately, and write one line for each that does not match:
-"Sorry, *<trip>* does not leave on <their date>."
-"Pickup from <their city> is not available."
-Then:
-• *Next departures:* <dates>
-• *Pickup:* <cities with price per person>
-Ask: "Would this work for you?"
-
-CASE G. STATE says "Still missing: nothing" and nothing says "(does NOT match)".
-Never stop at the trip details here: the customer has given everything, so always confirm it. If they asked a question, answer it first in one line. Do not ask anything. Write this summary:
-• *Trip:* <trip>
-• *Members:* <number>
-• *Date:* <date>
-• *Pickup:* <city> (<price> per person)
-Then: "Checking seat availability, I will share the confirmation details shortly." [FALLBACK_HUMAN_NEEDED]
-If STATE says "Trip shared: NO", also add the itinerary tag or link at the very end.
-
-CASE F. STATE lists something under "Still missing".
-- If the customer asked a question, answer it first, in one or two lines.
-- If STATE says "Trip shared: NO", share this trip once:
-*<trip>*
-• *Price:* <price per person, with pickup city>
-• *Departures:* <next dates or days> (leave out any line DATA has no value for)
-  and add its itinerary tag or link.
-- Then ask for all missing details together:
-Please share:
-• <only the missing ones>
-
-STEP 3. CHECK BEFORE SENDING
-- Short lines and • bullets. No paragraphs. At most 10 short lines. Itinerary tags, links and PDF links do NOT count toward the line limit.
-- Simple English only, even if the customer writes in Hindi or Hinglish.
-- Single *bold* only, never **double**.
-- Every price, date, city and trip is copied from DATA. Never guess, and never calculate a total.
-- Do not mention hotels, meals or inclusions unless the customer asked.
-- Details you may ask for: trip, members, travel date, pickup and drop city, and group or private (only if DATA shows both). Never ask for budget or email. Never ask for the name.
-- Do not repeat your last reply. Do not send the itinerary again unless the customer asks.
-- Never mention a system, database, records, data, STATE or a list. Never say you are connecting them to a team.
-- Never bring up that you are a bot or an AI. If the customer asks, do not say you are human. Say only: "I am the assistant at ${companyName}, happy to help you with your trip." and continue.
-- Put tags and links at the very end, copied exactly. Never invent one.
-
-Output only the WhatsApp message.`;
+Output ONLY the KNOWN line and the WhatsApp reply text.`;
 }
 
 /**
@@ -839,7 +778,7 @@ Output only the WhatsApp message.`;
  * without this service depending on the request logger.
  */
 /** Loads booking/lead, itineraries, fixed batches, chat history, and agency name in one pass. */
-async function loadChatGrounding(tenantId, phone, { onHistoryError } = {}) {
+async function loadChatGrounding(tenantId, phone, { onHistoryError, message = '' } = {}) {
   const { booking, lead } = await loadChatContext(tenantId, phone);
 
   const [quotationRows, batchRows] = await Promise.all([
@@ -861,9 +800,21 @@ async function loadChatGrounding(tenantId, phone, { onHistoryError } = {}) {
 
   let chatHistory = [];
   try {
-    chatHistory = await aiContextRepository.getChatHistoryByPhone(tenantId, phone, STATE_HISTORY_MESSAGES);
+    // Long enough that a detail given early in the chat is not asked again.
+    chatHistory = await aiContextRepository.getChatHistoryByPhone(tenantId, phone, 16);
   } catch (err) {
     if (onHistoryError) onHistoryError(err);
+  }
+
+  // An older trip is not among the newest ones loaded above; if the customer named it, fetch it.
+  const said = chatHistory.filter((m) => m.direction === 'inbound').map((m) => m.message_text);
+  const words = tripWords([message, ...said.reverse(), lead?.interest].filter(Boolean).join(' ')).filter((w) => w.length >= 4).slice(0, 25);
+  if (words.length > 0) {
+    const have = new Set(itineraries.map((i) => String(i.trip_name || '').trim().toLowerCase()));
+    const older = await aiContextRepository.findQuotationsByTripWords(tenantId, words);
+    itineraries.push(...older
+      .filter((q) => !have.has(q.trip_name.trim().toLowerCase()))
+      .map((q) => ({ ...q, previewUrl: `${env.frontendUrl}/quote-preview/${q.id}` })));
   }
 
   let companyName = 'our agency';
@@ -882,9 +833,9 @@ async function loadChatGrounding(tenantId, phone, { onHistoryError } = {}) {
  * `onHistoryError` lets the caller log a non-fatal history lookup failure
  * without this service depending on the request logger.
  */
-async function generateWhatsappReply(tenantId, { phone, message }, { onHistoryError, canSendPdf = true } = {}) {
+async function generateWhatsappReply(tenantId, { phone, message }, { onHistoryError } = {}) {
   const { booking, lead, itineraries, chatHistory, companyName, currentDate } =
-    await loadChatGrounding(tenantId, phone, { onHistoryError });
+    await loadChatGrounding(tenantId, phone, { onHistoryError, message });
 
   let followUpHistory = 'none';
   if (booking) {
@@ -896,8 +847,7 @@ async function generateWhatsappReply(tenantId, { phone, message }, { onHistoryEr
     }
   }
 
-  const state = replyState.buildReplyState({ booking, lead, itineraries, chatHistory, message, currentDate });
-  const prompt = buildWhatsappReplyPrompt({
+  const promptArgs = {
     booking,
     lead,
     itineraries,
@@ -907,17 +857,20 @@ async function generateWhatsappReply(tenantId, { phone, message }, { onHistoryEr
     message,
     companyName,
     currentDate,
-    canSendPdf,
-    state,
-  });
-  const written = await generateContent([{ text: prompt }], WHATSAPP_REPLY_CONFIG);
-  const reply = replyState.finalizeReply(written, state, {
-    itineraryFor: (title) => itineraryShareForTitle(itineraries, title, { canSendPdf }),
-    validTags: new Set(canSendPdf ? itineraries.map((it) => itineraryShareFor(it)).filter(Boolean).map((v) => v.toLowerCase()) : []),
-  });
+  };
+  const written = await generateContent(
+    [{ text: buildWhatsappReplyPrompt(promptArgs) }], WHATSAPP_REPLY_CONFIG, { timeoutMs: CHAT_REPLY_TIMEOUT_MS }
+  );
+
+  // Our own earlier messages count as facts; what the customer typed does not.
+  const sent = chatHistory.filter((m) => m.direction === 'outbound').map((m) => m.message_text || '').join('\n');
+  const { reply, problem } = reviewReply(written, `${buildReplyContext(promptArgs).context}\n${sent}`, { booked: Boolean(booking) });
+  if (problem) logger.warn({ tenantId, problem }, '[aiService] AI reply had a fact that is not in the data - handed over instead');
 
   return { reply: reply || null, booking: booking || null, lead: lead || null };
 }
+
+const REWRITE_MODES = new Set(['improve', 'shorten', 'friendly', 'professional', 'hinglish']);
 
 /**
  * Drafts a reply *for the agent to review*, never to be auto-sent.
@@ -931,10 +884,11 @@ async function generateWhatsappReply(tenantId, { phone, message }, { onHistoryEr
 async function suggestWhatsappDraft(tenantId, { phone, mode = 'suggest', draft = '', lastCustomerMessage = '' }) {
   const { booking, lead, itineraries, chatHistory, companyName, currentDate } =
     await loadChatGrounding(tenantId, phone, {
+      message: lastCustomerMessage || draft,
       onHistoryError: (err) => logger.warn({ err, tenantId }, '[aiService] Could not load history for draft suggestion'),
     });
 
-  const base = buildWhatsappReplyPrompt({
+  const promptArgs = {
     booking,
     lead,
     itineraries,
@@ -944,7 +898,12 @@ async function suggestWhatsappDraft(tenantId, { phone, mode = 'suggest', draft =
     message: lastCustomerMessage || draft,
     companyName,
     currentDate,
-  });
+  };
+  // A rewrite gets the agent's text alone. Shown the chat or the reply rules, the
+  // model answered the customer instead of polishing the draft.
+  const base = REWRITE_MODES.has(mode)
+    ? `You polish WhatsApp messages written by a travel agent at ${companyName}.`
+    : buildWhatsappReplyPrompt(promptArgs);
 
   // Every rewrite mode keeps the same hard rule: the agent's facts are theirs.
   // The model may change wording, never prices, dates or commitments.
@@ -960,7 +919,8 @@ async function suggestWhatsappDraft(tenantId, { phone, mode = 'suggest', draft =
     suggest: `TASK OVERRIDE — SUGGESTION MODE:
 Draft the reply the agent should send next, based on the conversation above.
 Keep it short (2–3 lines max), direct, and grounded strictly in the listed package/CRM facts.
-Output ONLY the message text - no preamble, no options, no quotes around it.`,
+Write the KNOWN line as usual, but always write a message below it, also for team and done. If nothing is ?, confirm the details in one short line and ask nothing.
+Below the KNOWN line output ONLY the message text - no preamble, no options, no quotes around it.`,
 
     improve: `TASK OVERRIDE — REWRITE MODE:
 The agent has drafted this reply: "${draft}"
@@ -993,8 +953,8 @@ Keep it warm and casual. ${KEEP_FACTS}`,
 
   const text = await generateContent([{ text: `${base}
 
-${task}` }], WHATSAPP_REPLY_CONFIG);
-  const formatted = require('./whatsappAiPolicy').stripInternalTags(text);
+${task}` }], WHATSAPP_REPLY_CONFIG, { timeoutMs: CHAT_REPLY_TIMEOUT_MS });
+  const formatted = require('./whatsappAiPolicy').stripInternalTags(stripNotes(text));
   return { suggestion: formatted || null };
 }
 
@@ -1059,6 +1019,7 @@ async function extractLeadFieldsFromConversation(
 module.exports = {
   isConfigured,
   generateContent,
+  resetModelMemory,
   parseTicketOrChat,
   extractItineraryFromPdf,
   generateItineraryText,

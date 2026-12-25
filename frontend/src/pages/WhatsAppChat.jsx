@@ -55,6 +55,7 @@ const CATCH_UP_MESSAGE = {
   needs_human: 'AI read the conversation and decided this one needs you - it has handed it back.',
   not_connected: 'AI is on, but WhatsApp is not connected right now, so it could not reply.',
   already_replying: 'AI is already writing a reply on this chat.',
+  in_progress: 'AI is on for this chat and is writing a reply now. It will appear here in a moment.',
   no_reply: 'AI is on, but it had nothing to add to the last message.',
   default: 'AI is on for this chat, but it could not send a reply just now.',
 };
@@ -934,17 +935,27 @@ export default function WhatsAppChat() {
     // Guarded because the takeover can send a real WhatsApp message; a double
     // click used to mean the customer got the same reply twice.
     if (!selectedChat?.id || togglingAi) return;
+    const chatId = selectedChat.id;
     const newStatus = !selectedChat.ai_enabled;
+    // The agent may open another chat meanwhile; never pull them back.
+    const stillOpen = () => String(selectedChatRef.current?.id) === String(chatId);
+    // Only a refresh: when it fails, the switch itself has still worked.
+    const refreshThread = async () => {
+      const data = await whatsappWebService.getChatMessages(chatId, { limit: PAGE_SIZE }).catch(() => null);
+      if (stillOpen()) {
+        if (data?.chat) setSelectedChat(data.chat);
+        if (data?.messages) setMessages(data.messages);
+      }
+      loadChats();
+      return data?.chat;
+    };
     setTogglingAi(true);
     try {
-      const res = await whatsappWebService.toggleChatAi(selectedChat.id, newStatus);
-      
-      // Pull fresh thread and chat metadata so agent immediately sees all messages
-      const data = await whatsappWebService.getChatMessages(selectedChat.id, { limit: PAGE_SIZE });
-      if (data?.chat) setSelectedChat(data.chat);
-      else setSelectedChat((prev) => ({ ...prev, ai_enabled: newStatus, needs_human: false }));
-      if (data?.messages) setMessages(data.messages);
-      loadChats();
+      const res = await whatsappWebService.toggleChatAi(chatId, newStatus);
+      if (stillOpen()) {
+        setSelectedChat((prev) => ({ ...prev, ai_enabled: newStatus, needs_human: newStatus ? false : prev.needs_human }));
+      }
+      await refreshThread();
 
       if (res?.catchUp?.sent) {
         toast.success('AI read the conversation and replied.');
@@ -953,8 +964,14 @@ export default function WhatsAppChat() {
       } else {
         toast.info(CATCH_UP_MESSAGE[res?.catchUp?.reason] || CATCH_UP_MESSAGE.default);
       }
-    } catch {
-      toast.error('Could not change the AI setting for this chat.');
+    } catch (err) {
+      // No answer is not a "no": look at what the server actually saved.
+      const chat = err.response ? null : await refreshThread();
+      if (chat && Boolean(chat.ai_enabled) === newStatus) {
+        toast.success(newStatus ? 'AI is on for this chat.' : 'Switched to Human Mode. You are replying to this chat now.');
+      } else {
+        toast.error(err.response?.data?.message || 'Could not change the AI setting for this chat. Please check your internet and try again.');
+      }
     } finally {
       setTogglingAi(false);
     }
