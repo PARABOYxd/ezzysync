@@ -12,6 +12,7 @@ const whatsappWelcomeService = require('./whatsappWelcomeService');
 const aiService = require('./aiService');
 const { broadcastToTenant } = require('./websocketService');
 const logger = require('../utils/logger');
+const { withKeyedLock, phoneLockKey } = require('../utils/keyedLock');
 
 function normalizePhone(phone = '') {
   let clean = phone.replace(/\D/g, '');
@@ -64,7 +65,9 @@ async function processIncomingWebhook(body) {
     // one tenant paid for the same unchanging settings row up to 10 times.
     const settings = await settingsService.getSettingsWithSecrets(tenantId);
 
-    for (const message of value.messages || []) {
+    const messages = value.messages || [];
+    const saidBefore = new Map(); // sender -> what they said earlier in this same post
+    for (const [index, message] of messages.entries()) {
       const from = message.from; // Sender's phone number
       const contactName = value.contacts?.[0]?.profile?.name || '';
       const messageId = message.id; // wamid from Meta
@@ -106,10 +109,10 @@ async function processIncomingWebhook(body) {
       logger.info({ tenantId, from, text, contactName, messageId, msgTimestamp, messageType, mediaUrl }, '[WhatsApp Webhook] Saving inbound message');
 
       // Save the inbound message to DB (increment unread count by 1).
-      // New chats start human-handled, matching WhatsApp Web and Instagram:
-      // AI is something an agent switches on for a chat, never a default.
-      // (The old whatsapp_default_chat_mode setting column no longer
-      // exists, so the previous lookup always fell through to 'ai'.)
+      // A new chat follows "AI will answer new customers" in Settings, the same
+      // as on a linked phone; a contact marked Not a Lead never does.
+      const aiForNewChat = !(await leadRepository.isNonLeadPhone(tenantId, from).catch(() => false))
+        && await whatsappWebRepository.getAutopilotDefault(tenantId);
       const saved = await whatsappRepo.saveMessage(
         tenantId,
         from,
@@ -122,7 +125,7 @@ async function processIncomingWebhook(body) {
         msgTimestamp,
         messageType,
         mediaUrl,
-        false
+        aiForNewChat
       );
 
       logger.info({ dbMessageId: saved.message.id, chatId: saved.chat.id }, '[WhatsApp Webhook] Inbound message saved successfully');
@@ -136,69 +139,72 @@ async function processIncomingWebhook(body) {
       }
 
       let isNonLead = false;
-      // Auto-capture Lead if it doesn't exist in CRM leads or bookings
-      try {
-        const cleanPhone = normalizePhone(from);
+      // One at a time per customer, so messages arriving together make one lead.
+      await withKeyedLock(phoneLockKey(tenantId, from), async () => {
+        // Auto-capture Lead if it doesn't exist in CRM leads or bookings
+        try {
+          const cleanPhone = normalizePhone(from);
 
-        const [leadExists, bookingExists, nonLeadFlag] = await Promise.all([
-          leadRepository.existsByPhone(tenantId, cleanPhone),
-          bookingRepository.existsByPhone(tenantId, cleanPhone),
-          leadRepository.isNonLeadPhone(tenantId, cleanPhone).catch(() => false),
-        ]);
-        isNonLead = nonLeadFlag;
+          const [leadExists, bookingExists, nonLeadFlag] = await Promise.all([
+            leadRepository.existsByPhone(tenantId, cleanPhone),
+            bookingRepository.existsByPhone(tenantId, cleanPhone),
+            leadRepository.isNonLeadPhone(tenantId, cleanPhone).catch(() => false),
+          ]);
+          isNonLead = nonLeadFlag;
 
-        // A message from a Meta "Click to WhatsApp" ad names the ad it came from.
-        const ad = adReferral.fromCloud(message.referral);
-        let adTripInterest = '';
-        if (ad) {
-          const aiContextRepository = require('../repositories/aiContextRepository');
-          const knownTitles = await aiContextRepository.listKnownTripTitles(tenantId).catch(() => []);
-          adTripInterest = adReferral.resolveAdTripInterest(ad, text, knownTitles);
-        }
+          // A message from a Meta "Click to WhatsApp" ad names the ad it came from.
+          const ad = adReferral.fromCloud(message.referral);
+          let adTripInterest = '';
+          if (ad) {
+            const aiContextRepository = require('../repositories/aiContextRepository');
+            const knownTitles = await aiContextRepository.listKnownTripTitles(tenantId).catch(() => []);
+            adTripInterest = adReferral.resolveAdTripInterest(ad, text, knownTitles);
+          }
 
-        if (!isNonLead && !leadExists && !bookingExists) {
-          const leadService = require('./leadService');
-          const savedContactName = await whatsappWebRepository.getSavedContactName(tenantId, cleanPhone).catch(() => '');
-          await leadService.createLead(
-            tenantId,
-            {
-              customerName: savedContactName || '',
-              phone: cleanPhone,
-              interest: adTripInterest || 'Inquiry via WhatsApp',
-              source: ad ? adReferral.AD_SOURCE : 'WhatsApp',
-              stage: 'New',
-              notes: ad ? adReferral.notesFor(ad, text) : `Auto-captured from first WhatsApp message: "${text}"`,
-              bypassDuplicateCheck: true,
-            },
-            'WhatsApp Bot'
-          );
-          logger.info({ tenantId, phone: cleanPhone }, '[WhatsApp Webhook] Auto-created new Lead for inbound message (not in leads or bookings)');
+          if (!isNonLead && !leadExists && !bookingExists) {
+            const leadService = require('./leadService');
+            const savedContactName = await whatsappWebRepository.getSavedContactName(tenantId, cleanPhone).catch(() => '');
+            await leadService.createLead(
+              tenantId,
+              {
+                customerName: savedContactName || '',
+                phone: cleanPhone,
+                interest: adTripInterest || 'Inquiry via WhatsApp',
+                source: ad ? adReferral.AD_SOURCE : 'WhatsApp',
+                stage: 'New',
+                notes: ad ? adReferral.notesFor(ad, text) : `Auto-captured from first WhatsApp message: "${text}"`,
+                bypassDuplicateCheck: true,
+              },
+              'WhatsApp Bot'
+            );
+            logger.info({ tenantId, phone: cleanPhone }, '[WhatsApp Webhook] Auto-created new Lead for inbound message (not in leads or bookings)');
 
-          // Links this chat back to the lead it just spawned - the Baileys/QR
-          // transport already does this at chat-creation time; the Cloud API
-          // path creates the lead a step later, so it needs its own link-up.
-          try {
-            const newLeadRow = await leadRepository.findByPhone(tenantId, cleanPhone);
-            if (newLeadRow) {
-              await whatsappRepo.setChatLeadId(tenantId, saved.chat.id, newLeadRow.id);
+            // Links this chat back to the lead it just spawned - the Baileys/QR
+            // transport already does this at chat-creation time; the Cloud API
+            // path creates the lead a step later, so it needs its own link-up.
+            try {
+              const newLeadRow = await leadRepository.findByPhone(tenantId, cleanPhone);
+              if (newLeadRow) {
+                await whatsappRepo.setChatLeadId(tenantId, saved.chat.id, newLeadRow.id);
+              }
+            } catch (linkErr) {
+              logger.warn({ err: linkErr }, '[WhatsApp Webhook] Could not link chat to its new lead');
             }
-          } catch (linkErr) {
-            logger.warn({ err: linkErr }, '[WhatsApp Webhook] Could not link chat to its new lead');
           }
-        }
 
-        // An ad click leaves a mark on the timeline, new lead or returning customer.
-        if (ad) {
-          const leadRow = await leadRepository.findByPhone(tenantId, cleanPhone);
-          if (leadRow) {
-            await leadRepository.bulkInsertFollowUps(tenantId, [
-              { leadUuid: leadRow.id, note: adReferral.describe(ad), createdBy: 'WhatsApp' },
-            ]);
+          // An ad click leaves a mark on the timeline, new lead or returning customer.
+          if (ad) {
+            const leadRow = await leadRepository.findByPhone(tenantId, cleanPhone);
+            if (leadRow) {
+              await leadRepository.bulkInsertFollowUps(tenantId, [
+                { leadUuid: leadRow.id, note: adReferral.describe(ad), createdBy: 'WhatsApp' },
+              ]);
+            }
           }
+        } catch (leadErr) {
+          logger.error({ err: leadErr }, '[WhatsApp Webhook] Failed to auto-create Lead from inbound message');
         }
-      } catch (leadErr) {
-        logger.error({ err: leadErr }, '[WhatsApp Webhook] Failed to auto-create Lead from inbound message');
-      }
+      });
 
       // Broadcast to tenant's WebSocket clients for the incoming message
       broadcastToTenant(tenantId, {
@@ -210,6 +216,13 @@ async function processIncomingWebhook(body) {
 
       if (isNonLead) {
         logger.debug({ tenantId, phone: from }, '[WhatsApp Webhook] Contact is marked Not a Lead; skipping automated reply');
+        continue;
+      }
+
+      // Several messages of one customer in one post are answered together, with the last.
+      const said = [saidBefore.get(from), text].filter(Boolean).join('\n');
+      if (messages.slice(index + 1).some((m) => m.from === from)) {
+        saidBefore.set(from, said);
         continue;
       }
 
@@ -229,6 +242,12 @@ async function processIncomingWebhook(body) {
       // One customer message is one credit: when the AI's answer to it was
       // charged, filling the lead from the same message is included.
       let replyWasCharged = false;
+      let claimed = false;
+
+      const callPerson = async (reason) => {
+        await whatsappWebRepository.flagChatForHuman(saved.chat.id, reason);
+        broadcastToTenant(tenantId, { type: 'WHATSAPP_HUMAN_HANDOFF_TRIGGERED', chatId: saved.chat.id, customerName: saved.chat.customer_name || from, phone: from });
+      };
 
       // Trigger Automated AI Reply if enabled
       try {
@@ -264,34 +283,24 @@ async function processIncomingWebhook(body) {
         }
 
         if (!windowClosed && verdict.allowed && !aiPolicy.claim(saved.chat.id)) {
-          // Another message of this burst is already being answered, and that
-          // one reply covers this message too.
+          // Another message of this burst is already being answered; its writer
+          // answers this one too.
+          aiPolicy.noteMissed(saved.chat.id, said);
           replyWasCharged = true;
         } else if (!windowClosed && verdict.allowed) {
+          claimed = true;
           // Human-like delay, and time for the rest of a burst to arrive.
           await new Promise((resolve) => setTimeout(resolve, 5000));
 
-          // A newer message arriving during the wait is part of the same burst.
-          // It used to make this handler skip, on the theory that the newer
-          // message's own handler would answer - but that handler could not
-          // claim the chat (this one holds it) and had already given up, so a
-          // burst got no reply at all. The claim holder answers the whole
-          // burst: the recent messages are combined just below.
-          const newerMsg = await whatsappRepo.findNewerInboundMessage(tenantId, saved.chat.id, saved.message.id);
-          if (newerMsg) {
-            logger.info({ tenantId, from, newerMsgId: newerMsg.id }, '[WhatsApp Webhook] More messages arrived during the wait - answering the burst together');
-          }
-
-          // Fetch the customer's most recent messages, so the reply answers
-          // the whole burst rather than only the first line of it.
-          const recentInbound = await whatsappRepo.listRecentInboundMessages(tenantId, saved.chat.id, 3);
-          const latestText = recentInbound.length > 0 ? recentInbound.join(' ') : text;
+          // Everything that came in during the wait is part of the same burst.
+          let latestText = [said, aiPolicy.takeMissed(saved.chat.id)].filter(Boolean).join('\n');
 
           // Zero-token fast-path for a customer's very first plain greeting ("Hi", "Hello").
           const fastGreeting = await aiService.tryFastGreetingReply(tenantId, { phone: from, message: latestText });
           let aiReplyResult = fastGreeting ? { reply: fastGreeting } : null;
           // What this reply was charged, so a failed generation can give it back.
           let aiCharge = null;
+          let delivered = false;
 
           if (!aiReplyResult) {
             // Spent here, after the burst has been waited out, so a customer
@@ -302,6 +311,8 @@ async function processIncomingWebhook(body) {
             if (!allowance.ok) {
               logger.info({ tenantId, from }, '[WhatsApp Webhook] Monthly AI allowance used up - leaving the chat for a person');
               aiPolicy.release(saved.chat.id);
+              claimed = false;
+              await callPerson('AI credits are used up');
               continue;
             }
           }
@@ -317,24 +328,38 @@ async function processIncomingWebhook(body) {
 
           try {
             if (!aiReplyResult) {
-              aiReplyResult = await aiService.generateWhatsappReply(
-                tenantId,
-                { phone: from, message: latestText },
-                { onHistoryError: (err) => logger.warn({ err }, 'Error fetching follow-up history for live webhook context') }
-              );
+              // Written again when the customer adds something meanwhile, so
+              // they never get an answer to half of what they asked.
+              for (let attempt = 0; attempt < 3; attempt += 1) {
+                aiReplyResult = await aiService.generateWhatsappReply(
+                  tenantId,
+                  { phone: from, message: latestText },
+                  { onHistoryError: (err) => logger.warn({ err }, 'Error fetching follow-up history for live webhook context') }
+                );
+                const more = attempt < 2 ? aiPolicy.takeMissed(saved.chat.id) : null;
+                if (more === null) break;
+                latestText = `${latestText}\n${more}`;
+              }
             }
 
-            if (aiReplyResult && aiReplyResult.reply) {
+            const chatNow = await whatsappWebRepository.findChatById(tenantId, saved.chat.id);
+            const aiStopped = !chatNow?.ai_enabled || chatNow.needs_human || chatNow.opted_out;
+            if (aiStopped) {
+              // An agent stepped in, or the customer said STOP, while it was written.
+              if (aiCharge) await require('./aiUsageService').refund(tenantId, aiCharge).catch(() => {});
+              aiCharge = null;
+              replyWasCharged = false;
+              logger.info({ tenantId, chatId: saved.chat.id }, '[WhatsApp Webhook] AI was switched off while it was writing - reply not sent');
+            } else if (aiReplyResult && aiReplyResult.reply) {
               const parsed = aiPolicy.parseAiDirectives(aiReplyResult.reply);
 
               const sendItineraryPdf = async () => {
                 if (!parsed.sendPdfQuotationId) return;
                 try {
-                  const pdfRes = await require('./whatsappSendService').sendQuotationPdf(tenantId, {
+                  if (!(await require('./whatsappWebService').maySendItinerary(tenantId, saved.chat.id))) return;
+                  const pdfRes = await require('./whatsappSendService').sendAiItinerary(tenantId, {
                     chat: saved.chat,
                     quotationId: parsed.sendPdfQuotationId,
-                    sender: 'ai_bot',
-                    caption: '',
                   });
                   if (pdfRes?.message) {
                     broadcastToTenant(tenantId, {
@@ -350,26 +375,31 @@ async function processIncomingWebhook(body) {
               };
 
               if (parsed.needsHuman) {
-                logger.info({ tenantId, from }, '[WhatsApp Webhook] AI fallback triggered. Sending handoff message then switching to human.');
+                logger.info({ tenantId, from }, '[WhatsApp Webhook] AI fallback triggered. Switching to human.');
 
-                // Send a polite handoff message to the customer before switching
-                try {
+                // Send the AI's handoff message before switching; a silent handover has none.
+                if (!parsed.reply) {
+                  if (aiCharge) await require('./aiUsageService').refund(tenantId, aiCharge).catch(() => {});
+                  aiCharge = null;
+                  replyWasCharged = false;
+                } else try {
                   const handoffMsg = parsed.reply;
                   const mockBooking = { phone: from, bookingId: 'CHAT' };
                   const handoffRes = await whatsappService.sendWhatsAppMessage(mockBooking, settings, null, handoffMsg);
                   const handoffMsgId = handoffRes?.messages?.[0]?.id || null;
                   await whatsappRepo.saveMessage(
                     tenantId, from, 'outbound', handoffMsg,
-                    saved.chat.customer_name || from, 0, handoffMsgId
+                    saved.chat.customer_name || from, 0, handoffMsgId, 'sent', null, 'text', null, false, 'ai_bot'
                   );
                 } catch (handoffErr) {
                   logger.warn({ err: handoffErr }, '[WhatsApp Webhook] Failed to send handoff message');
                 }
 
-                await sendItineraryPdf();
-
-                // Hand this chat to a human with needs_human = TRUE (matching Web/QR path)
+                // Hand this chat to a human with needs_human = TRUE (matching Web/QR path).
+                // Before the PDF: whatever a person does while it is on its way must stand.
                 await whatsappWebRepository.flagChatForHuman(saved.chat.id, 'AI escalated: needs a human');
+                delivered = true;
+                await sendItineraryPdf();
 
                 // Broadcast handoff notification to websocket clients
                 broadcastToTenant(tenantId, {
@@ -400,6 +430,7 @@ async function processIncomingWebhook(body) {
                 );
 
                 const outboundMessageId = sendResult?.messages?.[0]?.id || null;
+                delivered = true;
 
                 // Save outbound message to DB
                 const outboundSaved = await whatsappRepo.saveMessage(
@@ -409,7 +440,8 @@ async function processIncomingWebhook(body) {
                   replyText,
                   saved.chat.customer_name || from,
                   0,
-                  outboundMessageId
+                  outboundMessageId,
+                  'sent', null, 'text', null, false, 'ai_bot'
                 );
 
                 // Broadcast outbound message to websocket clients
@@ -428,6 +460,7 @@ async function processIncomingWebhook(body) {
               aiCharge = null;
               replyWasCharged = false;
               logger.warn({ tenantId, from }, '[WhatsApp Webhook] AI returned no response or GEMINI_API_KEY is unconfigured. Triggering fallback handoff.');
+              await callPerson('AI could not answer: needs a human');
               try {
                 const fallbackMsg = `🙏 Thank you for contacting us! Our team has received your message and will assist you shortly.`;
                 const mockBooking = { phone: from, bookingId: 'CHAT' };
@@ -439,7 +472,8 @@ async function processIncomingWebhook(body) {
                   fallbackMsg,
                   saved.chat.customer_name || from,
                   0,
-                  null
+                  null,
+                  'sent', null, 'text', null, false, 'ai_bot'
                 );
                 broadcastToTenant(tenantId, {
                   type: 'WHATSAPP_MESSAGE_RECEIVED',
@@ -453,10 +487,12 @@ async function processIncomingWebhook(body) {
             }
           } catch (aiErr) {
             logger.error({ err: aiErr }, '[WhatsApp Webhook] Error during AI auto-reply processing');
-            if (aiCharge) await require('./aiUsageService').refund(tenantId, aiCharge).catch(() => {});
-            replyWasCharged = false;
+            if (!delivered) await callPerson('AI reply could not be sent').catch(() => {});
+            if (aiCharge && !delivered) await require('./aiUsageService').refund(tenantId, aiCharge).catch(() => {});
+            replyWasCharged = replyWasCharged && delivered;
           } finally {
             aiPolicy.release(saved.chat.id);
+            claimed = false;
             // Broadcast AI typing completed
             broadcastToTenant(tenantId, {
               type: 'WHATSAPP_AI_TYPING',
@@ -464,9 +500,15 @@ async function processIncomingWebhook(body) {
               typing: false
             });
           }
+          await require('./whatsappWebService').answerMissedMessages(tenantId, saved.chat.id);
         }
       } catch (aiErr) {
         logger.error({ err: aiErr }, '[WhatsApp Webhook] Error during AI auto-reply processing');
+        if (claimed) {
+          // Kept, the claim would silence the AI on this chat until a restart.
+          aiPolicy.release(saved.chat.id);
+          await callPerson('AI reply could not be sent').catch(() => {});
+        }
       }
 
       // Best-effort lead auto-fill (trip, travellers, date, name, pickup) in
@@ -475,7 +517,7 @@ async function processIncomingWebhook(body) {
       if (text && text.trim().length > 1) {
         try {
           const leadService = require('./leadService');
-          await leadService.autoFillFromChatHistory(tenantId, from, { latestMessage: text, coveredByReply: replyWasCharged });
+          await leadService.autoFillFromChatHistory(tenantId, from, { latestMessage: said, coveredByReply: replyWasCharged });
         } catch (fillErr) {
           logger.warn({ err: fillErr }, '[WhatsApp Webhook] Lead auto-fill from conversation failed');
         }

@@ -33,6 +33,12 @@ const AI_REPLY_MAX_AGE_SECONDS = env.whatsapp.aiReplyMaxAgeSeconds;
 const inFlight = new Set();
 
 /**
+ * Messages that came in while a reply to the same chat was being written. The
+ * writer picks them up: dropped, the customer's second line got no answer.
+ */
+const missed = new Map();
+
+/**
  * Whether the customer is asking us to stop.
  *
  * Matched against the whole trimmed message, so "stop" ends it but "stop
@@ -47,8 +53,13 @@ const OPT_OUT_WORDS = new Set([
 
 function isOptOutRequest(text) {
   if (!text) return false;
-  const normalised = String(text).trim().toLowerCase().replace(/[.!]+$/, '');
-  return OPT_OUT_WORDS.has(normalised);
+  const normalised = String(text).toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/\b(?:please|pls|plz|kindly|sir|madam|bhai)\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return OPT_OUT_WORDS.has(normalised)
+    || /^(?:stop|do not|dont|don t) (?:send|sending|message|messaging|msg)(?: (?:me|us))?(?: (?:any )?(?:more )?(?:messages?|msgs?))?$/.test(normalised);
 }
 
 /**
@@ -98,11 +109,25 @@ async function canAiReply(tenantId, chat, { messageAgeSeconds = 0, isBacklog = f
 function claim(chatId) {
   if (inFlight.has(chatId)) return false;
   inFlight.add(chatId);
+  missed.delete(chatId);
   return true;
 }
 
 function release(chatId) {
   inFlight.delete(chatId);
+}
+
+function noteMissed(chatId, text) {
+  missed.set(chatId, [...(missed.get(chatId) || []), String(text || '')]);
+}
+
+const hasMissed = (chatId) => missed.has(chatId);
+
+/** The missed messages as one text, now taken care of by the caller; null when there are none. */
+function takeMissed(chatId) {
+  const texts = missed.get(chatId);
+  missed.delete(chatId);
+  return texts ? texts.filter(Boolean).join('\n') : null;
 }
 
 /** Convenience wrapper: runs `work` only if no reply is already in flight. */
@@ -119,7 +144,7 @@ async function withReplyLock(chatId, work) {
 }
 
 const HUMAN_HANDOFF_MARKER = '[FALLBACK_HUMAN_NEEDED]';
-const DEFAULT_HANDOFF_MESSAGE = 'Let me check this and get back to you shortly.';
+const DEFAULT_HANDOFF_MESSAGE = require('./whatsappReplyGuard').HOLD_LINE;
 const PDF_MARKER_RE = /\[SEND_ITINERARY_PDF:([^\]]+)\]/i;
 // Tolerant on purpose: a tag the model misspelt or that was cut off by the
 // output cap must still never reach the customer.
@@ -156,7 +181,8 @@ function parseAiDirectives(rawText) {
   const cleaned = stripInternalTags(text);
   if (text.search(HANDOFF_MARKER_RE) !== -1) {
     // The itinerary still goes out: the handover reply may be the one sharing it.
-    return { reply: cleaned || DEFAULT_HANDOFF_MESSAGE, needsHuman: true, sendPdfQuotationId };
+    // The tag alone is a silent handover: the customer is sent nothing.
+    return { reply: cleaned || null, needsHuman: true, sendPdfQuotationId };
   }
   return { reply: text, needsHuman: false, sendPdfQuotationId };
 }
@@ -172,6 +198,9 @@ module.exports = {
   withReplyLock,
   claim,
   release,
+  noteMissed,
+  hasMissed,
+  takeMissed,
   formatForWhatsapp,
   stripItineraryPdfMarkers,
   stripInternalTags,

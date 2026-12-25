@@ -803,7 +803,7 @@ async function ensureSchema() {
     await query(`ALTER TABLE whatsapp_messages ADD COLUMN IF NOT EXISTS sender TEXT NOT NULL DEFAULT 'customer';`);
     await query(`CREATE INDEX IF NOT EXISTS idx_whatsapp_messages_chat ON whatsapp_messages(chat_id, message_timestamp ASC);`);
     // message_id must be UNIQUE, not merely indexed: every insert uses
-    // ON CONFLICT (message_id) DO NOTHING to swallow the echo WhatsApp sends
+    // ON CONFLICT (tenant_id, message_id) DO NOTHING to swallow the echo WhatsApp sends
     // back for messages we sent ourselves, and Postgres rejects ON CONFLICT
     // without a matching unique constraint. Databases created before this
     // carried the constraint from an older definition, so the plain index
@@ -822,7 +822,7 @@ async function ensureSchema() {
         SELECT 1 FROM pg_indexes
         WHERE tablename = 'whatsapp_messages'
           AND indexdef LIKE '%UNIQUE%'
-          AND indexdef LIKE '%(message_id)%'
+          AND indexdef LIKE '%message_id)%'
         LIMIT 1;
       `);
 
@@ -831,9 +831,10 @@ async function ensureSchema() {
           DELETE FROM whatsapp_messages a
           USING whatsapp_messages b
           WHERE a.message_id = b.message_id
+            AND a.tenant_id = b.tenant_id
             AND a.message_timestamp > b.message_timestamp;
         `);
-        await query(`CREATE UNIQUE INDEX IF NOT EXISTS idx_whatsapp_messages_msg_id_uniq ON whatsapp_messages(message_id);`);
+        await query(`CREATE UNIQUE INDEX IF NOT EXISTS idx_whatsapp_messages_tenant_msg_id_uniq ON whatsapp_messages(tenant_id, message_id);`);
         logger.info('Added unique index on whatsapp_messages.message_id');
       }
     } catch (err) {

@@ -1,5 +1,6 @@
 const { query } = require('../config/db');
 const { escapeLike, canonicalPhone } = require('../utils/sqlSearch');
+const { isRealContactName } = require('../utils/contactName');
 
 /**
  * Every database statement for the WhatsApp Web (Baileys) feature.
@@ -63,7 +64,7 @@ async function upsertSavedContacts(tenantId, contacts) {
   for (const c of contacts) {
     const key = phoneKeyOf(c.phone);
     const name = String(c.name || '').trim().slice(0, 200);
-    if (key.length >= 7 && name) byKey.set(key, name);
+    if (key.length >= 7 && isRealContactName(name)) byKey.set(key, name);
   }
   if (byKey.size === 0) return 0;
 
@@ -278,22 +279,27 @@ async function recordInboundOnChat(chatId, { lastMessage, pushName, jid }) {
   );
 }
 
+// A contact marked Not a Lead never gets an automatic message. Same key as
+// phone_key: the last ten digits.
+const NOT_A_NON_LEAD = 'NOT EXISTS (SELECT 1 FROM whatsapp_non_leads n WHERE n.tenant_id = c.tenant_id AND n.phone_key = c.phone_key)';
+
 /**
  * Chats that currently have AI enabled, have not opted out or escalated, and
  * whose latest message is an inbound message from the customer within `hours`.
  */
-async function listWaitingAiChatIds(tenantId, { limit = 10, hours = 12 } = {}) {
+async function listWaitingAiChatIds(tenantId, { limit = 100, hours = 12 } = {}) {
   const { rows } = await query(
     `SELECT c.id
        FROM whatsapp_chats c
       CROSS JOIN LATERAL (
         SELECT m.direction, m.message_timestamp
           FROM whatsapp_messages m
-         WHERE m.tenant_id = c.tenant_id AND m.chat_id = c.id
+         WHERE m.tenant_id = c.tenant_id AND m.chat_id = c.id AND m.direction <> 'internal'
          ORDER BY m.message_timestamp DESC, m.seq DESC
          LIMIT 1
       ) last_msg
       WHERE c.tenant_id = $1
+        AND ${NOT_A_NON_LEAD}
         AND c.ai_enabled = TRUE
         AND COALESCE(c.opted_out, FALSE) = FALSE
         AND COALESCE(c.needs_human, FALSE) = FALSE
@@ -313,12 +319,13 @@ async function listWaitingAiChatIds(tenantId, { limit = 10, hours = 12 } = {}) {
  * flag, otherwise those chats stay silent anyway. */
 async function setAiEnabledForAllChats(tenantId, enabled) {
   const { rowCount } = await query(
-    `UPDATE whatsapp_chats
+    `UPDATE whatsapp_chats c
      SET ai_enabled = $2,
          needs_human = CASE WHEN $2::boolean THEN FALSE ELSE needs_human END,
          handoff_reason = CASE WHEN $2::boolean THEN NULL ELSE handoff_reason END,
          updated_at = now()
-     WHERE tenant_id = $1 AND ai_enabled IS DISTINCT FROM $2`,
+     WHERE c.tenant_id = $1 AND c.ai_enabled IS DISTINCT FROM $2
+       AND (NOT $2::boolean OR (COALESCE(c.opted_out, FALSE) = FALSE AND ${NOT_A_NON_LEAD}))`,
     [tenantId, Boolean(enabled)]
   );
   return rowCount;
@@ -737,7 +744,7 @@ async function insertMessage(
        (tenant_id, chat_id, message_id, direction, sender, message_text, status, message_type, media_url, media_filename, message_timestamp, user_id,
         reply_to_message_id, quoted_sender, quoted_text, is_forwarded, message_secret)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, COALESCE($11::timestamptz, now()), $12, $13, $14, $15, $16, $17)
-     ON CONFLICT (message_id) DO NOTHING
+     ON CONFLICT (tenant_id, message_id) DO NOTHING
      RETURNING *`,
     [
       tenantId,

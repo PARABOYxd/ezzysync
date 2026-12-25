@@ -1077,7 +1077,7 @@ export default function ChatThread({
           <div className="text-xs text-rose-700 dark:text-rose-300">
             <p className="font-semibold">AI stepped back — this one needs you.</p>
             <p className="mt-0.5 text-rose-600/90 dark:text-rose-400/90">
-              Nothing was sent to the customer. Autopilot is off for this chat; replying below clears this.
+              The customer is waiting for your answer. Autopilot is off for this chat; replying below clears this.
             </p>
           </div>
         </div>

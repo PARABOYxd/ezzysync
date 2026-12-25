@@ -39,12 +39,12 @@ describe('schema on a fresh database', () => {
     expect(rows.length).toBeGreaterThan(0);
   });
 
-  it('enforces a unique message id', async () => {
-    // ON CONFLICT (message_id) needs this index to exist. Without it every
+  it('enforces a unique message id per agency', async () => {
+    // ON CONFLICT (tenant_id, message_id) needs this index to exist. Without it every
     // insert threw on a fresh database.
     const { rows } = await query(`
       SELECT indexdef FROM pg_indexes
-       WHERE tablename = 'whatsapp_messages' AND indexdef ILIKE '%unique%(message_id)%'
+       WHERE tablename = 'whatsapp_messages' AND indexdef ILIKE '%unique%(tenant_id, message_id)%'
     `);
     expect(rows.length).toBeGreaterThan(0);
   });

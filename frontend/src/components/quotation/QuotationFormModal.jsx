@@ -41,8 +41,10 @@ const resolveStoredUrl = (url) => {
 
 const tripNameFromFilename = (name) =>
   String(name || '')
-    .replace(/\.pdf$/i, '')
+    .replace(/\.pdf\b/gi, ' ')
     .replace(/[_-]+/g, ' ')
+    // What PDF tools and downloads add to a file name is not part of the trip.
+    .replace(/(?:\s*(?:\bcompressed\b|\bcopy\b|\(\d+\)))+\s*$/i, '')
     .replace(/\s+/g, ' ')
     .trim();
 
@@ -712,7 +714,7 @@ export default function QuotationFormModal({ open, onClose, onSaved, quotation, 
 
               {/* Share Preference Selector */}
               <div className="pt-2 border-t border-teal-200/50 space-y-1.5">
-                <span className="text-[11px] font-bold text-slate-700 block">When sharing on WhatsApp (AI & Live Chat):</span>
+                <span className="text-[11px] font-bold text-slate-700 block">When your team shares on WhatsApp:</span>
                 <div className="grid grid-cols-3 gap-2">
                   {[
                     {
@@ -761,7 +763,7 @@ export default function QuotationFormModal({ open, onClose, onSaved, quotation, 
                     ? 'Sends your uploaded PDF brochure on WhatsApp. Fill Price & Highlights below so AI/team can quote pricing accurately.'
                     : form.sharePreference === 'crm_pdf'
                       ? 'Generates a branded PDF directly from the Day-by-Day details below and sends it on WhatsApp.'
-                      : 'Sends an interactive web preview link with pickup quote calculator on WhatsApp.'}
+                      : 'Your team sends a web preview link with pickup quote calculator. AI always sends the PDF file, so customers can open it on any phone.'}
                 </p>
               </div>
             </div>
