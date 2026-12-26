@@ -9,7 +9,7 @@ import FormRow from '../ui/FormRow.jsx';
 import RoomAvailabilityStrip from '../hotel/RoomAvailabilityStrip.jsx';
 import { MEAL_PLAN_OPTIONS, nextDayIso } from '../../services/hotelService';
 import { formatDate } from '../../utils/formatters';
-import { filterSelectableBatches, formatBatchDropdownLabel } from '../../utils/batchHelpers';
+import { filterSelectableBatches, formatBatchDropdownOption } from '../../utils/batchHelpers';
 import { quotationRef } from '../../utils/quotationRef';
 import { SHARING_TYPE_OPTIONS } from '../../utils/invoiceTemplates';
 import {
@@ -205,15 +205,13 @@ export default function TripDetailsTab({
           <Select
             label="Tour Batches"
             icon={Users}
+            searchable
             hint="Linking a batch locks the trip & keeps boarding within its date window"
             value={form.batchId || ''}
             onChange={handleBatchChange}
             options={[
               { value: '', label: 'Select batch' },
-              ...selectableBatches.map((b) => ({
-                value: b.id,
-                label: formatBatchDropdownLabel(b, formatDate),
-              })),
+              ...selectableBatches.map((b) => formatBatchDropdownOption(b)),
             ]}
           />
         </div>

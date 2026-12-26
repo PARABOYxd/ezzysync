@@ -1,6 +1,8 @@
 import React from 'react';
-import { Eye, Trash2, FileText, Send, Edit2, Compass, MessageSquare } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Eye, Trash2, FileText, Send, Edit2, Compass, MessageSquare, Layers } from 'lucide-react';
 import { formatCurrency, formatDate, formatRelativeDate, daysUntil, dueLabel } from '../../utils/formatters';
+import { getCustomBatchLabel } from '../../utils/batchHelpers';
 import { TravelStatusBadge } from '../common/StatusBadge.jsx';
 import { SkeletonTableRows } from '../common/Skeleton.jsx';
 import { Table, Thead, Tbody, Tr, Th, Td } from '../common/Table.jsx';
@@ -20,6 +22,28 @@ export default function BookingTable({ bookings, loading, onView, onEdit, onDele
       <span className={`font-semibold text-xs ${isOverdue ? 'text-red-500 font-bold' : 'text-slate-500'}`} title={dueLabel(dateStr)}>
         {formatDate(dateStr)}
       </span>
+    );
+  };
+
+  const renderBatchBadge = (b) => {
+    if (!b?.batchId || (!b.batchName && !b.batchCustomId)) return null;
+    const customLabel = getCustomBatchLabel({
+      name: b.batchName,
+      tripName: b.batchTripName || b.trip,
+      departureDate: b.batchDepartureDate || b.departure,
+    });
+    const badgeLabel = customLabel || b.batchCustomId || 'Group Batch';
+    const target = b.batchCustomId ? `/tour-batches?open=${encodeURIComponent(b.batchCustomId)}` : '/tour-batches';
+    return (
+      <Link
+        to={target}
+        onClick={(e) => e.stopPropagation()}
+        title={`Linked Group Batch: ${b.batchName || badgeLabel} — Click to open`}
+        className="inline-flex items-center gap-1 max-w-full truncate px-1.5 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100 dark:bg-indigo-950/40 dark:text-indigo-300 dark:border-indigo-900/50 text-[10px] font-bold mt-0.5 transition"
+      >
+        <Layers size={10} className="shrink-0" />
+        <span className="truncate">{badgeLabel}</span>
+      </Link>
     );
   };
 
@@ -78,7 +102,10 @@ export default function BookingTable({ bookings, loading, onView, onEdit, onDele
                   <span className="block truncate font-medium text-slate-700 dark:text-zinc-200" title={b.trip}>
                     {b.trip}
                   </span>
-                  <span className="text-[11px] text-slate-400">{b.members || 1} pax</span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] text-slate-400">{b.members || 1} pax</span>
+                    {renderBatchBadge(b)}
+                  </div>
                 </Td>
                 <Td className="px-2.5 py-2.5 text-slate-500 dark:text-zinc-400 text-xs whitespace-nowrap">{formatDate(b.departure)}</Td>
                 <Td className="px-2.5 py-2.5 text-slate-500 dark:text-zinc-400 text-xs whitespace-nowrap">
@@ -178,10 +205,13 @@ export default function BookingTable({ bookings, loading, onView, onEdit, onDele
               </span>
             </div>
 
-            <div className="flex items-center justify-between text-[11px] text-slate-400 pt-0.5">
+            <div className="flex items-center justify-between text-[11px] text-slate-400 pt-0.5 gap-2">
               <span>Departure: {formatDate(b.departure)}</span>
               <span>{b.members} Traveler{b.members > 1 ? 's' : ''}</span>
             </div>
+            {renderBatchBadge(b) && (
+              <div className="pt-0.5">{renderBatchBadge(b)}</div>
+            )}
             <div className="flex items-center justify-between text-[11px] text-slate-400">
               <span>Booked: {b.bookingTimestamp ? formatDate(b.bookingTimestamp) : '-'}</span>
               <span className="truncate max-w-[140px]">Owner: {b.teamMember || b.createdBy || 'Unassigned'}</span>

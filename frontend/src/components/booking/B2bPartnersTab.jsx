@@ -134,7 +134,7 @@ export default function B2bPartnersTab({ onViewBooking }) {
     const ok = await confirm({
       title: 'Delete settlement entry?',
       message: `Remove ${formatCurrency(settlement.amount)} (${settlement.direction === 'paid_to_partner' ? 'Paid to Partner' : 'Received'}) from ledger?`,
-      confirmLabel: 'Delete',
+      confirmText: 'Delete',
       danger: true,
     });
     if (!ok) return;

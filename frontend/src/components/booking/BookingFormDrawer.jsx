@@ -10,6 +10,7 @@ import * as expenseService from '../../services/expenseService';
 import { validateBookingForm } from '../../utils/bookingFormValidation';
 import { isValidEmail, isValidPhone } from '../../utils/validators';
 import { useToast } from '../../hooks/useToast.jsx';
+import { useConfirm } from '../../hooks/useConfirm.jsx';
 import { useAuth } from '../../hooks/useAuth.jsx';
 import { usePermission } from '../../hooks/usePermission.js';
 import {
@@ -55,6 +56,7 @@ export default function BookingFormDrawer({ open, onClose, onSaved, booking }) {
   const [saving, setSaving] = useState(false);
   const [activeTab, setActiveTab] = useState('customer'); // 'customer', 'trip', 'financials'
   const toast = useToast();
+  const confirm = useConfirm();
 
   // Team members & B2B partners state
   const [teamMembers, setTeamMembers] = useState([]);
@@ -339,6 +341,30 @@ export default function BookingFormDrawer({ open, onClose, onSaved, booking }) {
       toast.error(Object.values(validationErrors)[0] || 'Please fix validation errors on the form before saving.');
       return;
     }
+
+    // Warn before saving if linking/expanding a booking overbooks its selected tour batch
+    const isTerminal = form.travelStatus === 'Cancelled' || form.travelStatus === 'Refunded';
+    const linkedBatchObj = form.batchId ? batches.find((x) => x.id === form.batchId && !x.deleted) : null;
+    if (linkedBatchObj && !isTerminal) {
+      const wasSameActiveBatch =
+        isEdit &&
+        booking?.batchId === linkedBatchObj.id &&
+        booking?.travelStatus !== 'Cancelled' &&
+        booking?.travelStatus !== 'Refunded';
+      const priorSeats = wasSameActiveBatch ? Number(booking?.members || 0) : 0;
+      const netAdditionalSeats = Number(form.members || 0) - priorSeats;
+      const remainingSeats = Math.max(Number(linkedBatchObj.totalCapacity || 0) - Number(linkedBatchObj.confirmedSeats || 0), 0);
+      if (netAdditionalSeats > remainingSeats) {
+        const ok = await confirm({
+          title: 'Batch capacity exceeded',
+          message: `"${linkedBatchObj.name || linkedBatchObj.tripName}" has ${remainingSeats} seat(s) left, and this change adds ${netAdditionalSeats} seat(s). Save anyway?`,
+          danger: false,
+          confirmText: 'Save anyway',
+        });
+        if (!ok) return;
+      }
+    }
+
     setSaving(true);
     try {
       const validTransports = (form.transports || []).filter(
