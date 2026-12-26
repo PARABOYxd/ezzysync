@@ -34,6 +34,7 @@ import {
 } from 'lucide-react';
 import api, { CRM_LOGIN_URL } from '../api';
 import { TRIAL_DAYS, planOptions } from '../utils/plans';
+import { formatDateAndRelative } from '../utils/adminHelpers';
 
 export default function AccessRequestsTab({ onApproved }) {
   const [requests, setRequests] = useState([]);
@@ -464,13 +465,14 @@ export default function AccessRequestsTab({ onApproved }) {
                 <th className="py-3 px-4">Verification Score</th>
                 <th className="py-3 px-4">Safety Check</th>
                 <th className="py-3 px-4">Status</th>
+                <th className="py-3 px-4">Requested</th>
                 <th className="py-3 px-4 text-right">Verification & Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-zinc-800">
               {loading ? (
                 <tr>
-                  <td colSpan={7} className="py-12 text-center text-slate-400">
+                  <td colSpan={8} className="py-12 text-center text-slate-400">
                     <div className="flex flex-col items-center justify-center gap-2">
                       <div className="w-6 h-6 border-2 border-amber-500 border-t-transparent rounded-full animate-spin" />
                       <span>Loading access requests...</span>
@@ -479,7 +481,7 @@ export default function AccessRequestsTab({ onApproved }) {
                 </tr>
               ) : requests.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-12 text-center text-slate-500 dark:text-zinc-400">
+                  <td colSpan={8} className="py-12 text-center text-slate-500 dark:text-zinc-400">
                     <Building2 size={32} className="mx-auto text-slate-300 dark:text-zinc-700 mb-2" />
                     <p className="font-semibold">No access requests found</p>
                     <p className="text-[11px] mt-0.5">New registration requests with visiting cards and Instagram links will appear here.</p>
@@ -494,6 +496,7 @@ export default function AccessRequestsTab({ onApproved }) {
                   // Links resolution
                   const igLink = lead.instagram_link || (lead.website_or_instagram && lead.website_or_instagram.includes('instagram') ? lead.website_or_instagram : '');
                   const webLink = lead.website_link || (lead.website_or_instagram && !lead.website_or_instagram.includes('instagram') ? lead.website_or_instagram : '');
+                  const requestedInfo = formatDateAndRelative(lead.created_at);
 
                   return (
                     <tr
@@ -678,6 +681,18 @@ export default function AccessRequestsTab({ onApproved }) {
                         )}
                       </td>
 
+                      {/* Requested Date */}
+                      <td className="py-3.5 px-4 whitespace-nowrap">
+                        <div className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200">
+                          {requestedInfo.dateLabel}
+                        </div>
+                        {requestedInfo.timeLabel && (
+                          <div className={`text-[10px] mt-0.5 ${requestedInfo.tone}`}>
+                            {requestedInfo.relativeLabel ? `${requestedInfo.relativeLabel} · ` : ''}{requestedInfo.timeLabel}
+                          </div>
+                        )}
+                      </td>
+
                       {/* Verification & Actions */}
                       <td className="py-3.5 px-4 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                         <div className="inline-flex items-center gap-1.5">
@@ -760,7 +775,8 @@ export default function AccessRequestsTab({ onApproved }) {
                     )}
                   </div>
                   <p className="text-xs text-slate-500">
-                    Applicant: <strong>{selectedLead.name}</strong> • Requested on {new Date(selectedLead.created_at).toLocaleDateString()}
+                    Applicant: <strong>{selectedLead.name}</strong> • Requested on {formatDateAndRelative(selectedLead.created_at).dateLabel}
+                    {formatDateAndRelative(selectedLead.created_at).timeLabel ? ` at ${formatDateAndRelative(selectedLead.created_at).timeLabel}` : ''}
                   </p>
                 </div>
               </div>
