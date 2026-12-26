@@ -13,6 +13,7 @@ import RoomAvailabilityStrip from '../hotel/RoomAvailabilityStrip.jsx';
 import { useToast } from '../../hooks/useToast.jsx';
 import { quotationRef } from '../../utils/quotationRef';
 import { SHARING_TYPE_OPTIONS } from '../../utils/invoiceTemplates';
+import { normalizePickupOptions, findMatchingPickup } from '../../utils/tripOptionMatcher';
 
 export default function ConvertLeadDrawer({ open, onClose, lead, onConverted }) {
   const [form, setForm] = useState({
@@ -93,19 +94,21 @@ export default function ConvertLeadDrawer({ open, onClose, lead, onConverted }) 
             // not a stored reference - this is the one place a name match is
             // unavoidable, since there is nothing else to match it against.
             // Once matched, the id itself is what carries forward from here.
-            const found = list.find((q) => (q.trip_name || q.tripName) === lead.interest);
+            const normLeadInterest = String(lead.interest).trim().toLowerCase();
+            const found = list.find(
+              (q) => String(q.trip_name || q.tripName || '').trim().toLowerCase() === normLeadInterest
+            );
             if (!found) {
               setTripOther(true);
             } else {
-              const rawOpts = found.pickupOptions || [];
-              const opts = (Array.isArray(rawOpts) ? rawOpts : [])
-                .map((p) => (typeof p === 'string' ? { location: p, price: null } : p))
-                .filter((p) => p && (p.location || p.pickupPoint));
+              const canonicalTrip = String(found.trip_name || found.tripName || '').trim();
+              const opts = normalizePickupOptions(found.pickupOptions);
               setForm((prev) => ({
                 ...prev,
+                interest: canonicalTrip || prev.interest,
                 sourceQuotationId: quotationRef(found),
                 pricePerPerson: prev.pricePerPerson || found.priceQuote || '',
-                pickup: prev.pickup || (opts.length === 1 ? (opts[0].location || opts[0].pickupPoint) : '')
+                pickup: prev.pickup || (opts.length === 1 ? opts[0].location : '')
               }));
             }
           }
@@ -175,20 +178,13 @@ export default function ConvertLeadDrawer({ open, onClose, lead, onConverted }) 
         return name && form.interest && name.toLowerCase() === form.interest.toLowerCase();
       });
 
-  const rawPickupOptions = selectedQuotation?.pickupOptions || [];
-  const pickupOptions = (Array.isArray(rawPickupOptions) ? rawPickupOptions : [])
-    .map((p) => {
-      if (!p) return null;
-      if (typeof p === 'string') return { location: p, price: null };
-      const loc = p.location || p.pickupPoint || p.name || '';
-      return loc ? { location: loc, price: p.price != null && !isNaN(Number(p.price)) ? Number(p.price) : null } : null;
-    })
-    .filter(Boolean);
+  const pickupOptions = normalizePickupOptions(selectedQuotation?.pickupOptions);
+  const matchedPickup = findMatchingPickup(form.pickup, pickupOptions);
 
   const pickupIsCustom = pickupOther || (
     pickupOptions.length > 0 &&
-    !!form.pickup &&
-    !pickupOptions.some((p) => p.location.toLowerCase() === (form.pickup || '').toLowerCase())
+    Boolean(String(form.pickup || '').trim()) &&
+    !matchedPickup
   );
 
   const handlePickupChange = (e) => {
@@ -198,7 +194,9 @@ export default function ConvertLeadDrawer({ open, onClose, lead, onConverted }) 
       setForm((prev) => ({ ...prev, pickup: '' }));
     } else {
       setPickupOther(false);
-      const opt = pickupOptions.find((p) => p.location === val);
+      const opt = pickupOptions.find(
+        (p) => String(p.location || '').trim().toLowerCase() === String(val || '').trim().toLowerCase()
+      );
       setForm((prev) => ({
         ...prev,
         pickup: val,
@@ -391,7 +389,7 @@ export default function ConvertLeadDrawer({ open, onClose, lead, onConverted }) 
             <Select
               label="Pickup Location"
               icon={MapPin}
-              value={pickupIsCustom ? '__other__' : (form.pickup || '')}
+              value={pickupIsCustom ? '__other__' : (matchedPickup || form.pickup || '')}
               onChange={handlePickupChange}
               options={[
                 { value: '', label: 'Select pickup point' },

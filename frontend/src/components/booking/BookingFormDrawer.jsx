@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Drawer from '../common/Drawer.jsx';
 import Button from '../ui/Button.jsx';
 import * as bookingService from '../../services/bookingService';
@@ -20,6 +20,12 @@ import CustomerInfoTab from './CustomerInfoTab.jsx';
 import TripDetailsTab from './TripDetailsTab.jsx';
 import FinancialsTab from './FinancialsTab.jsx';
 import { quotationRef } from '../../utils/quotationRef';
+import {
+  buildUniqueTripNames,
+  findMatchingTripTitle,
+  normalizePickupOptions,
+  findMatchingPickup,
+} from '../../utils/tripOptionMatcher';
 
 const emptyForm = {
   customerName: '', email: '', phone: '', emergencyContact: '', trip: '', departure: '',
@@ -48,8 +54,11 @@ export default function BookingFormDrawer({ open, onClose, onSaved, booking }) {
   // Team members state
   const [teamMembers, setTeamMembers] = useState([]);
 
-  // Trip name dropdown — other = manual entry
+  // Trip & Pickup dropdowns — other = manual entry
   const [tripOther, setTripOther] = useState(false);
+  const [pickupOther, setPickupOther] = useState(false);
+  const userTouchedTripRef = useRef(false);
+  const userTouchedPickupRef = useRef(false);
 
   // Lists for dropdown selectors
   const [quotations, setQuotations] = useState([]);
@@ -63,36 +72,68 @@ export default function BookingFormDrawer({ open, onClose, onSaved, booking }) {
   const [stayAvailability, setStayAvailability] = useState({});
 
   useEffect(() => {
-    if (open) {
-      quotationService.getQuotations({ limit: 100 }).then((data) => {
-        const list = data.quotations || data || [];
-        setQuotations(list);
-        // If editing, prefer the stored quotation reference over a name
-        // match - two quotations can share a display name, and a rename
-        // would otherwise silently drop an existing booking into "Other".
-        if (booking?.trip) {
-          const found = booking.sourceQuotationId
-            ? list.find((q) => quotationRef(q) === booking.sourceQuotationId)
-            : list.find((q) => (q.trip_name || q.tripName) === booking.trip);
-          if (!found) setTripOther(true);
+    if (!open) return;
+    let alive = true;
+    userTouchedTripRef.current = false;
+    userTouchedPickupRef.current = false;
+    setTripOther(false);
+    setPickupOther(false);
+
+    Promise.allSettled([
+      quotationService.getQuotations({ limit: 100 }),
+      batchService.getBatches(),
+    ]).then(([quotesRes, batchesRes]) => {
+      if (!alive) return;
+      const quoteList = quotesRes.status === 'fulfilled'
+        ? (quotesRes.value?.quotations || quotesRes.value || [])
+        : [];
+      const batchList = batchesRes.status === 'fulfilled' ? (batchesRes.value || []) : [];
+      setQuotations(quoteList);
+      setBatches(batchList);
+
+      // If editing, prefer the stored quotation reference over a name match;
+      // otherwise match case-insensitively across quotations + batches so valid
+      // trips stay selected in the dropdown instead of falling into "Other".
+      if (booking?.trip && !userTouchedTripRef.current) {
+        const refMatch = booking.sourceQuotationId
+          ? quoteList.find((q) => quotationRef(q) === booking.sourceQuotationId)
+          : null;
+        const allTripNames = buildUniqueTripNames(quoteList, batchList);
+        const titleMatch = findMatchingTripTitle(booking.trip, allTripNames);
+        const matchedQuote = refMatch || quoteList.find(
+          (q) => String(q.trip_name || q.tripName || '').trim().toLowerCase() === String(booking.trip).trim().toLowerCase()
+        );
+
+        if (!refMatch && !titleMatch) {
+          setTripOther(true);
+        } else if (titleMatch && titleMatch !== booking.trip && !refMatch) {
+          setForm((prev) => ({ ...prev, trip: titleMatch }));
         }
-      }).catch(() => { });
 
-      hotelService.getHotels().then((data) => {
-        setHotels(data || []);
-      }).catch(() => { });
-
-      batchService.getBatches().then((data) => {
-        setBatches(data || []);
-      }).catch(() => { });
-
-      if (user?.role === 'ADMIN') {
-        expenseService.listTemplates().then((data) => {
-          setTemplates(data || []);
-        }).catch(() => { });
+        if (booking?.pickup && !userTouchedPickupRef.current && matchedQuote) {
+          const normPickups = normalizePickupOptions(matchedQuote.pickupOptions);
+          const matchedPickup = findMatchingPickup(booking.pickup, normPickups);
+          if (normPickups.length > 0 && !matchedPickup) {
+            setPickupOther(true);
+          } else if (matchedPickup && matchedPickup !== booking.pickup) {
+            setForm((prev) => ({ ...prev, pickup: matchedPickup }));
+          }
+        }
       }
+    });
+
+    hotelService.getHotels().then((data) => {
+      if (alive) setHotels(data || []);
+    }).catch(() => { });
+
+    if (user?.role === 'ADMIN') {
+      expenseService.listTemplates().then((data) => {
+        if (alive) setTemplates(data || []);
+      }).catch(() => { });
     }
-  }, [open, user?.role, booking?.bookingId]);
+
+    return () => { alive = false; };
+  }, [open, user?.role, booking?.bookingId, booking?.trip, booking?.pickup, booking?.sourceQuotationId]);
 
   useEffect(() => {
     if (open) {
@@ -138,7 +179,6 @@ export default function BookingFormDrawer({ open, onClose, onSaved, booking }) {
       setStayAvailability({});
       setLargeGroupConfirmed(false);
       setActiveTab('customer');
-      setTripOther(false);
       setShowHotels(false);
       setShowTransports(false);
       setShowPayments(false);
@@ -443,7 +483,15 @@ export default function BookingFormDrawer({ open, onClose, onSaved, booking }) {
               setErrors={setErrors}
               isBookedOrBeyond={isBookedOrBeyond}
               tripOther={tripOther}
-              setTripOther={setTripOther}
+              setTripOther={(val) => {
+                userTouchedTripRef.current = true;
+                setTripOther(val);
+              }}
+              pickupOther={pickupOther}
+              setPickupOther={(val) => {
+                userTouchedPickupRef.current = true;
+                setPickupOther(val);
+              }}
               quotations={quotations}
               hotels={hotels}
               batches={batches}

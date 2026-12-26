@@ -10,6 +10,12 @@ import RoomAvailabilityStrip from '../hotel/RoomAvailabilityStrip.jsx';
 import { MEAL_PLAN_OPTIONS, nextDayIso } from '../../services/hotelService';
 import { quotationRef } from '../../utils/quotationRef';
 import { SHARING_TYPE_OPTIONS } from '../../utils/invoiceTemplates';
+import {
+  buildUniqueTripNames,
+  findMatchingTripTitle,
+  normalizePickupOptions,
+  findMatchingPickup,
+} from '../../utils/tripOptionMatcher';
 
 const TRAVEL_STATUSES = ['Confirming', 'Booked', 'Completed', 'Cancelled', 'Refunded'];
 
@@ -30,6 +36,8 @@ export default function TripDetailsTab({
   isBookedOrBeyond,
   tripOther,
   setTripOther,
+  pickupOther = false,
+  setPickupOther,
   quotations,
   hotels,
   batches,
@@ -162,12 +170,18 @@ export default function TripDetailsTab({
   const matchedQuotation = form.sourceQuotationId
     ? quotations.find((q) => quotationRef(q) === form.sourceQuotationId)
     : quotations.find((q) => {
-        const name = q.trip_name || q.tripName || '';
-        return name && form.trip && name.toLowerCase() === form.trip.toLowerCase();
+        const name = String(q.trip_name || q.tripName || '').trim().toLowerCase();
+        return name && form.trip && name === String(form.trip).trim().toLowerCase();
       });
-  const pickupOptions = matchedQuotation?.pickupOptions || [];
-  const pickupIsCustom = pickupOptions.length > 0 && !!form.pickup &&
-    !pickupOptions.some((p) => p.location === form.pickup);
+  const pickupOptions = normalizePickupOptions(matchedQuotation?.pickupOptions);
+  const matchedPickup = findMatchingPickup(form.pickup, pickupOptions);
+  const pickupIsCustom = pickupOther || (
+    pickupOptions.length > 0 &&
+    Boolean(String(form.pickup || '').trim()) &&
+    !matchedPickup
+  );
+  const tripOptions = buildUniqueTripNames(quotations, batches);
+  const matchedTripTitle = findMatchingTripTitle(form.trip, tripOptions);
 
   return (
     <div className="space-y-6 animate-[fadeIn_0.2s_ease-out]">
@@ -195,26 +209,36 @@ export default function TripDetailsTab({
             label="Trip Name"
             required={isBookedOrBeyond}
             disabled={!!form.batchId}
-            value={tripOther ? '__other__' : (form.trip || '')}
+            value={tripOther ? '__other__' : (matchedTripTitle || form.trip || '')}
             error={errors.trip && !tripOther ? errors.trip : ''}
             onChange={(e) => {
               const val = e.target.value;
               if (val === '__other__') {
                 setTripOther(true);
+                setPickupOther?.(false);
                 setForm({ ...form, trip: '', sourceQuotationId: '' });
               } else {
                 setTripOther(false);
-                const selected = quotations.find((q) => (q.trip_name || q.tripName || '') === val);
-                setForm({ ...form, trip: val, sourceQuotationId: quotationRef(selected) });
+                setPickupOther?.(false);
+                const selected = quotations.find(
+                  (q) => String(q.trip_name || q.tripName || '').trim().toLowerCase() === String(val).trim().toLowerCase()
+                );
+                const nextPickups = normalizePickupOptions(selected?.pickupOptions);
+                const matchingExistingPickup = findMatchingPickup(form.pickup, nextPickups);
+                setForm({
+                  ...form,
+                  trip: val,
+                  sourceQuotationId: selected ? quotationRef(selected) : '',
+                  pickup: nextPickups.length > 0
+                    ? (matchingExistingPickup || (nextPickups.length === 1 ? nextPickups[0].location : ''))
+                    : form.pickup,
+                });
                 if (errors.trip) setErrors({ ...errors, trip: '' });
               }
             }}
             options={[
               { value: '', label: 'Select an itinerary' },
-              ...quotations.map((q) => {
-                const name = q.trip_name || q.tripName || '';
-                return { value: name, label: name };
-              }).filter((o) => o.value),
+              ...tripOptions.map((name) => ({ value: name, label: name })),
               { value: '__other__', label: 'Other (Custom Itinerary)' }
             ]}
           />
@@ -311,14 +335,23 @@ export default function TripDetailsTab({
           <div className="w-full space-y-1.5">
             <Select
               label="Pickup Location"
-              value={pickupIsCustom ? '__other__' : (form.pickup || '')}
+              value={pickupIsCustom ? '__other__' : (matchedPickup || form.pickup || '')}
               onChange={(e) => {
                 const val = e.target.value;
-                setForm({ ...form, pickup: val === '__other__' ? '' : val });
+                if (val === '__other__') {
+                  setPickupOther?.(true);
+                  setForm({ ...form, pickup: '' });
+                } else {
+                  setPickupOther?.(false);
+                  setForm({ ...form, pickup: val });
+                }
               }}
               options={[
                 { value: '', label: 'Select pickup point' },
-                ...pickupOptions.map((p) => ({ value: p.location, label: `${p.location} (₹${p.price})` })),
+                ...pickupOptions.map((p) => ({
+                  value: p.location,
+                  label: p.price != null ? `${p.location} (₹${p.price})` : p.location,
+                })),
                 { value: '__other__', label: 'Other (Custom Location)' }
               ]}
             />
