@@ -13,16 +13,18 @@ import {
   Sun,
   Inbox,
   RefreshCw,
+  Activity,
 } from 'lucide-react';
 import { useAuth } from './context/AuthContext';
 import LoginModal from './components/LoginModal';
 import AccessRequestsTab from './components/AccessRequestsTab';
 import RegisteredAgenciesTab from './components/RegisteredAgenciesTab';
+import MonitoringTab from './components/monitoring/MonitoringTab';
 import api from './api';
 
 export default function App() {
   const { user, loading: authLoading, logout } = useAuth();
-  const [activeTab, setActiveTab] = useState('requests'); // 'requests' | 'agencies'
+  const [activeTab, setActiveTab] = useState('requests'); // 'requests' | 'agencies' | 'monitoring'
   const [stats, setStats] = useState(null);
   const [statsLoading, setStatsLoading] = useState(false);
   const [darkMode, setDarkMode] = useState(false);
@@ -227,7 +229,7 @@ export default function App() {
         </div>
 
         {/* Tab Selector Navigation */}
-        <div className="flex items-center gap-3 border-b border-slate-200 dark:border-zinc-800 pb-3">
+        <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 dark:border-zinc-800 pb-3">
           <button
             type="button"
             onClick={() => setActiveTab('requests')}
@@ -261,11 +263,26 @@ export default function App() {
               {stats?.totalAgencies || 0}
             </span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('monitoring')}
+            className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+              activeTab === 'monitoring'
+                ? 'bg-amber-600 text-white shadow-md shadow-amber-600/20'
+                : 'bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 text-slate-600 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-800'
+            }`}
+          >
+            <Activity size={15} />
+            <span>Monitoring</span>
+          </button>
         </div>
 
         {/* Tab Content Display */}
         {activeTab === 'requests' ? (
           <AccessRequestsTab onApproved={fetchStats} />
+        ) : activeTab === 'monitoring' ? (
+          <MonitoringTab />
         ) : (
           <RegisteredAgenciesTab onAgencyUpdated={fetchStats} />
         )}
