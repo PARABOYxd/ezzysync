@@ -11,8 +11,9 @@ import * as quotationService from '../../services/quotationService';
 import { useToast } from '../../hooks/useToast.jsx';
 import { useConfirm } from '../../hooks/useConfirm.jsx';
 import { formatCurrency, formatDate } from '../../utils/formatters';
-import { getCustomBatchLabel } from '../../utils/batchHelpers';
-import { Link2, Unlink, Users, MapPin, Calendar, ExternalLink, Wallet, Hourglass, Target, Download, Send, TrendingUp, CheckCircle2, Loader2 } from 'lucide-react';
+import { getCustomBatchLabel, formatCoordinatorCashSheet } from '../../utils/batchHelpers';
+import { copyText } from '../../utils/clipboard.js';
+import { Link2, Unlink, Users, MapPin, Calendar, ExternalLink, Wallet, Hourglass, Target, Download, Send, TrendingUp, CheckCircle2, Loader2, Copy } from 'lucide-react';
 
 function initials(name = '') {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -182,6 +183,24 @@ export default function BatchDetailDrawer({ open, onClose, batchId, onChanged })
     }
   };
 
+  const handleCopyCashSheet = async () => {
+    if (!detail?.batch) return;
+    const activeCount = (detail.bookings || []).filter(
+      (b) => b.travelStatus !== 'Cancelled' && b.travelStatus !== 'Refunded'
+    ).length;
+    if (activeCount === 0) {
+      toast.info('No active bookings in this batch yet.');
+      return;
+    }
+    const text = formatCoordinatorCashSheet(detail.batch, detail.bookings || [], formatDate);
+    const ok = await copyText(text);
+    if (ok) {
+      toast.success('Coordinator cash sheet copied (B2B cost hidden).');
+    } else {
+      toast.error('Could not copy to clipboard.');
+    }
+  };
+
   const handleUnlink = async (booking) => {
     const confirmed = await confirm({
       title: 'Remove booking from batch?',
@@ -275,6 +294,16 @@ export default function BatchDetailDrawer({ open, onClose, batchId, onChanged })
               >
                 {exportingCsv ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />}
                 <span>Roster CSV</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleCopyCashSheet}
+                disabled={bookings.filter((b) => b.travelStatus !== 'Cancelled' && b.travelStatus !== 'Refunded').length === 0}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 rounded-lg border border-[var(--border)] text-[var(--text-primary)] hover:bg-[var(--surface-muted)] disabled:opacity-40 transition-colors cursor-pointer"
+                title="Copy coordinator cash collection sheet (B2B rate hidden)"
+              >
+                <Copy size={13} />
+                <span>Copy Cash Sheet</span>
               </button>
               <button
                 type="button"

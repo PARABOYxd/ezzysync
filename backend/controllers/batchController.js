@@ -75,8 +75,8 @@ async function link(req, res, next) {
     await auditService.logAction(req, 'LINK_BOOKING_TO_BATCH', { batchId: req.params.id, bookingId, overCapacity: !!force });
     res.json({ booking });
   } catch (err) {
-    if (err.code === 'BATCH_CAPACITY_EXCEEDED' || err.code === 'BATCH_TRIP_MISMATCH') {
-      return res.status(err.code === 'BATCH_CAPACITY_EXCEEDED' ? 409 : 400).json({
+    if (err.code === 'BATCH_CAPACITY_EXCEEDED' || err.code === 'BATCH_TRIP_MISMATCH' || err.code === 'ALREADY_LINKED_TO_BATCH') {
+      return res.status(err.code === 'BATCH_TRIP_MISMATCH' ? 400 : 409).json({
         message: err.message,
         code: err.code,
         remainingSeats: err.remainingSeats,
@@ -111,6 +111,12 @@ async function linkLead(req, res, next) {
     await auditService.logAction(req, 'LINK_LEAD_TO_BATCH', { batchId: req.params.id, leadId });
     res.json({ lead });
   } catch (err) {
+    if (err.code === 'ALREADY_LINKED_TO_BATCH') {
+      return res.status(409).json({
+        message: err.message,
+        code: err.code,
+      });
+    }
     next(err);
   }
 }

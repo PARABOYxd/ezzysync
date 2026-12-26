@@ -73,6 +73,27 @@ async function listPartnerSummaries(tenantId) {
     });
   }
 
+  // Union any partner that only has settlements (e.g. after all bookings were cancelled/refunded)
+  for (const s of settleAggs) {
+    if (seenKeys.has(s.partner_key)) continue;
+    const receivedSettlements = Number(s.received_from_partner || 0);
+    const paidToPartner = Number(s.paid_to_partner || 0);
+    const netBalance = -receivedSettlements + paidToPartner;
+    partners.push({
+      partnerKey: s.partner_key,
+      partnerName: s.partner_name || s.partner_key,
+      partnerPhone: '',
+      bookingsCount: 0,
+      totalSeats: 0,
+      totalB2bBilled: 0,
+      guestCollectExpected: 0,
+      guestCashCollected: 0,
+      directPaidToAgency: receivedSettlements,
+      paidToPartner,
+      netBalance,
+    });
+  }
+
   return partners;
 }
 

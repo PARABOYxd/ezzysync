@@ -17,7 +17,7 @@ import { useToast } from '../../hooks/useToast.jsx';
 import { useAuth } from '../../hooks/useAuth.jsx';
 import { buildUniqueTripNames, findMatchingTripTitle } from '../../utils/tripOptionMatcher';
 import { formatDate } from '../../utils/formatters';
-import { filterSelectableBatches, formatBatchDropdownLabel } from '../../utils/batchHelpers';
+import { filterSelectableBatches, formatBatchDropdownOption } from '../../utils/batchHelpers';
 
 const LEAD_SOURCES = ['Manual', 'Landing Page', 'Referral', 'Website', 'WhatsApp', 'Excel Import', 'Google Sheet', 'Meta Ads'];
 const LEAD_STAGES = ['New', 'Contacted', 'Qualified', 'Negotiating', 'Future Plan', 'Won', 'Lost'];
@@ -334,15 +334,13 @@ export default function LeadFormDrawer({ open, onClose, onSaved, onConvert, onOp
           <Select
             label="Tour Batches"
             icon={Users}
+            searchable
             hint="Linking a batch sets the trip interest automatically"
             value={form.batchId || ''}
             onChange={handleBatchChange}
             options={[
               { value: '', label: 'Select batch' },
-              ...filterSelectableBatches(batches, form.batchId).map((b) => ({
-                value: b.id,
-                label: formatBatchDropdownLabel(b, formatDate),
-              })),
+              ...filterSelectableBatches(batches, form.batchId).map((b) => formatBatchDropdownOption(b)),
             ]}
           />
         </FormRow>

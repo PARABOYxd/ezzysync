@@ -4,7 +4,11 @@ const { escapeLike, buildTokenPredicate, buildAssignedPredicate, canonicalPhone,
 
 async function getBookingById(tenantId, bookingId) {
   const { rows } = await query(
-    `SELECT * FROM bookings WHERE tenant_id = $1 AND booking_id = $2`,
+    `SELECT b.*, tb.name AS batch_name, tb.batch_id AS batch_custom_id,
+            tb.trip_name AS batch_trip_name, tb.departure_date AS batch_departure_date
+     FROM bookings b
+     LEFT JOIN tour_batches tb ON b.batch_id = tb.id AND tb.deleted = FALSE
+     WHERE b.tenant_id = $1 AND b.booking_id = $2`,
     [tenantId, bookingId]
   );
   return rows[0];
@@ -499,9 +503,10 @@ async function listBookingsPaged(params) {
   const offsetIndex = paramIndex++;
 
   const selectSql = `
-    SELECT b.*, tb.name AS batch_name, tb.batch_id AS batch_custom_id
+    SELECT b.*, tb.name AS batch_name, tb.batch_id AS batch_custom_id,
+           tb.trip_name AS batch_trip_name, tb.departure_date AS batch_departure_date
     FROM bookings b
-    LEFT JOIN tour_batches tb ON b.batch_id = tb.id
+    LEFT JOIN tour_batches tb ON b.batch_id = tb.id AND tb.deleted = FALSE
     WHERE ${whereSql} 
     ${orderSql} 
     LIMIT $${limitIndex} OFFSET $${offsetIndex}

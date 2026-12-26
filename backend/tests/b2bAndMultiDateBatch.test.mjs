@@ -255,6 +255,19 @@ describe('B2B Bookings & Multi-Date Boarding Group Batches', () => {
       detail = await b2bPartnerService.getPartnerDetail(tenant.tenantId, 'Wanderlust Agency');
       expect(detail.summary.paidToPartner).toBe(2000);
       expect(detail.summary.netBalance).toBe(0);
+
+      // Union query: even if a partner has 0 active bookings (e.g. only settlements / all cancelled), they remain in ledger
+      await b2bPartnerService.recordSettlement(tenant.tenantId, {
+        partnerName: 'Settled Cancelled Vendor',
+        direction: 'received',
+        amount: 3000,
+        method: 'UPI',
+        createdBy: 'admin@test.com',
+      });
+      const partnersList = await b2bPartnerService.listPartners(tenant.tenantId);
+      const unionPartner = partnersList.find((p) => p.partnerName === 'Settled Cancelled Vendor');
+      expect(unionPartner).toBeDefined();
+      expect(unionPartner.netBalance).toBe(-3000);
     });
   });
 });

@@ -45,6 +45,8 @@ function rowToBooking(row) {
     batchId: row.batch_id || null,
     batchName: row.batch_name || null,
     batchCustomId: row.batch_custom_id || null,
+    batchTripName: row.batch_trip_name || null,
+    batchDepartureDate: row.batch_departure_date || null,
     costTemplateId: row.cost_template_id || null,
     sharingType: row.sharing_type || 'Double',
     // Written by insertBooking/updateBooking for a while but never mapped

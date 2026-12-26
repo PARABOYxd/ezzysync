@@ -4,11 +4,14 @@ import {
   isAutoBatchName,
   getCustomBatchLabel,
   formatBatchDateRange,
+  formatBatchCompactDateRange,
+  formatBatchDropdownOption,
   formatBatchDropdownLabel,
   filterSelectableBatches,
+  formatCoordinatorCashSheet,
 } from '../src/utils/batchHelpers.js';
 
-test('getCustomBatchLabel detects auto-generated names vs custom batch tags', () => {
+test('getCustomBatchLabel detects auto-generated & legacy names vs custom batch tags', () => {
   const autoBatch = {
     name: 'Harshil Valley 2N/3D - 2026-12-27',
     tripName: 'Harshil Valley 2N/3D',
@@ -16,6 +19,14 @@ test('getCustomBatchLabel detects auto-generated names vs custom batch tags', ()
   };
   assert.equal(isAutoBatchName(autoBatch), true);
   assert.equal(getCustomBatchLabel(autoBatch), '');
+
+  const legacySeed = {
+    name: 'Coorg Weekend - December 2026',
+    tripName: 'Coorg Weekend',
+    departureDate: '2026-12-28',
+  };
+  assert.equal(isAutoBatchName(legacySeed), true);
+  assert.equal(getCustomBatchLabel(legacySeed), '');
 
   const customBatch = {
     name: 'Delhi Bus 1',
@@ -26,7 +37,7 @@ test('getCustomBatchLabel detects auto-generated names vs custom batch tags', ()
   assert.equal(getCustomBatchLabel(customBatch), 'Delhi Bus 1');
 });
 
-test('formatBatchDropdownLabel distinguishes same-trip same-date batches clearly upfront', () => {
+test('formatBatchDropdownOption shows compact date, label, seats cleanly on line 1 and trip on hint line 2', () => {
   const b1 = {
     id: 'b1',
     name: 'Batch 1 · Delhi Bus',
@@ -38,20 +49,45 @@ test('formatBatchDropdownLabel distinguishes same-trip same-date batches clearly
   };
   const b2 = {
     id: 'b2',
-    name: 'Batch 2 · Rishikesh Tempo',
+    name: 'Batch 2',
     tripName: 'Harshil valley gartang gali gangotri 2N/3D',
     departureDate: '2026-12-27',
     boardingEndDate: '2026-12-28',
-    confirmedSeats: 3,
-    totalCapacity: 12,
+    confirmedSeats: 0,
+    totalCapacity: 15,
+  };
+  const legacy = {
+    id: 'b3',
+    name: 'Coorg Weekend - December 2026',
+    tripName: 'Coorg Weekend',
+    departureDate: '2026-12-28',
+    confirmedSeats: 2,
+    totalCapacity: 20,
   };
 
   assert.equal(formatBatchDateRange(b1), '27 Dec 2026 – 28 Dec 2026');
-  const l1 = formatBatchDropdownLabel(b1);
-  const l2 = formatBatchDropdownLabel(b2);
-  assert.ok(l1.startsWith('27 Dec 2026 – 28 Dec 2026 · Batch 1 · Delhi Bus (8/20)'));
-  assert.ok(l2.startsWith('27 Dec 2026 – 28 Dec 2026 · Batch 2 · Rishikesh Tempo (3/12)'));
-  assert.notEqual(l1, l2);
+  assert.equal(formatBatchCompactDateRange(b1), '27–28 Dec');
+
+  const o1 = formatBatchDropdownOption(b1);
+  const o2 = formatBatchDropdownOption(b2);
+  const o3 = formatBatchDropdownOption(legacy);
+
+  assert.deepEqual(o1, {
+    value: 'b1',
+    label: '27–28 Dec · Batch 1 · Delhi Bus (8/20)',
+    hint: 'Harshil valley gartang gali gangotri 2N/3D',
+  });
+  assert.deepEqual(o2, {
+    value: 'b2',
+    label: '27–28 Dec · Batch 2 (0/15)',
+    hint: 'Harshil valley gartang gali gangotri 2N/3D',
+  });
+  assert.deepEqual(o3, {
+    value: 'b3',
+    label: '28 Dec · Coorg Weekend (2/20)',
+    hint: '',
+  });
+  assert.ok(formatBatchDropdownLabel(b2).includes('27–28 Dec · Batch 2 (0/15)'));
 });
 
 test('filterSelectableBatches hides past/completed/deleted batches but keeps current linked batch', () => {
@@ -75,4 +111,65 @@ test('filterSelectableBatches hides past/completed/deleted batches but keeps cur
   // Deleted batch never appears and active match is null so Trip/Departure stay editable
   const withDeletedId = filterSelectableBatches(batches, 'deleted', '2026-12-27');
   assert.equal(withDeletedId.some((b) => b.id === 'deleted'), false);
+});
+
+test('formatCoordinatorCashSheet hides B2B billing cost and computes total cash to collect cleanly', () => {
+  const batch = {
+    name: 'Delhi Bus 1',
+    tripName: 'Chopta Tungnath',
+    departureDate: '2026-12-26',
+    boardingEndDate: '2026-12-27',
+  };
+  const bookings = [
+    {
+      bookingType: 'b2b',
+      b2bPartnerName: 'Secret Vendor',
+      customerName: 'Riya B2B',
+      phone: '9876543210',
+      departure: '2026-12-27',
+      pickup: 'Rishikesh',
+      members: 2,
+      boysCount: 1,
+      girlsCount: 1,
+      sharingType: 'Double',
+      pricePerPerson: 4500,
+      totalAmount: 9000, // internal B2B price - MUST stay hidden!
+      remaining: 9000,
+      guestCollectAmount: 5000,
+      guestCollectedAmount: 1000,
+      travelStatus: 'Booked',
+    },
+    {
+      bookingType: 'own',
+      customerName: 'Aman Direct',
+      phone: '9811112222',
+      departure: '2026-12-26',
+      pickup: 'Delhi',
+      members: 1,
+      sharingType: 'Triple',
+      remaining: 3500,
+      travelStatus: 'Booked',
+    },
+    {
+      bookingType: 'own',
+      customerName: 'Cancelled Guest',
+      phone: '9999999999',
+      departure: '2026-12-26',
+      members: 2,
+      remaining: 8000,
+      travelStatus: 'Cancelled',
+    },
+  ];
+
+  const text = formatCoordinatorCashSheet(batch, bookings);
+  assert.ok(text.includes('COORDINATOR CASH SHEET'));
+  assert.ok(text.includes('Chopta Tungnath · Delhi Bus 1 (26 Dec 2026 – 27 Dec 2026)'));
+  assert.ok(text.includes('Riya B2B · 2 pax (1B · 1G)'));
+  assert.ok(text.includes('Collect Cash : ₹4,000'));
+  assert.ok(text.includes('Collect Cash : ₹3,500'));
+  assert.ok(text.includes('Total Cash to Collect on Trip: ₹7,500'));
+  // Ensure Cancelled booking, B2B billing rate (9,000), and B2B partner cost stay absent
+  assert.equal(text.includes('Cancelled Guest'), false);
+  assert.equal(text.includes('9,000'), false);
+  assert.equal(text.includes('4,500'), false);
 });
