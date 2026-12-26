@@ -5,6 +5,8 @@ require('dotenv').config();
 const { initDb } = require('./db');
 const { login, me, requireSuperAdmin } = require('./auth');
 const apiRoutes = require('./routes');
+const monitorRoutes = require('./monitor/routes');
+const { startAiSnapshots } = require('./monitor/aiSnapshots');
 
 const app = express();
 const PORT = process.env.PORT || 5005;
@@ -34,6 +36,7 @@ app.post('/api/auth/login', login);
 app.get('/api/auth/me', requireSuperAdmin, me);
 
 // Master Admin Data & Operation Routes
+app.use('/api/monitor', monitorRoutes);
 app.use('/api', apiRoutes);
 
 // Error Handler
@@ -49,6 +52,7 @@ async function startServer() {
     console.log(`🚀 [AdminBE] Super Admin Backend listening on port ${PORT}`);
     console.log(`🔗 API Base: http://localhost:${PORT}/api`);
   });
+  startAiSnapshots();
 }
 
 startServer();

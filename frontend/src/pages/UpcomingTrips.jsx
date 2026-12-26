@@ -40,7 +40,9 @@ export default function UpcomingTrips() {
   const [dateToFilter, setDateToFilter] = useState('');
 
   const [copyModalOpen, setCopyModalOpen] = useState(false);
-  const [copying, setCopying] = useState(false);
+  const [copyTrips, setCopyTrips] = useState([]);
+  const [loadingCopyTrips, setLoadingCopyTrips] = useState(false);
+  const [manualCopyText, setManualCopyText] = useState('');
   const [copyDateFrom, setCopyDateFrom] = useState('');
   const [copyDateTo, setCopyDateTo] = useState('');
   const [selectedCopyFields, setSelectedCopyFields] = useState(() =>
@@ -115,21 +117,69 @@ export default function UpcomingTrips() {
   const openCopyModal = () => {
     setCopyDateFrom(filters.departureFrom || '');
     setCopyDateTo(filters.departureTo || '');
+    setManualCopyText('');
     setCopyModalOpen(true);
   };
 
-  const fetchAllMatchingTrips = async (queryParams) => {
-    const collected = [];
-    let page = 1;
-    let totalPages;
-    do {
-      const res = await bookingService.getBookings({ ...queryParams, limit: 500, page });
-      const rows = res.bookings || [];
-      collected.push(...rows);
-      totalPages = res.pagination?.totalPages || 1;
-      page += 1;
-    } while (page <= totalPages);
-    return collected;
+  useEffect(() => {
+    if (!copyModalOpen) return;
+    let cancelled = false;
+    const loadForCopy = async () => {
+      setLoadingCopyTrips(true);
+      setManualCopyText('');
+      try {
+        const hasCopyRange = Boolean(copyDateFrom || copyDateTo);
+        const collected = [];
+        let page = 1;
+        let totalPages;
+        do {
+          const res = await bookingService.getBookings({
+            status: filters.status,
+            trip: filters.trip,
+            departureFrom: hasCopyRange ? copyDateFrom : '',
+            departureTo: hasCopyRange ? copyDateTo : '',
+            sort: 'departure_asc',
+            limit: 500,
+            page,
+          });
+          if (cancelled) return;
+          const rows = res.bookings || [];
+          collected.push(...rows);
+          totalPages = res.pagination?.totalPages || 1;
+          page += 1;
+        } while (page <= totalPages);
+        if (!cancelled) setCopyTrips(collected);
+      } catch {
+        if (!cancelled) toast.error('Could not load trips for copy.');
+      } finally {
+        if (!cancelled) setLoadingCopyTrips(false);
+      }
+    };
+    loadForCopy();
+    return () => { cancelled = true; };
+  }, [copyModalOpen, copyDateFrom, copyDateTo, filters.status, filters.trip, toast]);
+
+  const legacyCopy = (text) => {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.top = '0';
+    ta.style.left = '0';
+    ta.style.opacity = '0';
+    ta.style.fontSize = '16px';
+    document.body.appendChild(ta);
+    ta.focus({ preventScroll: true });
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    let ok;
+    try {
+      ok = document.execCommand('copy');
+    } catch {
+      ok = false;
+    }
+    document.body.removeChild(ta);
+    return ok;
   };
 
   const handleCopyConfirm = async () => {
@@ -137,39 +187,33 @@ export default function UpcomingTrips() {
       toast.error('Select at least one field to copy.');
       return;
     }
-    setCopying(true);
-    try {
-      const hasCopyRange = Boolean(copyDateFrom || copyDateTo);
-      const listToCopy = await fetchAllMatchingTrips({
-        status: filters.status,
-        trip: filters.trip,
-        departureFrom: hasCopyRange ? copyDateFrom : '',
-        departureTo: hasCopyRange ? copyDateTo : '',
-        sort: 'departure_asc',
-      });
+    if (loadingCopyTrips) return;
+    if (copyTrips.length === 0) {
+      toast.error('No booked trips found for the selected range.');
+      return;
+    }
 
-      if (listToCopy.length === 0) {
-        toast.error('No booked trips found for the selected range.');
-        return;
-      }
-
-      const fullText = formatUpcomingCopyText(listToCopy, selectedCopyFields);
+    // Important for mobile browsers: `copyTrips` is already preloaded so NO
+    // network `await` happens before clipboard write (preserves user gesture).
+    const fullText = formatUpcomingCopyText(copyTrips, selectedCopyFields);
+    let copied;
+    if (navigator.clipboard?.writeText) {
       try {
         await navigator.clipboard.writeText(fullText);
+        copied = true;
       } catch {
-        const textarea = document.createElement('textarea');
-        textarea.value = fullText;
-        document.body.appendChild(textarea);
-        textarea.select();
-        document.execCommand('copy');
-        document.body.removeChild(textarea);
+        copied = legacyCopy(fullText);
       }
-      toast.success(`Copied ${listToCopy.length} trip detail${listToCopy.length === 1 ? '' : 's'} to clipboard!`);
+    } else {
+      copied = legacyCopy(fullText);
+    }
+
+    if (copied) {
+      toast.success(`Copied ${copyTrips.length} trip detail${copyTrips.length === 1 ? '' : 's'} to clipboard!`);
       setCopyModalOpen(false);
-    } catch {
-      toast.error('Could not fetch or copy trip details.');
-    } finally {
-      setCopying(false);
+    } else {
+      setManualCopyText(fullText);
+      toast.error('Auto-copy blocked by browser — tap and copy the text box below.');
     }
   };
 
@@ -476,42 +520,65 @@ export default function UpcomingTrips() {
         onChange={handleCopyFieldsChange}
         onResetDefaults={() => handleCopyFieldsChange(DEFAULT_UPCOMING_COPY_KEYS)}
         extraContent={(
-          <div className="p-3 rounded-xl bg-slate-50 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800">
-            <DateRangeField
-              label="Departure Date Range for Copy"
-              from={copyDateFrom}
-              to={copyDateTo}
-              onFromChange={(e) => setCopyDateFrom(e.target.value)}
-              onToChange={(e) => setCopyDateTo(e.target.value)}
-              onClear={() => { setCopyDateFrom(''); setCopyDateTo(''); }}
-            />
+          <div className="space-y-3">
+            <div className="p-3 rounded-xl bg-slate-50 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 space-y-2">
+              <DateRangeField
+                label="Departure Date Range for Copy"
+                from={copyDateFrom}
+                to={copyDateTo}
+                onFromChange={(e) => setCopyDateFrom(e.target.value)}
+                onToChange={(e) => setCopyDateTo(e.target.value)}
+                onClear={() => { setCopyDateFrom(''); setCopyDateTo(''); }}
+              />
+              <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                {loadingCopyTrips
+                  ? 'Loading matching trips...'
+                  : `${copyTrips.length} booked trip${copyTrips.length === 1 ? '' : 's'} ready to copy`}
+              </p>
+            </div>
+            {manualCopyText && (
+              <div className="space-y-1.5">
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">
+                  Tap text below to select &amp; copy manually
+                </label>
+                <textarea
+                  readOnly
+                  value={manualCopyText}
+                  onFocus={(e) => e.target.select()}
+                  rows={5}
+                  className="w-full text-xs font-mono bg-amber-50/50 dark:bg-zinc-950 border border-amber-300 dark:border-amber-800 rounded-xl p-2.5 text-slate-800 dark:text-zinc-200"
+                />
+              </div>
+            )}
           </div>
         )}
         previewText={formatUpcomingCopyText(
-          bookings.length > 0
-            ? bookings.slice(0, 1)
-            : [{
-                customerName: 'ABC',
-                phone: '+919876543210',
-                members: 2,
-                boysCount: 1,
-                girlsCount: 1,
-                departure: copyDateFrom || getTodayString(),
-                pickup: 'Delhi',
-                sharingType: 'Double',
-                teamMember: 'Payal',
-                pricePerPerson: 5000,
-                paid: 2000,
-                remaining: 8000,
-                email: 'abc@example.com',
-                trip: 'Sample Trip',
-              }],
+          copyTrips.length > 0
+            ? copyTrips.slice(0, 1)
+            : (bookings.length > 0
+                ? bookings.slice(0, 1)
+                : [{
+                    customerName: 'ABC',
+                    phone: '+919876543210',
+                    members: 2,
+                    boysCount: 1,
+                    girlsCount: 1,
+                    departure: copyDateFrom || getTodayString(),
+                    pickup: 'Delhi',
+                    sharingType: 'Double',
+                    teamMember: 'Payal',
+                    pricePerPerson: 5000,
+                    paid: 2000,
+                    remaining: 8000,
+                    email: 'abc@example.com',
+                    trip: 'Sample Trip',
+                  }]),
           selectedCopyFields
         )}
-        confirmLabel="Copy to Clipboard"
+        confirmLabel={loadingCopyTrips ? 'Loading trips...' : `Copy to Clipboard (${copyTrips.length})`}
         confirmIcon={Copy}
         onConfirm={handleCopyConfirm}
-        loading={copying}
+        loading={loadingCopyTrips}
       />
     </div>
   );
