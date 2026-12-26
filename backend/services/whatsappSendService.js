@@ -507,6 +507,33 @@ async function sendQuotationPdf(
   });
 }
 
+/**
+ * Sends the itinerary an AI reply promised: the PDF, or the preview link when
+ * the file could not be sent, so the customer is never left with nothing.
+ */
+async function sendAiItinerary(tenantId, { chat, quotationId }, { sendPdf = sendQuotationPdf, send = sendText } = {}) {
+  const quotation = await resolveQuotationForPdf(tenantId, quotationId).catch(() => null);
+  try {
+    // Made for one customer: anyone else gets its day plan, without that price.
+    const itineraryText = quotation && (quotation.phone || quotation.email)
+      ? formatQuotationDaysForPdf({ ...quotation, priceQuote: 0 })
+      : '';
+    if (itineraryText) {
+      return await sendPdf(tenantId, { chat, tripName: quotation.tripName, itineraryText, sender: 'ai_bot', caption: '' });
+    }
+    return await sendPdf(tenantId, { chat, quotationId, sender: 'ai_bot', caption: '' });
+  } catch (err) {
+    logger.warn({ err: err.message, tenantId, chatId: chat.id, quotationId }, 'AI itinerary PDF failed');
+    // The model made up this id: its link would open nothing.
+    if (!quotation) return null;
+    return send(tenantId, {
+      chat,
+      messageText: `Here is the itinerary:\n${require('../config/env').frontendUrl}/quote-preview/${quotationId}`,
+      sender: 'ai_bot',
+    });
+  }
+}
+
 function fallbackMimeForMessageType(messageType) {
   if (messageType === 'image') return 'image/jpeg';
   if (messageType === 'video') return 'video/mp4';
@@ -761,6 +788,7 @@ module.exports = {
   sendText,
   sendTemplate,
   sendQuotationPdf,
+  sendAiItinerary,
   forwardMessages,
   deleteMessages,
   editMessage,

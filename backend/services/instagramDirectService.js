@@ -600,7 +600,8 @@ async function pollInbox(tenantId) {
     // regardless of the agency's settings. AI is opt-in per chat, the plan has
     // to allow it, and an escalated chat stays with a human.
     const planAllowsAi = await planService.checkFeatureAccess(tenantId, 'canUseAi');
-    const chatAiEnabled = saved.chat?.ai_enabled === true && saved.chat?.needs_human !== true;
+    const chatAiEnabled = saved.chat?.ai_enabled === true && saved.chat?.needs_human !== true
+      && (await require('./aiControlService').getControl(tenantId)).autopilotActive;
     // Spent only when every other condition allows a reply; once the month's
     // allowance is gone the DM waits for a person, as with AI switched off.
     const allowance = planAllowsAi && chatAiEnabled
@@ -622,9 +623,9 @@ async function pollInbox(tenantId) {
           { onHistoryError: (histErr) => logger.warn({ err: histErr }, 'Error loading history for IG DM') }
         );
 
-        const replyText = (aiReplyResult?.reply || '').trim();
+        const { reply: replyText, needsHuman } = require('./whatsappAiPolicy').parseAiDirectives(aiReplyResult?.reply);
 
-        if (!replyText || replyText.includes('[FALLBACK_HUMAN_NEEDED]')) {
+        if (!replyText || needsHuman) {
           // Nothing is sent on a handoff. The old code posted a canned "our
           // team will reply shortly" here, which is exactly the reassurance a
           // customer should get from a person, not a bot that just gave up.

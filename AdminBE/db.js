@@ -6,6 +6,10 @@ const pool = new Pool({
   ssl: process.env.PGSSL === 'true' ? { rejectUnauthorized: false } : false,
 });
 
+// A database restart drops idle connections; without a listener that error
+// would stop the whole server.
+pool.on('error', (err) => console.warn('[AdminBE DB] Idle connection closed:', err.code || err.message));
+
 async function query(text, params) {
   const start = Date.now();
   const res = await pool.query(text, params);
@@ -59,6 +63,18 @@ async function initDb() {
     await query(`ALTER TABLE tenants ADD COLUMN IF NOT EXISTS is_paused BOOLEAN DEFAULT FALSE;`);
     await query(`ALTER TABLE tenants ADD COLUMN IF NOT EXISTS trial_extended_days INT DEFAULT 0;`);
     await query(`ALTER TABLE tenants ADD COLUMN IF NOT EXISTS admin_notes TEXT DEFAULT '';`);
+
+    // 3. Daily record of AI credits used, for the monitoring console (see monitor/aiSnapshots.js)
+    await query(`
+      CREATE TABLE IF NOT EXISTS admin_ai_usage_daily (
+        tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        day DATE NOT NULL,
+        period TEXT NOT NULL,
+        used INT NOT NULL,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        PRIMARY KEY (tenant_id, day)
+      );
+    `);
 
     // Elevate the configured super admin (never hardcode — anyone could sign up with that email)
     const superAdminEmail = (process.env.SUPER_ADMIN_EMAIL || '').trim().toLowerCase();

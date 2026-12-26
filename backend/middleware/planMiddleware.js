@@ -2,12 +2,30 @@ const jwt = require('jsonwebtoken');
 const env = require('../config/env');
 const planService = require('../services/planService');
 
+/**
+ * A lapsed subscription and a lapsed trial both land here, and telling a
+ * paying customer their "free trial" ended is both wrong and alarming.
+ */
+function planEndedBody(limits) {
+  const paid = Boolean(limits.lapsedPlanId);
+  return {
+    message: paid
+      ? 'Your plan has ended, so AI is paused. Renew your plan to use it again.'
+      : 'Your free trial has ended, so AI is paused. Choose a plan to use it again.',
+    code: paid ? 'SUBSCRIPTION_EXPIRED' : 'TRIAL_EXPIRED',
+    expired: true,
+  };
+}
+
 function requireFeature(featureKey) {
   return async (req, res, next) => {
     try {
-      const hasAccess = await planService.checkFeatureAccess(req.user.tenantId, featureKey);
-      if (hasAccess) {
+      const limits = await planService.getTenantPlanLimits(req.user.tenantId);
+      if (limits[featureKey]) {
         return next();
+      }
+      if (planService.hasPlanEnded(limits)) {
+        return res.status(403).json(planEndedBody(limits));
       }
       return res.status(403).json({
         message: `This feature is locked under your current plan. Please upgrade to access this feature.`,
@@ -91,17 +109,8 @@ async function requireActiveSubscription(req, res, next) {
     }
 
     const limits = await planService.getTenantPlanLimits(tenantId);
-    if (limits.isExpired) {
-      // A lapsed subscription and a lapsed trial both land here, and telling a
-      // paying customer their "free trial" expired is both wrong and alarming.
-      const lapsedPaidPlan = Boolean(limits.lapsedPlanId);
-      return res.status(403).json({
-        message: lapsedPaidPlan
-          ? 'Your subscription has ended. Renew your plan to continue using EzzySync.'
-          : `Your ${env.defaultTrialDays}-day free trial has expired. Please subscribe to a plan to continue using EzzySync.`,
-        code: lapsedPaidPlan ? 'SUBSCRIPTION_EXPIRED' : 'TRIAL_EXPIRED',
-        expired: true,
-      });
+    if (planService.hasPlanEnded(limits)) {
+      return res.status(403).json(planEndedBody(limits));
     }
     next();
   } catch (err) {

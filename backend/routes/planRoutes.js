@@ -1,6 +1,7 @@
 const express = require('express');
 const { requireAuth } = require('../middleware/authMiddleware');
 const planService = require('../services/planService');
+const aiControlService = require('../services/aiControlService');
 const planRepository = require('../repositories/planRepository');
 const { getPlanCatalog, getWalletPackCatalog, AI_CREDIT_COSTS } = require('../config/planCatalog');
 
@@ -40,13 +41,14 @@ router.get('/me', async (req, res, next) => {
     const { tenantId } = req.user;
     const limits = await planService.getTenantPlanLimits(tenantId);
 
-    const [seatsUsed, bookingsUsed, brochurePdfsUsed, aiUsage, pdfUsage, billingCycle] = await Promise.all([
+    const [seatsUsed, bookingsUsed, brochurePdfsUsed, aiUsage, pdfUsage, billingCycle, aiControl] = await Promise.all([
       planRepository.countTeamMembers(tenantId),
       planRepository.countActiveBookings(tenantId),
       planRepository.countBrochurePdfs(tenantId),
       require('../services/aiUsageService').getUsage(tenantId),
       require('../services/pdfDownloadUsageService').getUsage(tenantId),
       planRepository.getLatestBillingCycle(tenantId),
+      aiControlService.getControl(tenantId, limits),
     ]);
 
     res.json({
@@ -58,6 +60,12 @@ router.get('/me', async (req, res, next) => {
         trialDaysLeft: limits.trialDaysLeft !== undefined ? limits.trialDaysLeft : null,
         expiresAt: limits.expiresAt || null,
         lapsedPlanId: limits.lapsedPlanId || null,
+        // Just after the end date: all but AI works until graceEndsAt, then
+        // the account is view-only (isReadOnly).
+        inGrace: limits.inGrace === true,
+        graceEndsAt: limits.graceEndsAt || null,
+        graceDaysLeft: limits.graceDaysLeft ?? null,
+        isReadOnly: planService.isReadOnly(limits),
         isLegacy: limits.isLegacy === true,
         // Only meaningful on a paid plan; a trial has no cycle.
         billingCycle: limits.isTrial || limits.isExpired ? null : billingCycle || 'month',
@@ -88,7 +96,10 @@ router.get('/me', async (req, res, next) => {
         aiActions: aiUsage.used,
         aiActionsResetOn: aiUsage.resetsOn,
         aiWalletCredits: aiUsage.walletCredits,
+        aiAlert: aiUsage.alert,
       },
+      // The switches over AI that runs on its own (Settings > AI Control).
+      aiControl,
     });
   } catch (err) {
     next(err);

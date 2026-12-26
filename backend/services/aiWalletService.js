@@ -34,9 +34,9 @@ async function createTopUpOrder(tenantId, userId, packId) {
 
   // Credits on a locked account could not be used, so they are not sold.
   const limits = await planService.getTenantPlanLimits(tenantId);
-  if (limits.isExpired) {
+  if (planService.hasPlanEnded(limits)) {
     throw new AuthorizationError(
-      'Your plan is not active. Renew your plan first, then top up AI credits.',
+      'Your plan has ended. Renew your plan first, then top up AI credits.',
       'SUBSCRIPTION_REQUIRED'
     );
   }

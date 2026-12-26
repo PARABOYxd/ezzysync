@@ -209,9 +209,11 @@ app.use('/api/plans', planRoutes);
 app.use('/api/profile', profileRoutes);
 app.use('/api/payments', paymentRoutes);
 app.use('/api/ai-wallet', require('./routes/aiWalletRoutes'));
+app.use('/api/ai-control', require('./routes/aiControlRoutes'));
 app.use('/api/super-admin', superAdminRoutes);
 
-// Core CRM business routes (Accessible by tenants; AI is strictly gated by active subscription)
+// Core CRM business routes. Once a plan and its grace days are over these are
+// view-only (middleware/readOnlyAccess, applied inside requireAuth).
 app.use('/api/bookings', bookingRoutes);
 app.use('/api/leads', leadRoutes);
 app.use('/api/lead-sheets', leadSheetRoutes);

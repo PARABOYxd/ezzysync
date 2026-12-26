@@ -130,6 +130,12 @@ api.interceptors.response.use(
       window.dispatchEvent(new CustomEvent('ai-wallet:open', { detail: { reason: 'limit', ...response.data } }));
     }
 
+    // The plan ended and the account is view-only: whatever was being saved or
+    // sent, the way forward is the same plan picker (DashboardLayout listens).
+    if (response?.status === 403 && response?.data?.readOnly === true) {
+      window.dispatchEvent(new CustomEvent('plan:read-only'));
+    }
+
     if (
       response?.status === 403 &&
       response?.data?.code === 'USER_RESTRICTED' &&

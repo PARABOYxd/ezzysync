@@ -197,12 +197,12 @@ test.describe('pricing', () => {
   test('home and /pricing show the same plans and prices', async ({ page }) => {
     await page.goto('/pricing');
     const text = await page.locator('main').innerText();
-    for (const s of ['₹999', '₹2,499', 'Solo Agent', 'Agency Growth']) {
+    for (const s of ['₹1,999', '₹4,499', 'Starter', 'Growth', '200 customer chats', '800 customer chats', '2,200 AI Credits', 'After 3 days']) {
       expect(text, `${s} missing on /pricing`).toContain(s);
     }
     await page.goto('/');
     const home = await page.locator('#pricing').innerText();
-    for (const s of ['₹999', '₹2,499', 'Solo Agent', 'Agency Growth']) {
+    for (const s of ['₹1,999', '₹4,499', 'Starter', 'Growth', '200 customer chats', '800 customer chats', '2,200 AI Credits', 'After 3 days']) {
       expect(home, `${s} missing in home pricing`).toContain(s);
     }
   });
@@ -211,7 +211,7 @@ test.describe('pricing', () => {
     test.skip(test.info().project.name !== 'desktop', 'same on every viewport');
     // Competitor prices live on /compare/* and the "best CRM" roundup; sample quote amounts are not prices.
     const skip = (p) => p.startsWith('/compare/') || p.includes('best-travel-agency-crm');
-    const allowed = new Set(['999', '2,499']);
+    const allowed = new Set(['1,999', '4,499']);
     const paths = (await sitemapPaths(request)).filter((p) => !skip(p));
     const unknown = [];
     for (const p of paths) {
