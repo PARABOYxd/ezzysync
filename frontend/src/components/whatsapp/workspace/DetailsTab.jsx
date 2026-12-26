@@ -1,11 +1,13 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { CalendarPlus, Check, Loader2, MapPin, Phone, User, CalendarDays, Users, FileText } from 'lucide-react';
 import * as leadService from '../../../services/leadService';
 import * as quotationService from '../../../services/quotationService';
+import * as batchService from '../../../services/batchService';
 import { useToast } from '../../../hooks/useToast.jsx';
 import { isValidPhone } from '../../../utils/validators';
 import { chatBooking, inputCls, sectionTitleCls } from './helpers';
 import { resolveChatDisplayName } from '../../../utils/whatsappMessageFormatters';
+import { buildUniqueTripNames, findMatchingTripTitle } from '../../../utils/tripOptionMatcher';
 
 function todayLocal() {
   const now = new Date();
@@ -31,6 +33,7 @@ export default function DetailsTab({
   const leadId = chat?.formatted_lead_id;
 
   const [itineraries, setItineraries] = useState([]);
+  const [batches, setBatches] = useState([]);
   const [loadingItineraries, setLoadingItineraries] = useState(false);
   const [loadingLead, setLoadingLead] = useState(false);
   const [lead, setLead] = useState(null);
@@ -47,22 +50,33 @@ export default function DetailsTab({
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  // Load itinerary options for Trip Name dropdown once.
+  // Load quotation itineraries and active tour batches for Trip Name dropdown once.
   useEffect(() => {
     let alive = true;
     setLoadingItineraries(true);
-    quotationService
-      .getQuotations({ limit: 100 })
-      .then((data) => {
+    Promise.allSettled([
+      quotationService.getQuotations({ limit: 100 }),
+      batchService.getBatches(),
+    ])
+      .then(([quotesRes, batchesRes]) => {
         if (!alive) return;
-        setItineraries(data?.quotations || data || []);
+        if (quotesRes.status === 'fulfilled') {
+          setItineraries(quotesRes.value?.quotations || quotesRes.value || []);
+        }
+        if (batchesRes.status === 'fulfilled') {
+          setBatches(batchesRes.value || []);
+        }
       })
-      .catch(() => {})
       .finally(() => {
         if (alive) setLoadingItineraries(false);
       });
     return () => { alive = false; };
   }, []);
+
+  const uniqueTripNames = useMemo(
+    () => buildUniqueTripNames(itineraries, batches),
+    [itineraries, batches]
+  );
 
   // Reset dirty flag when switching to a different chat or draft phone.
   useEffect(() => {
@@ -95,7 +109,9 @@ export default function DetailsTab({
   // Populate form from lead (or chat fallback) when not actively edited.
   useEffect(() => {
     if (dirty) return;
-    const interest = lead?.interest ?? chat?.lead_interest ?? '';
+    const rawInterest = lead?.interest ?? chat?.lead_interest ?? '';
+    const matchedTitle = findMatchingTripTitle(rawInterest, uniqueTripNames);
+    const resolvedInterest = matchedTitle || rawInterest;
     const resolvedChatName = resolveChatDisplayName(chat);
     const cleanLeadName = String(lead?.customerName || '').trim();
     const usableLeadName =
@@ -108,18 +124,17 @@ export default function DetailsTab({
     setForm({
       customerName: usableLeadName || resolvedChatName || '',
       phone: lead?.phone || chat?.lead_phone || chat?.phone || '',
-      interest,
+      interest: resolvedInterest,
       departureDate: lead?.departureDate || '',
       travelers: lead?.travelers ?? '',
       notes: lead?.notes || chat?.lead_notes || '',
     });
-    if (interest && !loadingItineraries) {
-      const matched = itineraries.some((q) => (q.trip_name || q.tripName) === interest);
-      setInterestOther(!matched);
-    } else if (!interest) {
+    if (rawInterest && !loadingItineraries) {
+      setInterestOther(!matchedTitle);
+    } else if (!rawInterest) {
       setInterestOther(false);
     }
-  }, [lead, chat, itineraries, loadingItineraries, dirty]);
+  }, [lead, chat, uniqueTripNames, loadingItineraries, dirty]);
 
   const setField = (key) => (e) => {
     let val = e.target.value;
@@ -183,9 +198,9 @@ export default function DetailsTab({
       });
 
       setLead(updated);
-      setDirty(false);
       toast.success('Details saved and synced.');
       await onChanged?.();
+      setDirty(false);
       return updated;
     } catch (err) {
       toast.error(err.response?.data?.message || 'Could not save details.');
@@ -210,10 +225,6 @@ export default function DetailsTab({
   };
 
   const busy = saving || creatingLead || creatingBooking;
-  const tripNames = itineraries
-    .map((q) => q.trip_name || q.tripName || '')
-    .filter(Boolean);
-  const uniqueTripNames = Array.from(new Set(tripNames));
 
   const { linked: hasLinkedBooking, isOther: hasOtherBooking, code: bookingCode } = chatBooking(chat, lead);
 
@@ -289,7 +300,21 @@ export default function DetailsTab({
 
           <div className="grid grid-cols-2 gap-2">
             <label className="block text-xs sm:text-[11px] font-semibold text-slate-600 dark:text-slate-300 min-w-0">
-              <span className="inline-flex items-center gap-1"><CalendarDays className="w-3 h-3 text-slate-400 shrink-0" /> <span className="truncate">Departure Date</span></span>
+              <div className="flex items-center justify-between gap-1">
+                <span className="inline-flex items-center gap-1 min-w-0"><CalendarDays className="w-3 h-3 text-slate-400 shrink-0" /> <span className="truncate">Departure Date</span></span>
+                {form.departureDate && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDirty(true);
+                      setForm((prev) => ({ ...prev, departureDate: '' }));
+                    }}
+                    className="text-[10px] font-semibold text-brand-600 hover:text-brand-700 dark:text-brand-400 shrink-0 cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
               <input
                 className={`${inputCls} mt-1`}
                 type="date"

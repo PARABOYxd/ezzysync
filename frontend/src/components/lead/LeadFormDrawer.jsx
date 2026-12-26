@@ -15,6 +15,7 @@ import * as quotationService from '../../services/quotationService';
 import * as batchService from '../../services/batchService';
 import { useToast } from '../../hooks/useToast.jsx';
 import { useAuth } from '../../hooks/useAuth.jsx';
+import { buildUniqueTripNames, findMatchingTripTitle } from '../../utils/tripOptionMatcher';
 
 const LEAD_SOURCES = ['Manual', 'Landing Page', 'Referral', 'Website', 'WhatsApp', 'Excel Import', 'Google Sheet', 'Meta Ads'];
 const LEAD_STAGES = ['New', 'Contacted', 'Qualified', 'Negotiating', 'Future Plan', 'Won', 'Lost'];
@@ -56,16 +57,25 @@ export default function LeadFormDrawer({ open, onClose, onSaved, onConvert, onOp
       setInterestOther(false);
       setLargeGroupConfirmed(false);
       userService.getUsers().then((users) => setTeamMembers(users || [])).catch(() => { });
-      quotationService.getQuotations({ limit: 100 }).then((data) => {
-        const list = data.quotations || [];
+      Promise.allSettled([
+        quotationService.getQuotations({ limit: 100 }),
+        batchService.getBatches(),
+      ]).then(([quotesRes, batchesRes]) => {
+        const list = quotesRes.status === 'fulfilled' ? (quotesRes.value?.quotations || []) : [];
+        const batchList = batchesRes.status === 'fulfilled' ? (batchesRes.value || []) : [];
         setItineraries(list);
+        setBatches(batchList);
         const currentInterest = lead?.interest || savedDraft?.interest;
         if (currentInterest) {
-          const found = list.find((q) => q.trip_name === currentInterest || q.tripName === currentInterest);
-          if (!found) setInterestOther(true);
+          const allNames = buildUniqueTripNames(list, batchList);
+          const matchedTitle = findMatchingTripTitle(currentInterest, allNames);
+          if (!matchedTitle) {
+            setInterestOther(true);
+          } else if (matchedTitle !== currentInterest) {
+            setForm((prev) => ({ ...prev, interest: matchedTitle }));
+          }
         }
-      }).catch(() => { });
-      batchService.getBatches().then((data) => setBatches(data || [])).catch(() => { });
+      });
     }
   }, [open, lead?.leadId, savedDraft, isTeamMember, user?.name]);
 
@@ -293,10 +303,7 @@ export default function LeadFormDrawer({ open, onClose, onSaved, onConvert, onOp
               }}
               options={[
                 { value: '', label: 'Select an itinerary' },
-                ...itineraries.map((q) => {
-                  const name = q.trip_name || q.tripName || '';
-                  return { value: name, label: name };
-                }).filter((o) => o.value),
+                ...buildUniqueTripNames(itineraries, batches).map((name) => ({ value: name, label: name })),
                 { value: '__other__', label: 'Other (Custom Itinerary)' }
               ]}
             />
