@@ -23,10 +23,15 @@ export default defineConfig({
         ],
       },
       workbox: {
+        // Activate new deployments immediately & purge old precached chunks so
+        // open tabs never stay stuck on stale index.html after a deploy.
+        skipWaiting: true,
+        clientsClaim: true,
+        cleanupOutdatedCaches: true,
         // Precache the app shell/static assets only. Deliberately no
         // runtime caching of /api/* - a CRM showing stale booking/lead
         // data from a cache would be a real bug, not a convenience.
-        navigateFallbackDenylist: [/^\/api\//],
+        navigateFallbackDenylist: [/^\/api\//, /^\/_vercel\//, /^\/assets\//],
         runtimeCaching: [],
       },
       devOptions: { enabled: false },
