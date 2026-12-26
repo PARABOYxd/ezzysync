@@ -125,6 +125,12 @@ export default function BatchDetailDrawer({ open, onClose, batchId, onChanged })
         }
         return;
       }
+      if (code === 'ALREADY_LINKED_TO_BATCH') {
+        toast.error(err.response?.data?.message || 'Booking is already linked to another batch.');
+        setSelectedBookingId('');
+        load();
+        return;
+      }
       toast.error(err.response?.data?.message || 'Could not link booking.');
     } finally {
       setLinkingBooking(false);
@@ -141,6 +147,12 @@ export default function BatchDetailDrawer({ open, onClose, batchId, onChanged })
       load();
       onChanged?.();
     } catch (err) {
+      if (err.response?.data?.code === 'ALREADY_LINKED_TO_BATCH') {
+        toast.error(err.response?.data?.message || 'Lead is already linked to another batch.');
+        setSelectedLeadId('');
+        load();
+        return;
+      }
       toast.error(err.response?.data?.message || 'Could not link lead.');
     } finally {
       setLinkingLead(false);
@@ -208,6 +220,12 @@ export default function BatchDetailDrawer({ open, onClose, batchId, onChanged })
   const { batch, bookings = [], leads = [], suggestedBookings = [], suggestedLeads = [], summary } = detail || {};
   const selectedBookingCandidate = suggestedBookings.find((b) => b.bookingId === selectedBookingId) || null;
   const selectedLeadCandidate = suggestedLeads.find((l) => l.leadId === selectedLeadId) || null;
+  const hasMultiBoarding = Boolean(
+    batch?.boardingEndDate && String(batch.boardingEndDate).slice(0, 10) > String(batch.departureDate || '').slice(0, 10)
+  );
+  const boardingRangeLabel = hasMultiBoarding
+    ? `${formatDate(batch.departureDate)} – ${formatDate(batch.boardingEndDate)}`
+    : formatDate(batch?.departureDate);
 
   return (
     <Drawer open={open} onClose={onClose} title={batch?.tripName || 'Tour Batch'}>
@@ -227,7 +245,7 @@ export default function BatchDetailDrawer({ open, onClose, batchId, onChanged })
           <div className="space-y-3">
             <div className="flex flex-wrap gap-2">
               <MetaChip icon={MapPin}>{batch.tripName}</MetaChip>
-              <MetaChip icon={Calendar}>{formatDate(batch.departureDate)}</MetaChip>
+              <MetaChip icon={Calendar}>{boardingRangeLabel}</MetaChip>
               <MetaChip icon={Users}>
                 Confirmed: {summary.confirmedSeats} / {summary.totalCapacity} seats
                 {(Number(summary.confirmedBoys || 0) > 0 || Number(summary.confirmedGirls || 0) > 0)
@@ -306,12 +324,12 @@ export default function BatchDetailDrawer({ open, onClose, batchId, onChanged })
                       value: '',
                       label:
                         suggestedBookings.length === 0
-                          ? `No unlinked bookings for ${batch.tripName} on ${formatDate(batch.departureDate)}`
+                          ? `No unlinked bookings for ${batch.tripName} (${boardingRangeLabel})`
                           : `Select booking (${suggestedBookings.length} matching)...`,
                     },
                     ...suggestedBookings.map((b) => ({
                       value: b.bookingId,
-                      label: `${b.customerName} · ${b.phone} · ${b.members} pax (${b.bookingId})`,
+                      label: `${b.customerName} · ${b.departure ? formatDate(b.departure) : '-'} · ${b.pickup || 'No pickup'} · ${b.members} pax${b.bookingType === 'b2b' ? ` · B2B: ${b.b2bPartnerName || 'Partner'}` : ''} (${b.bookingId})`,
                     })),
                   ]}
                 />
@@ -354,10 +372,20 @@ export default function BatchDetailDrawer({ open, onClose, batchId, onChanged })
                         {(Number(b.boysCount || 0) > 0 || Number(b.girlsCount || 0) > 0)
                           ? ` (${b.boysCount || 0}B · ${b.girlsCount || 0}G)`
                           : ''}
+                        {b.departure ? ` · ${formatDate(b.departure)}` : ''}
+                        {b.pickup ? ` · ${b.pickup}` : ''}
                       </p>
-                      <div className="flex gap-1.5 mt-1.5">
+                      <div className="flex flex-wrap gap-1.5 mt-1.5">
                         <TravelStatusBadge status={b.travelStatus} />
                         <PaymentStatusBadge status={b.paymentStatus} />
+                        {b.bookingType === 'b2b' && (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-violet-50 text-violet-700 border border-violet-200 dark:bg-violet-950/40 dark:text-violet-300 dark:border-violet-900/50">
+                            B2B · {b.b2bPartnerName || 'Partner'}
+                            {Number(b.guestCollectAmount || 0) > 0
+                              ? ` · Collect ${formatCurrency(b.guestCollectAmount)}`
+                              : ''}
+                          </span>
+                        )}
                       </div>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
@@ -412,7 +440,10 @@ export default function BatchDetailDrawer({ open, onClose, batchId, onChanged })
                     <div className="text-xs min-w-0 flex-1">
                       <p className="font-semibold text-[var(--text-primary)] truncate">{l.customerName || 'New Inquiry'}</p>
                       <p className="text-[var(--text-secondary)] truncate">
-                        {l.phone}{l.travelers ? ` · ${l.travelers} pax` : ''}
+                        {l.phone}
+                        {l.travelers ? ` · ${l.travelers} pax` : ''}
+                        {l.departureDate ? ` · ${formatDate(l.departureDate)}` : ''}
+                        {l.pickupLocation ? ` · ${l.pickupLocation}` : ''}
                       </p>
                       <div className="flex gap-1.5 mt-1.5">
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-slate-100 dark:bg-zinc-800 text-[var(--text-secondary)]">
@@ -447,10 +478,10 @@ export default function BatchDetailDrawer({ open, onClose, batchId, onChanged })
               </div>
             )}
 
-            {/* Dropdown of unlinked leads with matching trip & departure date */}
+            {/* Dropdown of unlinked leads with matching trip & departure window */}
             <div className="space-y-1.5 pt-2">
               <p className="text-[11px] font-semibold text-[var(--text-secondary)]">
-                Link matching lead ({formatDate(batch.departureDate)})
+                Link matching lead ({boardingRangeLabel})
               </p>
               <div className="flex items-stretch gap-2">
                 <div className="flex-1 min-w-0">
@@ -463,12 +494,12 @@ export default function BatchDetailDrawer({ open, onClose, batchId, onChanged })
                         value: '',
                         label:
                           suggestedLeads.length === 0
-                            ? `No unlinked leads for ${batch.tripName} on ${formatDate(batch.departureDate)}`
+                            ? `No unlinked leads for ${batch.tripName} (${boardingRangeLabel})`
                             : `Select lead (${suggestedLeads.length} matching)...`,
                       },
                       ...suggestedLeads.map((l) => ({
                         value: l.leadId,
-                        label: `${l.customerName || 'New Inquiry'} · ${l.phone}${l.travelers ? ` · ${l.travelers} pax` : ''} · ${l.stage}`,
+                        label: `${l.customerName || 'New Inquiry'} · ${l.departureDate ? formatDate(l.departureDate) : '-'} · ${l.pickupLocation || 'No pickup'}${l.travelers ? ` · ${l.travelers} pax` : ''} · ${l.stage}`,
                       })),
                     ]}
                   />

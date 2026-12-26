@@ -482,16 +482,18 @@ async function convertToBooking(tenantId, leadId, bookingExtras, actor) {
 
   if (effectiveBatchId) {
     const { rows: tbRows } = await query(
-      `SELECT id, trip_name, departure_date
+      `SELECT id, trip_name, departure_date, boarding_end_date
        FROM tour_batches
        WHERE tenant_id = $1 AND id = $2 AND deleted = FALSE
        LIMIT 1`,
       [tenantId, effectiveBatchId]
     );
     const linkedBatch = tbRows[0];
-    const sameDate =
-      linkedBatch &&
-      String(resolvedDeparture).slice(0, 10) === String(linkedBatch.departure_date || '').slice(0, 10);
+    const startYmd = String(linkedBatch?.departure_date || '').slice(0, 10);
+    const rawEndYmd = String(linkedBatch?.boarding_end_date || '').slice(0, 10);
+    const endYmd = rawEndYmd && rawEndYmd >= startYmd ? rawEndYmd : startYmd;
+    const depYmd = String(resolvedDeparture || '').slice(0, 10);
+    const sameDate = Boolean(linkedBatch && startYmd && depYmd >= startYmd && depYmd <= endYmd);
     const sameTrip =
       linkedBatch &&
       String(resolvedTrip).trim().toLowerCase() === String(linkedBatch.trip_name || '').trim().toLowerCase();

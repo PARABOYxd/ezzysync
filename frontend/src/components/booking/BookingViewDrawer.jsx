@@ -8,7 +8,7 @@ import { formatCurrency, formatDate } from '../../utils/formatters';
 import { TravelStatusBadge, PaymentStatusBadge } from '../common/StatusBadge.jsx';
 import * as bookingService from '../../services/bookingService';
 import QuickFollowUpChips from '../common/QuickFollowUpChips.jsx';
-import { Phone, MessageSquare, Mail, Calendar, FileText, Lock, Plus, User, Info, IndianRupee, MapPin, Home, Tag, Download, Send, Car, Check, Loader2, Bell, AlertCircle } from 'lucide-react';
+import { Phone, MessageSquare, Mail, Calendar, FileText, Lock, Plus, User, Info, IndianRupee, MapPin, Home, Tag, Download, Send, Car, Check, Loader2, Bell, AlertCircle, Building2 } from 'lucide-react';
 import { useToast } from '../../hooks/useToast.jsx';
 import * as hotelService from '../../services/hotelService';
 
@@ -27,6 +27,28 @@ export default function BookingViewDrawer({ open, onClose, booking, onRefresh })
   const [downloadingVoucher, setDownloadingVoucher] = useState(null);
   const [sendingVoucher, setSendingVoucher] = useState(null);
   const [sendingReminder, setSendingReminder] = useState(null);
+  const [guestCollectedInput, setGuestCollectedInput] = useState('');
+  const [savingCollection, setSavingCollection] = useState(false);
+
+  useEffect(() => {
+    setGuestCollectedInput(String(booking?.guestCollectedAmount ?? 0));
+  }, [booking?.bookingId, booking?.guestCollectedAmount]);
+
+  const handleSaveGuestCollection = async (targetVal) => {
+    if (!booking?.bookingId) return;
+    const amt = Math.max(0, Number(targetVal ?? guestCollectedInput ?? 0));
+    setSavingCollection(true);
+    try {
+      await bookingService.updateGuestCollection(booking.bookingId, amt);
+      setGuestCollectedInput(String(amt));
+      toast.success('Guest cash collection updated.');
+      if (onRefresh) onRefresh();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Could not update guest collection.');
+    } finally {
+      setSavingCollection(false);
+    }
+  };
 
   useEffect(() => {
     if (!open) {
@@ -243,9 +265,14 @@ export default function BookingViewDrawer({ open, onClose, booking, onRefresh })
         {/* Left Column: Clean details pane */}
         <div className="lg:col-span-5 space-y-6">
           <div className="flex items-center justify-between gap-2 flex-wrap">
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <TravelStatusBadge status={booking.travelStatus} />
               <PaymentStatusBadge status={booking.paymentStatus} />
+              {booking.bookingType === 'b2b' && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-violet-50 text-violet-700 border border-violet-200">
+                  <Building2 size={11} /> B2B · {booking.b2bPartnerName || 'Partner'}
+                </span>
+              )}
             </div>
             {booking.phone && (
               <button
@@ -264,13 +291,27 @@ export default function BookingViewDrawer({ open, onClose, booking, onRefresh })
           {/* Section 1: Customer Details */}
           <div className="space-y-4">
             <h5 className="text-[10px] uppercase font-bold tracking-wider text-slate-400 flex items-center justify-between border-b border-slate-100 pb-1.5">
-              <span className="flex items-center gap-1.5"><User size={12} /> Customer Information</span>
-              {booking.customerId && (
+              <span className="flex items-center gap-1.5">
+                <User size={12} /> {booking.bookingType === 'b2b' ? 'B2B Partner & Guest Info' : 'Customer Information'}
+              </span>
+              {booking.customerId && booking.bookingType !== 'b2b' && (
                 <Link to={`/customers/${booking.customerId}`} className="normal-case font-semibold text-brand-600 hover:underline">
                   View Customer &rarr;
                 </Link>
               )}
             </h5>
+            {booking.bookingType === 'b2b' && (
+              <div className="rounded-xl border border-violet-200 bg-violet-50/60 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-bold text-violet-800 flex items-center gap-1.5">
+                  <Building2 size={13} /> Partner: {booking.b2bPartnerName || 'Vendor'}
+                </span>
+                {booking.b2bPartnerPhone && (
+                  <a href={`tel:${booking.b2bPartnerPhone}`} className="font-semibold text-violet-700 hover:underline">
+                    {booking.b2bPartnerPhone}
+                  </a>
+                )}
+              </div>
+            )}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
               <div>
                 <span className="block text-[10px] text-slate-400 font-semibold mb-0.5">Full Name</span>
@@ -539,6 +580,17 @@ export default function BookingViewDrawer({ open, onClose, booking, onRefresh })
           )}
 
           {/* Section 2.7: Automated Alerts & Reminders */}
+          {booking.bookingType === 'b2b' ? (
+            <div className="space-y-1.5 bg-violet-50/50 p-3.5 rounded-2xl border border-violet-200/70">
+              <h5 className="text-[11px] uppercase font-bold tracking-wider text-violet-800 flex items-center gap-1.5">
+                <Lock size={13} className="text-violet-600" />
+                <span>B2B Guest Privacy Active</span>
+              </h5>
+              <p className="text-[11px] text-violet-700/90 leading-relaxed">
+                Guest invoices and automated payment/departure reminders are skipped so pricing stays between your agency and <b>{booking.b2bPartnerName || 'the partner'}</b>.
+              </p>
+            </div>
+          ) : (
           <div className="space-y-3 bg-slate-50/50 p-3.5 rounded-2xl border border-slate-200/60">
             <div className="flex items-center justify-between border-b border-slate-200/60 pb-2">
               <h5 className="text-[11px] uppercase font-bold tracking-wider text-slate-700 flex items-center gap-1.5">
@@ -606,6 +658,7 @@ export default function BookingViewDrawer({ open, onClose, booking, onRefresh })
               </button>
             </div>
           </div>
+          )}
 
           {/* Section 3: Billing Info */}
           <div className="space-y-4">
@@ -631,6 +684,43 @@ export default function BookingViewDrawer({ open, onClose, booking, onRefresh })
               <div className="text-xs text-slate-500 flex items-center justify-between px-1">
                 <span>₹{Number(booking.pricePerPerson || 0).toLocaleString('en-IN')} × {booking.members} traveler(s)</span>
                 <span className="text-slate-400">Per person price</span>
+              </div>
+            )}
+            {booking.bookingType === 'b2b' && (
+              <div className="rounded-xl border border-violet-200 bg-violet-50/50 p-3 space-y-2.5 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-violet-900">Guest Cash Collection</span>
+                  <span className="font-bold text-violet-700">
+                    Target: {formatCurrency(booking.guestCollectAmount || 0)}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="number"
+                    min={0}
+                    className="input h-8 text-xs w-28 bg-white"
+                    value={guestCollectedInput}
+                    onChange={(e) => setGuestCollectedInput(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    disabled={savingCollection}
+                    onClick={() => handleSaveGuestCollection()}
+                    className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-[11px] font-bold transition disabled:opacity-50"
+                  >
+                    {savingCollection ? 'Saving…' : 'Update Collected'}
+                  </button>
+                  {Number(booking.guestCollectAmount || 0) > Number(booking.guestCollectedAmount || 0) && (
+                    <button
+                      type="button"
+                      disabled={savingCollection}
+                      onClick={() => handleSaveGuestCollection(booking.guestCollectAmount)}
+                      className="px-3 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-[11px] font-bold transition disabled:opacity-50"
+                    >
+                      Mark Full Collected
+                    </button>
+                  )}
+                </div>
               </div>
             )}
             {booking.refundedAmount > 0 && (

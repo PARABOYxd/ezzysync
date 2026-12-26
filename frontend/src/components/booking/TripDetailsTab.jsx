@@ -8,6 +8,7 @@ import Select from '../ui/Select.jsx';
 import FormRow from '../ui/FormRow.jsx';
 import RoomAvailabilityStrip from '../hotel/RoomAvailabilityStrip.jsx';
 import { MEAL_PLAN_OPTIONS, nextDayIso } from '../../services/hotelService';
+import { formatDate } from '../../utils/formatters';
 import { quotationRef } from '../../utils/quotationRef';
 import { SHARING_TYPE_OPTIONS } from '../../utils/invoiceTemplates';
 import {
@@ -55,9 +56,9 @@ export default function TripDetailsTab({
   const linkedTransportsCount = (form.transports || []).filter(
     (t) => t?.vehicleType || t?.driverName || t?.vehicleNumber || t?.pickupLocation
   ).length;
-  // A batch groups bookings that share one fixed departure - linking one
-  // pins trip/departure to the batch's values so the roster can't drift out
-  // of sync. Picking "No Batch Linked" just unlocks them again.
+  // A batch groups bookings that share a boarding window - linking one
+  // keeps an existing departure if it already falls inside [start, end],
+  // otherwise defaults to the batch start date.
   const handleBatchChange = (e) => {
     const bId = e.target.value;
     if (!bId) {
@@ -67,9 +68,20 @@ export default function TripDetailsTab({
     const b = batches.find((x) => x.id === bId);
     if (!b) return;
     setTripOther(false);
-    setForm((prev) => ({ ...prev, batchId: bId, trip: b.tripName, departure: b.departureDate, sourceQuotationId: '' }));
+    const start = String(b.departureDate || '').slice(0, 10);
+    const end = String(b.boardingEndDate || start).slice(0, 10);
+    setForm((prev) => {
+      const curr = String(prev.departure || '').slice(0, 10);
+      const nextDeparture = curr && start && curr >= start && curr <= end ? curr : start;
+      return { ...prev, batchId: bId, trip: b.tripName, departure: nextDeparture, sourceQuotationId: '' };
+    });
     setErrors((prev) => ({ ...prev, trip: '', departure: '' }));
   };
+
+  const selectedBatch = batches.find((x) => x.id === form.batchId) || null;
+  const batchStartIso = String(selectedBatch?.departureDate || '').slice(0, 10);
+  const batchEndIso = String(selectedBatch?.boardingEndDate || batchStartIso).slice(0, 10);
+  const isMultiDateBatch = Boolean(selectedBatch && batchEndIso && batchStartIso && batchEndIso > batchStartIso);
 
   const addTransportLeg = () => {
     setForm((prev) => ({
@@ -191,12 +203,22 @@ export default function TripDetailsTab({
           <Select
             label="Tour Batches"
             icon={Users}
-            hint="Linking a batch locks trip & departure date to match it"
+            hint="Linking a batch locks the trip & keeps boarding within its date window"
             value={form.batchId || ''}
             onChange={handleBatchChange}
             options={[
               { value: '', label: 'Select batch' },
-              ...batches.map((b) => ({ value: b.id, label: `${b.name} (${b.confirmedSeats}/${b.totalCapacity} filled)` }))
+              ...batches.map((b) => {
+                const start = String(b.departureDate || '').slice(0, 10);
+                const end = String(b.boardingEndDate || '').slice(0, 10);
+                const dateLabel = end && end > start
+                  ? `${formatDate(start)} – ${formatDate(end)}`
+                  : formatDate(start);
+                return {
+                  value: b.id,
+                  label: `${b.name} · ${dateLabel} (${b.confirmedSeats}/${b.totalCapacity} filled)`,
+                };
+              }),
             ]}
           />
         </div>
@@ -379,11 +401,18 @@ export default function TripDetailsTab({
           label="Departure Date"
           icon={Calendar}
           type="date"
-          min={new Date().toISOString().split('T')[0]}
-          disabled={!!form.batchId}
+          min={isMultiDateBatch ? batchStartIso : new Date().toISOString().split('T')[0]}
+          max={isMultiDateBatch ? batchEndIso : undefined}
+          disabled={!!form.batchId && !isMultiDateBatch}
           error={errors.departure}
           required={isBookedOrBeyond}
-          hint={form.batchId ? "Locked to the linked batch's departure date" : 'Travel starting date'}
+          hint={
+            isMultiDateBatch
+              ? `Allowed boarding: ${formatDate(batchStartIso)} – ${formatDate(batchEndIso)}`
+              : form.batchId
+                ? "Locked to the linked batch's departure date"
+                : 'Travel starting date'
+          }
           value={form.departure?.slice(0, 10) || ''}
           onKeyDown={(e) => {
             if (e.key !== 'Tab' && e.key !== 'Enter') {
@@ -397,7 +426,9 @@ export default function TripDetailsTab({
             set('departure')(e);
             const now = new Date();
             const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-            if (e.target.value && e.target.value < today) {
+            if (isMultiDateBatch && e.target.value && (e.target.value < batchStartIso || e.target.value > batchEndIso)) {
+              setErrors((prev) => ({ ...prev, departure: `Boarding date must be between ${formatDate(batchStartIso)} and ${formatDate(batchEndIso)}.` }));
+            } else if (!isMultiDateBatch && e.target.value && e.target.value < today) {
               setErrors((prev) => ({ ...prev, departure: 'Departure date must be today or a future date.' }));
             } else {
               setErrors((prev) => ({ ...prev, departure: '' }));

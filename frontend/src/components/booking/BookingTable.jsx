@@ -52,6 +52,14 @@ export default function BookingTable({ bookings, loading, onView, onEdit, onDele
                   >
                     {b.customerName}
                   </button>
+                  {b.bookingType === 'b2b' && (
+                    <span
+                      className="inline-block max-w-full truncate px-1.5 py-0.5 rounded-md bg-violet-50 text-violet-700 border border-violet-200 dark:bg-violet-950/40 dark:text-violet-300 dark:border-violet-900/50 text-[10px] font-bold mt-0.5"
+                      title={`B2B Partner: ${b.b2bPartnerName || 'Partner'}`}
+                    >
+                      B2B · {b.b2bPartnerName || 'Partner'}
+                    </span>
+                  )}
                   <div className="flex items-center gap-1.5 text-[11px] text-slate-400 truncate">
                     {b.phone ? (
                       <a
@@ -78,7 +86,14 @@ export default function BookingTable({ bookings, loading, onView, onEdit, onDele
                     {b.bookingTimestamp ? formatDate(b.bookingTimestamp) : '-'}
                   </span>
                 </Td>
-                <Td className="px-2.5 py-2.5 text-slate-700 dark:text-zinc-200 font-semibold text-xs whitespace-nowrap">{formatCurrency(b.remaining)}</Td>
+                <Td className="px-2.5 py-2.5 text-slate-700 dark:text-zinc-200 font-semibold text-xs whitespace-nowrap">
+                  <span>{formatCurrency(b.remaining)}</span>
+                  {b.bookingType === 'b2b' && Number(b.guestCollectAmount || 0) > 0 && (
+                    <span className="block text-[10px] font-semibold text-violet-600 dark:text-violet-400">
+                      Collect: {formatCurrency(b.guestCollectAmount)}
+                    </span>
+                  )}
+                </Td>
                 <Td className="px-2.5 py-2.5">{getFollowUpDisplay(b.nextFollowUpDate)}</Td>
                 <Td className="px-2.5 py-2.5 text-xs max-w-[110px]">
                   <span
@@ -107,8 +122,8 @@ export default function BookingTable({ bookings, loading, onView, onEdit, onDele
                         <Edit2 size={14} />
                       </button>
                     )}
-                    {canDownload && <button onClick={() => onSendInvoice(b)} className="btn-icon text-slate-400 dark:text-zinc-500 hover:text-slate-700 dark:hover:text-zinc-300" title="Email Invoice"><FileText size={14} /></button>}
-                    <button onClick={() => onSendWhatsApp(b)} className="btn-icon text-slate-400 dark:text-zinc-500 hover:text-slate-700 dark:hover:text-zinc-300" title="Send Invoice PDF on WhatsApp"><Send size={14} /></button>
+                    {canDownload && b.bookingType !== 'b2b' && <button onClick={() => onSendInvoice(b)} className="btn-icon text-slate-400 dark:text-zinc-500 hover:text-slate-700 dark:hover:text-zinc-300" title="Email Invoice"><FileText size={14} /></button>}
+                    {b.bookingType !== 'b2b' && <button onClick={() => onSendWhatsApp(b)} className="btn-icon text-slate-400 dark:text-zinc-500 hover:text-slate-700 dark:hover:text-zinc-300" title="Send Invoice PDF on WhatsApp"><Send size={14} /></button>}
                     {onShareItinerary && <button onClick={() => onShareItinerary(b)} className="btn-icon text-slate-400 dark:text-zinc-500 hover:text-slate-700 dark:hover:text-zinc-300" title="Share Itinerary on WhatsApp"><Compass size={14} /></button>}
                     {canDelete && (
                       <button onClick={() => onDelete(b)} className="btn-icon text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30" title="Delete Booking">
@@ -142,6 +157,11 @@ export default function BookingTable({ bookings, loading, onView, onEdit, onDele
                 >
                   {b.customerName}
                 </button>
+                {b.bookingType === 'b2b' && (
+                  <span className="inline-block max-w-full truncate px-1.5 py-0.5 rounded-md bg-violet-50 text-violet-700 border border-violet-200 dark:bg-violet-950/40 dark:text-violet-300 dark:border-violet-900/50 text-[10px] font-bold mt-0.5">
+                    B2B · {b.b2bPartnerName || 'Partner'}
+                  </span>
+                )}
                 {b.phone && (
                   <a href={`tel:${b.phone}`} className="text-xs font-semibold text-brand-600 dark:text-brand-400 hover:underline block">
                     {b.phone}
@@ -203,14 +223,16 @@ export default function BookingTable({ bookings, loading, onView, onEdit, onDele
                     <Edit2 size={15} />
                   </button>
                 )}
-                {canDownload && (
+                {canDownload && b.bookingType !== 'b2b' && (
                   <button onClick={() => onSendInvoice(b)} className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-zinc-800 transition min-h-[36px] min-w-[36px] flex items-center justify-center cursor-pointer" title="Email invoice to customer" aria-label="Email invoice to customer">
                     <FileText size={15} />
                   </button>
                 )}
-                <button onClick={() => onSendWhatsApp(b)} className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-zinc-800 transition min-h-[36px] min-w-[36px] flex items-center justify-center cursor-pointer" title="Send Invoice PDF on WhatsApp">
-                  <Send size={15} />
-                </button>
+                {b.bookingType !== 'b2b' && (
+                  <button onClick={() => onSendWhatsApp(b)} className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-zinc-800 transition min-h-[36px] min-w-[36px] flex items-center justify-center cursor-pointer" title="Send Invoice PDF on WhatsApp">
+                    <Send size={15} />
+                  </button>
+                )}
               </div>
             </div>
           </div>

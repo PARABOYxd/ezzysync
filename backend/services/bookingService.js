@@ -72,6 +72,9 @@ async function getBookingById(tenantId, bookingId) {
  * existing active booking link or an unrelated already-converted lead.
  */
 async function syncBookingWithLeadAndChat(tenantId, bookingObj, { isCreate = false, linkedLeadId = null, updates = {} } = {}) {
+  // B2B partner bookings carry a guest phone on behalf of another agency; never
+  // hijack or auto-convert our direct B2C leads / WhatsApp threads for them.
+  if (bookingObj?.bookingType === 'b2b') return;
   const { query } = require('../config/db');
   const now = new Date().toISOString();
 
@@ -312,6 +315,16 @@ async function updateBooking(tenantId, bookingId, updates, updatedByUser) {
 
   if (updates.phone !== undefined) {
     updates = { ...updates, phone: cleanPhoneValue(updates.phone) };
+  }
+  if (updates.bookingType !== undefined && updates.bookingType !== 'b2b') {
+    updates = {
+      ...updates,
+      bookingType: 'own',
+      b2bPartnerName: '',
+      b2bPartnerPhone: '',
+      guestCollectAmount: 0,
+      guestCollectedAmount: 0,
+    };
   }
   const merged = { ...existing, ...updates };
   const { totalAmount, remaining } = computeAmounts(merged);
@@ -892,6 +905,9 @@ async function autoGenerateExpensesFromTemplate(tenantId, booking, createdBy) {
  * itself already succeeded either way.
  */
 async function sendBookingConfirmation(tenantId, booking, { userId = null } = {}) {
+  if (booking?.bookingType === 'b2b') {
+    return { emailSent: false, emailError: null, whatsappSent: false, whatsappError: null, skipped: true };
+  }
   const settings = await settingsService.getSettings(tenantId);
   const companyName = settings.companyName || 'EzzySync';
   const result = { emailSent: false, emailError: null, whatsappSent: false, whatsappError: null };

@@ -12,6 +12,19 @@ export function validateBookingForm(form, { isEdit, previousStatus, stayAvailabi
   // Phone is always required
   if (!isValidPhone(form.phone)) e.phone = 'Contact number is required.';
 
+  // B2B Partner validations
+  if (form.bookingType === 'b2b') {
+    if (!String(form.b2bPartnerName || '').trim()) {
+      e.b2bPartnerName = 'Partner / Vendor name is required for B2B bookings.';
+    }
+    if (Number(form.guestCollectAmount || 0) < 0) {
+      e.guestCollectAmount = 'Collect from guest cannot be negative.';
+    }
+    if (Number(form.guestCollectedAmount || 0) < 0) {
+      e.guestCollectedAmount = 'Collected amount cannot be negative.';
+    }
+  }
+
   // Every booking has at least one traveller, whatever its status
   if (!form.members || Number(form.members) < 1) e.members = 'At least 1 member required.';
 

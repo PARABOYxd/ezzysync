@@ -4,6 +4,20 @@ const { BATCH_STATUSES, rowToBatch } = require('../models/batchSchema');
 const { rowToBooking } = require('../models/bookingSchema');
 const { rowToLead } = require('../models/leadSchema');
 
+function batchWindowBounds(batch) {
+  const start = String(batch?.departureDate || batch?.departure_date || '').slice(0, 10);
+  const rawEnd = String(batch?.boardingEndDate || batch?.boarding_end_date || '').slice(0, 10);
+  const end = rawEnd && rawEnd >= start ? rawEnd : start;
+  return { start, end };
+}
+
+function isDateWithinBatchWindow(dateStr, batch) {
+  const d = String(dateStr || '').slice(0, 10);
+  const { start, end } = batchWindowBounds(batch);
+  if (!d || !start) return false;
+  return d >= start && d <= end;
+}
+
 async function getBatchByBatchId(tenantId, batchId) {
   const row = await batchRepository.getBatchByBatchId(tenantId, batchId);
   return rowToBatch(row);
@@ -60,10 +74,12 @@ async function getBatchDetail(tenantId, batchId) {
     batchRepository.listLeadsForBatch(tenantId, batch.id),
     batchRepository.listCandidateBookingsForBatch(tenantId, batch.id, {
       departureDate: batch.departureDate,
+      boardingEndDate: batch.boardingEndDate,
       tripName: batch.tripName,
     }),
     batchRepository.listCandidateLeadsForBatch(tenantId, batch.id, {
       departureDate: batch.departureDate,
+      boardingEndDate: batch.boardingEndDate,
       tripName: batch.tripName,
     }),
   ]);
@@ -165,11 +181,13 @@ async function getBatchCandidates(tenantId, batchId, { search = '' } = {}) {
   const [bookingRows, leadRows] = await Promise.all([
     batchRepository.listCandidateBookingsForBatch(tenantId, batch.id, {
       departureDate: batch.departureDate,
+      boardingEndDate: batch.boardingEndDate,
       tripName: batch.tripName,
       search,
     }),
     batchRepository.listCandidateLeadsForBatch(tenantId, batch.id, {
       departureDate: batch.departureDate,
+      boardingEndDate: batch.boardingEndDate,
       tripName: batch.tripName,
       search,
     }),
@@ -195,13 +213,27 @@ async function linkBooking(tenantId, batchId, bookingIdText, { force = false, sy
     throw err;
   }
 
-  // A batch is one fixed departure with one shared itinerary - a booking for
-  // a different trip or date can't be counted toward its seat capacity unless
-  // date matches and agent explicitly syncs trip (`syncTrip: true`).
-  const sameTrip = bookingRow.trip === batch.tripName;
-  const sameDate = (bookingRow.departure || '').slice(0, 10) === (batch.departureDate || '').slice(0, 10);
+  // Prevent silently moving a booking that is already linked to another active batch.
+  if (bookingRow.batch_id && bookingRow.batch_id !== batch.id) {
+    const allBatches = await batchRepository.listBatches(tenantId);
+    const otherActive = allBatches.find((tb) => tb.id === bookingRow.batch_id && !tb.deleted);
+    if (otherActive) {
+      const err = new Error(`This booking is already linked to batch "${otherActive.name}". Unlink it there first.`);
+      err.status = 409;
+      err.code = 'ALREADY_LINKED_TO_BATCH';
+      throw err;
+    }
+  }
+
+  // A batch may span a boarding date window (e.g. 26 Dec Delhi + 27 Dec Rishikesh)
+  // while still refusing bookings for a completely different trip or date window.
+  const sameTrip = String(bookingRow.trip || '').trim().toLowerCase() === String(batch.tripName || '').trim().toLowerCase();
+  const sameDate = isDateWithinBatchWindow(bookingRow.departure, batch);
+  const windowDesc = batch.boardingEndDate && batch.boardingEndDate > String(batch.departureDate || '').slice(0, 10)
+    ? `${String(batch.departureDate).slice(0, 10)} to ${batch.boardingEndDate}`
+    : batch.departureDate;
   if (!sameDate || (!sameTrip && !syncTrip)) {
-    const err = new Error(`This booking's trip/departure date doesn't match the batch's itinerary (${batch.tripName}, ${batch.departureDate}).`);
+    const err = new Error(`This booking's trip/departure date doesn't match the batch's itinerary (${batch.tripName}, ${windowDesc}).`);
     err.status = 400;
     if (sameDate && !sameTrip) {
       err.code = 'BATCH_TRIP_MISMATCH';
@@ -252,9 +284,29 @@ async function linkLead(tenantId, batchId, leadIdText) {
     err.status = 404;
     throw err;
   }
+  const leadRepository = require('../repositories/leadRepository');
+  const existingLead = await leadRepository.getLeadById(tenantId, leadIdText);
+  if (!existingLead) {
+    const err = new Error('Lead not found.');
+    err.status = 404;
+    throw err;
+  }
+  if (existingLead.batch_id && existingLead.batch_id !== batch.id) {
+    const allBatches = await batchRepository.listBatches(tenantId);
+    const otherActive = allBatches.find((tb) => tb.id === existingLead.batch_id && !tb.deleted);
+    if (otherActive) {
+      const err = new Error(`This lead is already linked to batch "${otherActive.name}". Unlink it there first.`);
+      err.status = 409;
+      err.code = 'ALREADY_LINKED_TO_BATCH';
+      throw err;
+    }
+  }
+  const keepLeadDate = isDateWithinBatchWindow(existingLead.departure_date, batch)
+    ? String(existingLead.departure_date).slice(0, 10)
+    : String(batch.departureDate || '').slice(0, 10);
   const row = await batchRepository.assignLeadToBatch(tenantId, leadIdText, batch.id, {
     tripName: batch.tripName,
-    departureDate: (batch.departureDate || '').slice(0, 10),
+    departureDate: keepLeadDate,
   });
   if (!row) {
     const err = new Error('Lead not found.');

@@ -138,14 +138,19 @@ async function exportRosterCsv(req, res, next) {
 
     const { batch, bookings = [] } = detail;
     const headers = [
-      'Booking ID', 'Customer Name', 'Phone', 'Members', 'Boys', 'Girls', 'Travel Status', 'Payment Status',
-      'Total Amount', 'Paid', 'Pending', 'Pickup Location', 'Pickup Time',
+      'Booking ID', 'Type', 'B2B Partner', 'Customer Name', 'Phone', 'Departure Date',
+      'Members', 'Boys', 'Girls', 'Travel Status', 'Payment Status',
+      'Total Amount', 'Paid', 'Pending', 'Guest Collect', 'Guest Collected',
+      'Pickup Location', 'Pickup Time',
       'Room Category', 'Vehicle Type', 'Driver Name', 'Driver Phone', 'Notes',
     ];
     const rows = bookings.map((b) => [
       b.bookingId,
+      b.bookingType === 'b2b' ? 'B2B' : 'Own',
+      b.b2bPartnerName || '',
       b.customerName,
       b.phone,
+      b.departure || '',
       Number(b.members || 0),
       Number(b.boysCount || 0),
       Number(b.girlsCount || 0),
@@ -154,6 +159,8 @@ async function exportRosterCsv(req, res, next) {
       Number(b.totalAmount || 0),
       Number(b.paid || 0),
       Number(b.remaining || 0),
+      Number(b.guestCollectAmount || 0),
+      Number(b.guestCollectedAmount || 0),
       b.pickupLocation || b.pickup || '',
       b.pickupTime || '',
       b.roomCategory || '',

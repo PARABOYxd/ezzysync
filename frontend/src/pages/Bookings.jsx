@@ -1,11 +1,12 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { useSearchParams, useNavigate, useLocation } from 'react-router-dom';
 import { buildWhatsAppChatNav } from '../utils/whatsappMessageFormatters';
-import { Plus, Download } from 'lucide-react';
+import { Plus, Download, Building2, CalendarCheck2 } from 'lucide-react';
 import BookingFilters from '../components/booking/BookingFilters.jsx';
 import BookingTable from '../components/booking/BookingTable.jsx';
 import BookingFormDrawer from '../components/booking/BookingFormDrawer.jsx';
 import BookingViewDrawer from '../components/booking/BookingViewDrawer.jsx';
+import B2bPartnersTab from '../components/booking/B2bPartnersTab.jsx';
 import ConfirmDialog from '../components/common/ConfirmDialog.jsx';
 import Pagination from '../components/common/Pagination.jsx';
 import FieldSelectionModal from '../components/common/FieldSelectionModal.jsx';
@@ -28,11 +29,16 @@ export default function Bookings() {
   const location = useLocation();
   const [bookings, setBookings] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [activeTab, setActiveTab] = useState(() => (
+    searchParams.get('tab') === 'b2b-partners' ? 'b2b-partners' : 'bookings'
+  ));
   const [filters, setFilters] = useState(() => {
     const legacyDep = searchParams.get('departureDate') || '';
     return {
       search: searchParams.get('search') || '',
       status: searchParams.get('status') || '',
+      bookingType: searchParams.get('bookingType') || '',
+      b2bPartnerName: searchParams.get('b2bPartnerName') || '',
       trip: searchParams.get('trip') || '',
       teamMember: searchParams.get('teamMember') || '',
       departureFrom: searchParams.get('departureFrom') || legacyDep,
@@ -47,6 +53,7 @@ export default function Bookings() {
 
   useEffect(() => {
     const next = new URLSearchParams();
+    if (activeTab === 'b2b-partners') next.set('tab', 'b2b-partners');
     Object.entries(filters).forEach(([k, v]) => {
       if (k === 'limit' && v === 10) return;
       if (k === 'page' && v === 1) return;
@@ -54,7 +61,7 @@ export default function Bookings() {
       if (v !== '' && v !== null && v !== undefined) next.set(k, String(v));
     });
     setSearchParams(next, { replace: true });
-  }, [filters, setSearchParams]);
+  }, [filters, activeTab, setSearchParams]);
 
   const [pagination, setPagination] = useState({
     totalCount: 0,
@@ -193,46 +200,79 @@ export default function Bookings() {
   return (
     <div className="space-y-5">
       {/* Same header as Leads: title + count on the left, the main action on the right. */}
-      <div className="flex items-center justify-between gap-3">
-        <h1 className="text-xl font-bold text-slate-800 dark:text-zinc-100 flex items-center gap-2">
-          <span>Bookings</span>
-          {!loading && (
-            <span className="text-xs bg-slate-100 dark:bg-zinc-800 text-slate-500 dark:text-zinc-400 font-semibold px-2 py-0.5 rounded-full">
-              {pagination.totalCount ?? bookings.length}
-            </span>
-          )}
-        </h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 className="text-xl font-bold text-slate-800 dark:text-zinc-100 flex items-center gap-2">
+            <span>Bookings</span>
+            {!loading && activeTab === 'bookings' && (
+              <span className="text-xs bg-slate-100 dark:bg-zinc-800 text-slate-500 dark:text-zinc-400 font-semibold px-2 py-0.5 rounded-full">
+                {pagination.totalCount ?? bookings.length}
+              </span>
+            )}
+          </h1>
+          <div className="inline-flex rounded-xl bg-slate-100 dark:bg-zinc-800 p-1">
+            <button
+              type="button"
+              onClick={() => setActiveTab('bookings')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold transition ${
+                activeTab === 'bookings'
+                  ? 'bg-white dark:bg-zinc-900 text-slate-800 dark:text-zinc-100 shadow-xs'
+                  : 'text-slate-500 dark:text-zinc-400 hover:text-slate-700'
+              }`}
+            >
+              <CalendarCheck2 size={13} /> All Bookings
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('b2b-partners')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold transition ${
+                activeTab === 'b2b-partners'
+                  ? 'bg-white dark:bg-zinc-900 text-violet-700 dark:text-violet-300 shadow-xs'
+                  : 'text-slate-500 dark:text-zinc-400 hover:text-slate-700'
+              }`}
+            >
+              <Building2 size={13} /> B2B Partners
+            </button>
+          </div>
+        </div>
         {canCreate && (
           <button className="btn-primary" onClick={() => { setEditingBooking(null); setFormOpen(true); }}>
             <Plus size={16} /> Add Booking
           </button>
         )}
       </div>
-      <BookingFilters filters={filters} onChange={handleFiltersChange} onExport={() => setExportModalOpen(true)} />
 
-      <BookingTable
-        bookings={bookings}
-        loading={loading}
-        onView={setViewingBooking}
-        onEdit={(b) => { setEditingBooking(b); setFormOpen(true); }}
-        onDelete={setDeleteTarget}
-        onSendInvoice={handleSendInvoice}
-        onSendWhatsApp={handleSendWhatsApp}
-        onShareItinerary={handleShareItinerary}
-        onOpenChat={handleOpenChat}
-      />
+      {activeTab === 'b2b-partners' ? (
+        <B2bPartnersTab onViewBooking={(b) => setViewingBooking(b)} />
+      ) : (
+        <>
+          <BookingFilters filters={filters} onChange={handleFiltersChange} onExport={() => setExportModalOpen(true)} />
 
-      {/* Pagination Controls */}
-      {!loading && (
-        <Pagination
-          currentPage={filters.page}
-          totalPages={pagination.totalPages}
-          totalCount={pagination.totalCount}
-          limit={filters.limit}
-          itemName="bookings"
-          onPageChange={(p) => setFilters((prev) => ({ ...prev, page: p }))}
-          className="mt-4 bg-white dark:bg-zinc-900 p-4 rounded-xl border border-slate-100 dark:border-zinc-800 shadow-sm"
-        />
+          <BookingTable
+            bookings={bookings}
+            loading={loading}
+            onView={setViewingBooking}
+            onEdit={(b) => { setEditingBooking(b); setFormOpen(true); }}
+            onDelete={setDeleteTarget}
+            onSendInvoice={handleSendInvoice}
+            onSendWhatsApp={handleSendWhatsApp}
+            onShareItinerary={handleShareItinerary}
+            onOpenChat={handleOpenChat}
+          />
+
+          {/* Pagination Controls */}
+          {!loading && (
+            <Pagination
+              currentPage={filters.page}
+              totalPages={pagination.totalPages}
+              totalCount={pagination.totalCount}
+              limit={filters.limit}
+              itemName="bookings"
+              onPageChange={(p) => setFilters((prev) => ({ ...prev, page: p }))}
+              className="mt-4 bg-white dark:bg-zinc-900 p-4 rounded-xl border border-slate-100 dark:border-zinc-800 shadow-sm"
+            />
+          )}
+        </>
       )}
 
       <BookingFormDrawer

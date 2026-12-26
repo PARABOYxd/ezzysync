@@ -42,12 +42,18 @@ export const UPCOMING_COPY_FIELDS = [
   { key: 'paid', label: 'Advance', format: (b) => `₹${Number(b.paid || 0).toLocaleString('en-IN')}` },
   { key: 'remaining', label: 'Pending', format: (b) => `₹${Number(b.remaining || 0).toLocaleString('en-IN')}` },
   { key: 'email', label: 'Email', format: (b) => b.email || 'N/A' },
+  { key: 'b2bPartnerName', label: 'B2B Partner', format: (b) => (b.bookingType === 'b2b' ? b.b2bPartnerName || 'B2B' : 'Direct') },
+  { key: 'guestCollectAmount', label: 'Collect From Guest', format: (b) => `₹${Number(b.guestCollectAmount || 0).toLocaleString('en-IN')}` },
 ];
 
-export const DEFAULT_UPCOMING_COPY_KEYS = UPCOMING_COPY_FIELDS.map((f) => f.key);
+export const DEFAULT_UPCOMING_COPY_KEYS = UPCOMING_COPY_FIELDS
+  .filter((f) => f.key !== 'b2bPartnerName' && f.key !== 'guestCollectAmount')
+  .map((f) => f.key);
 
 export const BOOKING_CSV_FIELDS = [
   { key: 'bookingId', label: 'Booking ID' },
+  { key: 'bookingType', label: 'Booking Type' },
+  { key: 'b2bPartnerName', label: 'B2B Partner' },
   { key: 'customerName', label: 'Customer' },
   { key: 'email', label: 'Email' },
   { key: 'phone', label: 'Phone' },
@@ -60,6 +66,8 @@ export const BOOKING_CSV_FIELDS = [
   { key: 'totalAmount', label: 'Total Amount' },
   { key: 'paid', label: 'Paid' },
   { key: 'remaining', label: 'Remaining' },
+  { key: 'guestCollectAmount', label: 'Collect From Guest' },
+  { key: 'guestCollectedAmount', label: 'Guest Cash Collected' },
   { key: 'travelStatus', label: 'Travel Status' },
   { key: 'paymentStatus', label: 'Payment Status' },
   { key: 'teamMember', label: 'Assigned' },

@@ -20,14 +20,17 @@ const CAPACITY_SUBQUERY = `
 `;
 
 async function insertBatch(tenantId, batchId, data, createdBy) {
+  const depStart = String(data.departureDate || '').slice(0, 10);
+  const boardEnd = String(data.boardingEndDate || '').slice(0, 10);
+  const cleanBoardEnd = boardEnd && boardEnd > depStart ? boardEnd : '';
   const { rows } = await query(
     `INSERT INTO tour_batches (
-       tenant_id, batch_id, name, trip_name, departure_date, total_capacity,
+       tenant_id, batch_id, name, trip_name, departure_date, boarding_end_date, total_capacity,
        price_per_person, itinerary_days, status, notes, created_by, source_quotation_id
-     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
      RETURNING *`,
     [
-      tenantId, batchId, data.name, data.tripName, data.departureDate,
+      tenantId, batchId, data.name, data.tripName, data.departureDate, cleanBoardEnd,
       Number(data.totalCapacity || 0), Number(data.pricePerPerson || 0),
       JSON.stringify(data.itineraryDays || []), data.status || 'Planning',
       data.notes || '', createdBy || '', data.sourceQuotationId || null
@@ -56,9 +59,12 @@ async function getBatchByBatchId(tenantId, batchId) {
 }
 
 async function updateBatch(tenantId, batchId, merged) {
+  const depStart = String(merged.departureDate || '').slice(0, 10);
+  const boardEnd = String(merged.boardingEndDate || '').slice(0, 10);
+  const cleanBoardEnd = boardEnd && boardEnd > depStart ? boardEnd : '';
   const { rows } = await query(
     `UPDATE tour_batches SET
-       name = $1, trip_name = $2, departure_date = $3, total_capacity = $4,
+       name = $1, trip_name = $2, departure_date = $3, boarding_end_date = $13, total_capacity = $4,
        price_per_person = $5, itinerary_days = $6, status = $7, notes = $8,
        deleted = $9, source_quotation_id = $12, updated_at = now()
      WHERE tenant_id = $10 AND batch_id = $11
@@ -67,7 +73,7 @@ async function updateBatch(tenantId, batchId, merged) {
       merged.name, merged.tripName, merged.departureDate, Number(merged.totalCapacity || 0),
       Number(merged.pricePerPerson || 0), JSON.stringify(merged.itineraryDays || []),
       merged.status || 'Planning', merged.notes || '', !!merged.deleted,
-      tenantId, batchId, merged.sourceQuotationId || null
+      tenantId, batchId, merged.sourceQuotationId || null, cleanBoardEnd
     ]
   );
   return rows[0];
@@ -121,14 +127,16 @@ async function listLeadsForBatch(tenantId, batchUuid) {
   return rows;
 }
 
-async function listCandidateBookingsForBatch(tenantId, batchUuid, { departureDate = '', tripName = '', search = '', limit = 50 } = {}) {
-  const dateYmd = String(departureDate || '').slice(0, 10);
+async function listCandidateBookingsForBatch(tenantId, batchUuid, { departureDate = '', boardingEndDate = '', tripName = '', search = '', limit = 50 } = {}) {
+  const startYmd = String(departureDate || '').slice(0, 10);
+  const rawEndYmd = String(boardingEndDate || '').slice(0, 10);
+  const endYmd = rawEndYmd && rawEndYmd >= startYmd ? rawEndYmd : startYmd;
   const cleanTrip = String(tripName || '').trim().toLowerCase();
   const q = String(search || '').trim();
   const safeLimit = Math.min(Math.max(1, Number(limit) || 50), 100);
-  if (!dateYmd || !cleanTrip) return [];
+  if (!startYmd || !cleanTrip) return [];
 
-  const values = [tenantId, batchUuid, dateYmd, cleanTrip];
+  const values = [tenantId, startYmd, endYmd, cleanTrip];
   let searchSql = '';
   if (q) {
     values.push(`%${escapeLike(q)}%`);
@@ -140,30 +148,41 @@ async function listCandidateBookingsForBatch(tenantId, batchUuid, { departureDat
   }
   values.push(safeLimit);
 
+  // Strict unlinked check: a booking already assigned to any active batch
+  // never shows up in another batch's link dropdown.
   const { rows } = await query(
-    `SELECT * FROM bookings
-     WHERE tenant_id = $1
-       AND deleted = FALSE
-       AND travel_status NOT IN ('Cancelled', 'Refunded')
-       AND (batch_id IS NULL OR batch_id <> $2)
-       AND LEFT(COALESCE(departure, ''), 10) = $3
-       AND LOWER(TRIM(COALESCE(trip, ''))) = $4
+    `SELECT * FROM bookings b
+     WHERE b.tenant_id = $1
+       AND b.deleted = FALSE
+       AND b.travel_status NOT IN ('Cancelled', 'Refunded')
+       AND (
+         b.batch_id IS NULL
+         OR NOT EXISTS (
+           SELECT 1 FROM tour_batches tb2
+           WHERE tb2.id = b.batch_id AND tb2.deleted = FALSE
+         )
+       )
+       AND LEFT(COALESCE(b.departure, ''), 10) >= $2
+       AND LEFT(COALESCE(b.departure, ''), 10) <= $3
+       AND LOWER(TRIM(COALESCE(b.trip, ''))) = $4
        ${searchSql}
-     ORDER BY booking_timestamp DESC
+     ORDER BY b.departure ASC, b.booking_timestamp DESC
      LIMIT $${values.length}`,
     values
   );
   return rows;
 }
 
-async function listCandidateLeadsForBatch(tenantId, batchUuid, { departureDate = '', tripName = '', search = '', limit = 50 } = {}) {
-  const dateYmd = String(departureDate || '').slice(0, 10);
+async function listCandidateLeadsForBatch(tenantId, batchUuid, { departureDate = '', boardingEndDate = '', tripName = '', search = '', limit = 50 } = {}) {
+  const startYmd = String(departureDate || '').slice(0, 10);
+  const rawEndYmd = String(boardingEndDate || '').slice(0, 10);
+  const endYmd = rawEndYmd && rawEndYmd >= startYmd ? rawEndYmd : startYmd;
   const cleanTrip = String(tripName || '').trim().toLowerCase();
   const q = String(search || '').trim();
   const safeLimit = Math.min(Math.max(1, Number(limit) || 50), 100);
-  if (!dateYmd || !cleanTrip) return [];
+  if (!startYmd || !cleanTrip) return [];
 
-  const values = [tenantId, batchUuid, dateYmd, cleanTrip];
+  const values = [tenantId, startYmd, endYmd, cleanTrip];
   let searchSql = '';
   if (q) {
     values.push(`%${escapeLike(q)}%`);
@@ -176,15 +195,22 @@ async function listCandidateLeadsForBatch(tenantId, batchUuid, { departureDate =
   values.push(safeLimit);
 
   const { rows } = await query(
-    `SELECT * FROM leads
-     WHERE tenant_id = $1
-       AND deleted = FALSE
-       AND stage NOT IN ('Won', 'Lost')
-       AND (batch_id IS NULL OR batch_id <> $2)
-       AND LEFT(COALESCE(departure_date, ''), 10) = $3
-       AND LOWER(TRIM(COALESCE(interest, ''))) = $4
+    `SELECT * FROM leads l
+     WHERE l.tenant_id = $1
+       AND l.deleted = FALSE
+       AND l.stage NOT IN ('Won', 'Lost')
+       AND (
+         l.batch_id IS NULL
+         OR NOT EXISTS (
+           SELECT 1 FROM tour_batches tb2
+           WHERE tb2.id = l.batch_id AND tb2.deleted = FALSE
+         )
+       )
+       AND LEFT(COALESCE(l.departure_date, ''), 10) >= $2
+       AND LEFT(COALESCE(l.departure_date, ''), 10) <= $3
+       AND LOWER(TRIM(COALESCE(l.interest, ''))) = $4
        ${searchSql}
-     ORDER BY created_at DESC
+     ORDER BY l.departure_date ASC, l.created_at DESC
      LIMIT $${values.length}`,
     values
   );

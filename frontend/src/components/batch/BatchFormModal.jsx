@@ -12,7 +12,7 @@ const OTHER = '__other__';
 const FIELD_H = 'h-11 rounded-xl';
 
 const emptyForm = {
-  departureDate: '', totalCapacity: '', selectedItinerary: '', manualTripName: '',
+  departureDate: '', boardingEndDate: '', totalCapacity: '', selectedItinerary: '', manualTripName: '',
 };
 
 function SectionLabel({ children }) {
@@ -33,6 +33,7 @@ export default function BatchFormModal({ open, onClose, onSaved, batch }) {
       if (batch) {
         setForm({
           departureDate: batch.departureDate?.slice(0, 10) || '',
+          boardingEndDate: batch.boardingEndDate?.slice(0, 10) || '',
           totalCapacity: batch.totalCapacity,
           selectedItinerary: batch.sourceQuotationId || OTHER,
           manualTripName: batch.tripName || '',
@@ -62,6 +63,9 @@ export default function BatchFormModal({ open, onClose, onSaved, batch }) {
   const validate = () => {
     const e = {};
     if (!form.departureDate) e.departureDate = 'Departure date is required.';
+    if (form.boardingEndDate && form.departureDate && form.boardingEndDate < form.departureDate) {
+      e.boardingEndDate = 'Last boarding date cannot be before departure date.';
+    }
     if (!form.totalCapacity || Number(form.totalCapacity) <= 0) e.totalCapacity = 'Total seat capacity is required.';
     if (!form.selectedItinerary) e.selectedItinerary = 'Pick a saved itinerary or "Other".';
     if (form.selectedItinerary === OTHER && !form.manualTripName.trim()) e.manualTripName = 'Trip name is required.';
@@ -80,6 +84,7 @@ export default function BatchFormModal({ open, onClose, onSaved, batch }) {
       name: `${tripName} - ${form.departureDate}`,
       tripName,
       departureDate: form.departureDate,
+      boardingEndDate: form.boardingEndDate || null,
       totalCapacity: Number(form.totalCapacity || 0),
       pricePerPerson: isOther ? 0 : (selectedQuotation?.priceQuote || 0),
       itineraryDays: isOther ? [] : (selectedQuotation?.itineraryDays || []),
@@ -126,6 +131,17 @@ export default function BatchFormModal({ open, onClose, onSaved, batch }) {
               error={errors.departureDate}
               value={form.departureDate}
               onChange={set('departureDate')}
+              inputClassName={FIELD_H}
+            />
+            <Input
+              label="Last Boarding Date (Optional)"
+              icon={Calendar}
+              type="date"
+              min={form.departureDate || undefined}
+              error={errors.boardingEndDate}
+              hint="Optional — set if guests board on a second date (e.g. Delhi 26 Dec & Rishikesh 27 Dec)"
+              value={form.boardingEndDate}
+              onChange={set('boardingEndDate')}
               inputClassName={FIELD_H}
             />
             <Input
