@@ -6,6 +6,7 @@ import { useToast } from '../hooks/useToast.jsx';
 import { useConfirm } from '../hooks/useConfirm.jsx';
 import { usePermission } from '../hooks/usePermission.js';
 import { formatDate } from '../utils/formatters';
+import { getCustomBatchLabel } from '../utils/batchHelpers';
 import Input from '../components/ui/Input.jsx';
 import ProgressBar from '../components/ui/ProgressBar.jsx';
 import BatchFormModal from '../components/batch/BatchFormModal.jsx';
@@ -27,6 +28,7 @@ const CHIP_TONE = {
 
 function BatchCard({ b, onOpen, onEdit, onDelete, canEdit, canDelete }) {
   const departure = departureLabelFor(b.departureDate);
+  const customLabel = getCustomBatchLabel(b);
 
   const activate = () => onOpen(b.batchId);
   const onKeyDown = (e) => {
@@ -55,6 +57,11 @@ function BatchCard({ b, onOpen, onEdit, onDelete, canEdit, canDelete }) {
           </div>
           <div className="min-w-0 pt-0.5">
             <h4 className="font-semibold text-[var(--text-primary)] text-[15px] leading-snug truncate">{b.tripName}</h4>
+            {customLabel && (
+              <span className="inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 dark:bg-indigo-950/40 dark:text-indigo-300 dark:border-indigo-900/50 truncate max-w-full">
+                {customLabel}
+              </span>
+            )}
             <div className="flex flex-wrap items-center gap-1.5 text-xs text-[var(--text-secondary)] mt-1">
               <Calendar size={12} strokeWidth={1.75} />
               <span>

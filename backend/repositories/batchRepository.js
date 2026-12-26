@@ -265,6 +265,13 @@ async function getBatchExpenseTotals(tenantId, batchUuid, bookingUuids = []) {
   return { batchExpenses, directByBooking };
 }
 
+async function clearDeletedBatchLinks(tenantId, batchUuid) {
+  await Promise.all([
+    query(`UPDATE bookings SET batch_id = NULL, updated_at = now() WHERE tenant_id = $1 AND batch_id = $2`, [tenantId, batchUuid]),
+    query(`UPDATE leads SET batch_id = NULL, updated_at = now() WHERE tenant_id = $1 AND batch_id = $2`, [tenantId, batchUuid]),
+  ]);
+}
+
 async function nextBatchSeq() {
   const { rows } = await query(`SELECT nextval('tour_batches_seq') AS seq`);
   return rows[0].seq;
@@ -284,6 +291,7 @@ module.exports = {
   listCandidateLeadsForBatch,
   assignLeadToBatch,
   unassignLeadFromBatch,
+  clearDeletedBatchLinks,
   countBySourceQuotation,
   getBatchExpenseTotals,
 };
