@@ -28,6 +28,11 @@ import {
 } from '../../utils/tripOptionMatcher';
 
 const emptyForm = {
+  bookingType: 'own',
+  b2bPartnerName: '',
+  b2bPartnerPhone: '',
+  guestCollectAmount: 0,
+  guestCollectedAmount: 0,
   customerName: '', email: '', phone: '', emergencyContact: '', trip: '', departure: '',
   pickup: '', members: 1, boysCount: 0, girlsCount: 0, pricePerPerson: '', paid: 0, teamMember: '', travelStatus: 'Confirming',
   paymentStatus: 'Pending', notes: '', refundedAmount: 0,
@@ -51,8 +56,9 @@ export default function BookingFormDrawer({ open, onClose, onSaved, booking }) {
   const [activeTab, setActiveTab] = useState('customer'); // 'customer', 'trip', 'financials'
   const toast = useToast();
 
-  // Team members state
+  // Team members & B2B partners state
   const [teamMembers, setTeamMembers] = useState([]);
+  const [b2bPartners, setB2bPartners] = useState([]);
 
   // Trip & Pickup dropdowns — other = manual entry
   const [tripOther, setTripOther] = useState(false);
@@ -197,11 +203,14 @@ export default function BookingFormDrawer({ open, onClose, onSaved, booking }) {
     }
   }, [open, booking]);
 
-  // Fetch team members when modal opens
+  // Fetch team members & B2B partner suggestions when modal opens
   useEffect(() => {
     if (open) {
       userService.getUsers().then((users) => {
         setTeamMembers(users || []);
+      }).catch(() => { });
+      bookingService.getB2bPartners().then((partners) => {
+        setB2bPartners(partners || []);
       }).catch(() => { });
     }
   }, [open]);
@@ -213,13 +222,14 @@ export default function BookingFormDrawer({ open, onClose, onSaved, booking }) {
 
   const NON_NEGATIVE_FIELDS = new Set([
     'members', 'boysCount', 'girlsCount', 'pricePerPerson', 'paid',
+    'guestCollectAmount', 'guestCollectedAmount',
     'vendorHotelCost', 'vendorFlightCost', 'vendorTransportCost', 'vendorOtherCost',
   ]);
 
   const set = (key) => (e) => {
     let val = e.target.value;
     let negativeRejected = false;
-    if (key === 'phone' || key === 'emergencyContact') {
+    if (key === 'phone' || key === 'emergencyContact' || key === 'b2bPartnerPhone') {
       val = val.replace(/[^0-9+\-\s()]/g, '');
     } else if (NON_NEGATIVE_FIELDS.has(key)) {
       const strVal = String(val ?? '').trim();
@@ -313,7 +323,7 @@ export default function BookingFormDrawer({ open, onClose, onSaved, booking }) {
     setErrors(validationErrors);
     if (Object.keys(validationErrors).length > 0) {
       // Direct user to the first tab with an error
-      if (validationErrors.customerName || validationErrors.email || validationErrors.phone) {
+      if (validationErrors.customerName || validationErrors.email || validationErrors.phone || validationErrors.b2bPartnerName) {
         setActiveTab('customer');
       } else if (validationErrors.trip || validationErrors.departure || validationErrors.members || validationErrors.hotelsStay) {
         if (validationErrors.hotelsStay) setShowHotels(true);
@@ -360,11 +370,16 @@ export default function BookingFormDrawer({ open, onClose, onSaved, booking }) {
         girlsCount: Math.max(0, Number(form.girlsCount || 0)),
         pricePerPerson: Number(form.pricePerPerson),
         paid: Number(form.paid || 0),
+        bookingType: form.bookingType === 'b2b' ? 'b2b' : 'own',
+        b2bPartnerName: form.bookingType === 'b2b' ? String(form.b2bPartnerName || '').trim() : '',
+        b2bPartnerPhone: form.bookingType === 'b2b' ? String(form.b2bPartnerPhone || '').trim() : '',
+        guestCollectAmount: form.bookingType === 'b2b' ? Math.max(0, Number(form.guestCollectAmount || 0)) : 0,
+        guestCollectedAmount: form.bookingType === 'b2b' ? Math.max(0, Number(form.guestCollectedAmount || 0)) : 0,
         vendorHotelCost: Number(form.vendorHotelCost || 0),
         vendorFlightCost: Number(form.vendorFlightCost || 0),
         vendorTransportCost: Number(form.vendorTransportCost || 0),
         vendorOtherCost: Number(form.vendorOtherCost || 0),
-        sendConfirmation: Boolean(form.sendConfirmation),
+        sendConfirmation: form.bookingType === 'b2b' ? false : Boolean(form.sendConfirmation),
       };
       if (isEdit) {
         await bookingService.updateBooking(booking.bookingId, payload);
@@ -383,7 +398,7 @@ export default function BookingFormDrawer({ open, onClose, onSaved, booking }) {
   };
 
   // Helper validation status checks for Tab headers
-  const isCustomerTabValid = isValidPhone(form.phone);
+  const isCustomerTabValid = isValidPhone(form.phone) && (form.bookingType !== 'b2b' || Boolean(String(form.b2bPartnerName || '').trim()));
   const isTripTabValid = form.trip && form.departure && Number(form.members) >= 1;
   const isFinancialsTabValid = form.pricePerPerson !== '' && Number(form.pricePerPerson) >= 0;
 
@@ -471,6 +486,7 @@ export default function BookingFormDrawer({ open, onClose, onSaved, booking }) {
               isBookedOrBeyond={isBookedOrBeyond}
               canEditPhone={canEditPhone}
               isEdit={isEdit}
+              b2bPartners={b2bPartners}
             />
           )}
 

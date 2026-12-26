@@ -1,4 +1,5 @@
 const bookingService = require('../services/bookingService');
+const b2bPartnerService = require('../services/b2bPartnerService');
 const { withoutProtectedFields } = require('../utils/protectedFields');
 const { pageParams } = require('../utils/pagination');
 const auditService = require('../services/auditService');
@@ -8,9 +9,15 @@ const logger = require('../utils/logger').child({ module: 'bookingController' })
 const { shouldScopeToSelf } = require('../config/permissions');
 
 function extractBookingFilterQuery(req) {
-  const { status, trip, departureDate, departureFrom, departureTo, createdFrom, createdTo, search, sort } = req.query;
+  const {
+    status, trip, bookingType, b2bPartnerName,
+    departureDate, departureFrom, departureTo, createdFrom, createdTo, search, sort,
+  } = req.query;
   const teamMember = shouldScopeToSelf(req.user, 'bookings') ? req.user.name : req.query.teamMember;
-  return { status, trip, teamMember, departureDate, departureFrom, departureTo, createdFrom, createdTo, search, sort };
+  return {
+    status, trip, bookingType, b2bPartnerName, teamMember,
+    departureDate, departureFrom, departureTo, createdFrom, createdTo, search, sort,
+  };
 }
 
 async function list(req, res, next) {
@@ -137,6 +144,10 @@ const BOOKING_CSV_COLUMNS = [
   { key: 'travelStatus', header: 'Travel Status', value: (b) => b.travelStatus },
   { key: 'paymentStatus', header: 'Payment Status', value: (b) => b.paymentStatus },
   { key: 'teamMember', header: 'Assigned', value: (b) => b.teamMember || '' },
+  { key: 'bookingType', header: 'Booking Type', value: (b) => (b.bookingType === 'b2b' ? 'B2B' : 'Own') },
+  { key: 'b2bPartnerName', header: 'B2B Partner', value: (b) => b.b2bPartnerName || '' },
+  { key: 'guestCollectAmount', header: 'Guest Collect', value: (b) => Number(b.guestCollectAmount || 0) },
+  { key: 'guestCollectedAmount', header: 'Guest Collected', value: (b) => Number(b.guestCollectedAmount || 0) },
   { key: 'pickup', header: 'Pickup', value: (b) => b.pickup || b.pickupLocation || '' },
   { key: 'sharingType', header: 'Sharing', value: (b) => b.sharingType || 'Double' },
   { key: 'emergencyContact', header: 'Emergency Contact', value: (b) => b.emergencyContact || '' },
@@ -368,6 +379,71 @@ async function sendReminder(req, res, next) {
   }
 }
 
+async function listB2bPartners(req, res, next) {
+  try {
+    const partners = await b2bPartnerService.listPartners(req.user.tenantId);
+    res.json({ partners });
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function getB2bPartnerDetail(req, res, next) {
+  try {
+    const detail = await b2bPartnerService.getPartnerDetail(req.user.tenantId, req.params.partnerName);
+    res.json(detail);
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function recordB2bSettlement(req, res, next) {
+  try {
+    const { partnerName, direction, amount, method, reference, settledOn, notes } = req.body || {};
+    const settlement = await b2bPartnerService.recordSettlement(req.user.tenantId, {
+      partnerName,
+      direction,
+      amount,
+      method,
+      reference,
+      settledOn,
+      notes,
+      createdBy: req.user.name || req.user.email,
+    });
+    await auditService.logAction(req, 'RECORD_B2B_SETTLEMENT', { partnerName, direction, amount });
+    res.status(201).json({ settlement });
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function removeB2bSettlement(req, res, next) {
+  try {
+    await b2bPartnerService.removeSettlement(req.user.tenantId, req.params.settlementId);
+    await auditService.logAction(req, 'DELETE_B2B_SETTLEMENT', { settlementId: req.params.settlementId });
+    res.json({ message: 'Settlement entry removed.' });
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function updateGuestCollection(req, res, next) {
+  try {
+    const booking = await b2bPartnerService.updateGuestCollection(
+      req.user.tenantId,
+      req.params.id,
+      req.body?.amount
+    );
+    await auditService.logAction(req, 'UPDATE_B2B_GUEST_COLLECTION', {
+      bookingId: req.params.id,
+      amount: booking.guestCollectedAmount,
+    });
+    res.json({ booking });
+  } catch (err) {
+    next(err);
+  }
+}
+
 module.exports = {
   list,
   getOne,
@@ -383,4 +459,9 @@ module.exports = {
   getVoucherPdf,
   sendVoucher,
   sendReminder,
+  listB2bPartners,
+  getB2bPartnerDetail,
+  recordB2bSettlement,
+  removeB2bSettlement,
+  updateGuestCollection,
 };

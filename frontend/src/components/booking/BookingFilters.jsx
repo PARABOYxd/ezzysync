@@ -11,7 +11,8 @@ const TRAVEL_STATUSES = ['Confirming', 'Booked', 'Completed', 'Cancelled'];
 export default function BookingFilters({ filters, onChange, onExport }) {
   const [localSearch, setLocalSearch] = useState(filters.search || '');
   const [showFilters, setShowFilters] = useState(() => Boolean(
-    filters.trip || filters.teamMember || filters.departureFrom || filters.departureTo || filters.createdFrom || filters.createdTo
+    filters.trip || filters.teamMember || filters.bookingType || filters.b2bPartnerName ||
+    filters.departureFrom || filters.departureTo || filters.createdFrom || filters.createdTo
   ));
 
   const filtersRef = useRef(filters);
@@ -36,6 +37,8 @@ export default function BookingFilters({ filters, onChange, onExport }) {
 
   const activeCount = [
     Boolean(filters.status),
+    Boolean(filters.bookingType),
+    Boolean(filters.b2bPartnerName),
     Boolean(filters.trip),
     Boolean(filters.teamMember),
     Boolean(filters.departureFrom || filters.departureTo || filters.travelDateFrom || filters.travelDateTo),
@@ -49,6 +52,8 @@ export default function BookingFilters({ filters, onChange, onExport }) {
       ...filters,
       search: '',
       status: '',
+      bookingType: '',
+      b2bPartnerName: '',
       trip: '',
       teamMember: '',
       departureFrom: '',
@@ -187,6 +192,32 @@ export default function BookingFilters({ filters, onChange, onExport }) {
               placeholder="e.g. Bali, Dubai…"
               value={filters.trip || ''}
               onChange={set('trip')}
+            />
+          </div>
+
+          <div className="w-36">
+            <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wide mb-1">Booking Type</label>
+            <Select
+              className="w-full"
+              inputClassName="w-full h-8 text-xs py-0 bg-white dark:bg-zinc-800"
+              value={filters.bookingType || ''}
+              onChange={set('bookingType')}
+              options={[
+                { value: '', label: 'All (Own + B2B)' },
+                { value: 'own', label: 'Own Bookings' },
+                { value: 'b2b', label: 'B2B Partner' },
+              ]}
+            />
+          </div>
+
+          <div className="w-40">
+            <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wide mb-1">B2B Partner</label>
+            <Input
+              className="w-full"
+              inputClassName="w-full h-8 text-xs bg-white dark:bg-zinc-800"
+              placeholder="Partner name…"
+              value={filters.b2bPartnerName || ''}
+              onChange={set('b2bPartnerName')}
             />
           </div>
 

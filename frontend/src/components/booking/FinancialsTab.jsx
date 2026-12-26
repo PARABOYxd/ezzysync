@@ -190,18 +190,22 @@ export default function FinancialsTab({
     Number(form.vendorOtherCost || 0);
   const projectedProfit = totalAmount - totalCost;
   const isPositive = projectedProfit >= 0;
+  const isB2b = form.bookingType === 'b2b';
+  const collectTarget = Math.max(0, Number(form.guestCollectAmount || 0));
+  const collectedSoFar = Math.max(0, Number(form.guestCollectedAmount || 0));
+  const collectPending = Math.max(0, collectTarget - collectedSoFar);
 
   return (
     <div className="space-y-6 animate-[fadeIn_0.2s_ease-out]">
       <FormRow className="sm:grid-cols-3">
         <Input
-          label="Price Per Person (₹)"
+          label={isB2b ? 'B2B Price Per Person (₹)' : 'Price Per Person (₹)'}
           icon={IndianRupee}
           type="number"
           min={0}
           error={errors.pricePerPerson}
           required={['Booked', 'Completed', 'Refunded'].includes(form.travelStatus)}
-          hint="Cost per single traveler"
+          hint={isB2b ? 'B2B rate charged to vendor per traveler' : 'Cost per single traveler'}
           placeholder="e.g. 15000"
           value={form.pricePerPerson}
           onKeyDown={(e) => {
@@ -210,14 +214,14 @@ export default function FinancialsTab({
           onChange={set('pricePerPerson')}
         />
         <Input
-          label="Amount Paid (₹)"
+          label={isB2b ? 'Direct Paid by Partner (₹)' : 'Amount Paid (₹)'}
           icon={CreditCard}
           type="number"
           min={0}
           max={!isEdit && totalAmount > 0 ? totalAmount : undefined}
           error={errors.paid}
           disabled={isEdit}
-          hint={isEdit ? 'Log payments below to change this' : 'Advance payment received (up to total)'}
+          hint={isEdit ? 'Log payments below to change this' : (isB2b ? 'Direct transfer from partner (optional)' : 'Advance payment received (up to total)')}
           placeholder="e.g. 5000"
           value={form.paid}
           onKeyDown={(e) => {
@@ -228,14 +232,68 @@ export default function FinancialsTab({
         <Select
           label="Payment Status"
           required
-          hint="Invoice collection status"
+          hint={isB2b ? 'Direct B2B bill payment status' : 'Invoice collection status'}
           value={form.paymentStatus}
           onChange={set('paymentStatus')}
           options={PAYMENT_STATUSES}
         />
       </FormRow>
 
-      {showConfirmationCheckbox && (
+      {isB2b && (
+        <div className="rounded-xl border border-violet-200 dark:border-violet-900/50 bg-violet-50/50 dark:bg-violet-950/20 p-3.5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-xs font-bold text-violet-900 dark:text-violet-200">
+                Collect from Guest (On Behalf of {form.b2bPartnerName?.trim() || 'Partner'})
+              </p>
+              <p className="text-[11px] text-violet-700/80 dark:text-violet-300/80">
+                Cash your trip coordinator collects from the guest on trip. Tracked separately from B2B billing in the B2B Partners ledger.
+              </p>
+            </div>
+            {collectTarget > 0 && collectedSoFar < collectTarget && (
+              <button
+                type="button"
+                onClick={() => setForm((prev) => ({ ...prev, guestCollectedAmount: collectTarget }))}
+                className="px-2.5 py-1 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-[11px] font-bold transition shadow-xs"
+              >
+                Mark Full Collected (₹{collectTarget.toLocaleString('en-IN')})
+              </button>
+            )}
+          </div>
+          <FormRow>
+            <Input
+              label="Collect from Guest (₹)"
+              icon={IndianRupee}
+              type="number"
+              min={0}
+              error={errors.guestCollectAmount}
+              hint="Guest balance shared by partner (0 if fully prepaid to partner)"
+              placeholder="e.g. 8000"
+              value={form.guestCollectAmount ?? 0}
+              onKeyDown={(e) => {
+                if (e.key === '-' || e.key === 'e' || e.key === 'E') e.preventDefault();
+              }}
+              onChange={set('guestCollectAmount')}
+            />
+            <Input
+              label="Guest Cash Collected So Far (₹)"
+              icon={CreditCard}
+              type="number"
+              min={0}
+              error={errors.guestCollectedAmount}
+              hint={collectTarget > 0 ? `Remaining from guest: ₹${collectPending.toLocaleString('en-IN')}` : 'Cash received from guest'}
+              placeholder="0"
+              value={form.guestCollectedAmount ?? 0}
+              onKeyDown={(e) => {
+                if (e.key === '-' || e.key === 'e' || e.key === 'E') e.preventDefault();
+              }}
+              onChange={set('guestCollectedAmount')}
+            />
+          </FormRow>
+        </div>
+      )}
+
+      {!isB2b && showConfirmationCheckbox && (
         <label className="flex items-start gap-2.5 p-3 rounded-xl bg-slate-50 dark:bg-zinc-900/60 border border-slate-200 dark:border-zinc-800 cursor-pointer text-xs">
           <input
             type="checkbox"

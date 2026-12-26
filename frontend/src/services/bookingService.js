@@ -36,3 +36,18 @@ export const sendBookingReminder = (bookingId, payload) =>
  * ({ bookings: [...] }) and bare-array response shapes. */
 export const getBookingList = () => api.get('/bookings').then((r) => r.data.bookings || r.data || []);
 
+export const getB2bPartners = () =>
+  api.get('/bookings/b2b-partners').then((r) => r.data.partners || []);
+
+export const getB2bPartnerDetail = (partnerName) =>
+  api.get(`/bookings/b2b-partners/${encodeURIComponent(partnerName)}/details`).then((r) => r.data);
+
+export const recordB2bSettlement = (payload) =>
+  api.post('/bookings/b2b-partners/settlements', payload).then((r) => r.data.settlement);
+
+export const removeB2bSettlement = (settlementId) =>
+  api.delete(`/bookings/b2b-partners/settlements/${settlementId}`).then((r) => r.data);
+
+export const updateGuestCollection = (bookingId, amount) =>
+  api.post(`/bookings/${bookingId}/guest-collection`, { amount }).then((r) => r.data.booking);
+

@@ -55,9 +55,13 @@ function BatchCard({ b, onOpen, onEdit, onDelete, canEdit, canDelete }) {
           </div>
           <div className="min-w-0 pt-0.5">
             <h4 className="font-semibold text-[var(--text-primary)] text-[15px] leading-snug truncate">{b.tripName}</h4>
-            <div className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)] mt-1">
+            <div className="flex flex-wrap items-center gap-1.5 text-xs text-[var(--text-secondary)] mt-1">
               <Calendar size={12} strokeWidth={1.75} />
-              <span>{formatDate(b.departureDate)}</span>
+              <span>
+                {b.boardingEndDate && String(b.boardingEndDate).slice(0, 10) > String(b.departureDate || '').slice(0, 10)
+                  ? `${formatDate(b.departureDate)} – ${formatDate(b.boardingEndDate)}`
+                  : formatDate(b.departureDate)}
+              </span>
               {departure && (
                 <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wide ${CHIP_TONE[departure.tone]}`}>
                   {departure.text}
