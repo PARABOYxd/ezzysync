@@ -62,7 +62,11 @@ async function updateBatch(tenantId, batchId, updates) {
 }
 
 async function softDeleteBatch(tenantId, batchId) {
-  return updateBatch(tenantId, batchId, { deleted: true });
+  const updated = await updateBatch(tenantId, batchId, { deleted: true });
+  if (updated?.id) {
+    await batchRepository.clearDeletedBatchLinks(tenantId, updated.id);
+  }
+  return updated;
 }
 
 async function getBatchDetail(tenantId, batchId) {

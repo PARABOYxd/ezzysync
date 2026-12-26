@@ -16,6 +16,8 @@ import * as batchService from '../../services/batchService';
 import { useToast } from '../../hooks/useToast.jsx';
 import { useAuth } from '../../hooks/useAuth.jsx';
 import { buildUniqueTripNames, findMatchingTripTitle } from '../../utils/tripOptionMatcher';
+import { formatDate } from '../../utils/formatters';
+import { filterSelectableBatches, formatBatchDropdownLabel } from '../../utils/batchHelpers';
 
 const LEAD_SOURCES = ['Manual', 'Landing Page', 'Referral', 'Website', 'WhatsApp', 'Excel Import', 'Google Sheet', 'Meta Ads'];
 const LEAD_STAGES = ['New', 'Contacted', 'Qualified', 'Negotiating', 'Future Plan', 'Won', 'Lost'];
@@ -65,6 +67,9 @@ export default function LeadFormDrawer({ open, onClose, onSaved, onConvert, onOp
         const batchList = batchesRes.status === 'fulfilled' ? (batchesRes.value || []) : [];
         setItineraries(list);
         setBatches(batchList);
+        if (lead?.batchId && !batchList.some((x) => x.id === lead.batchId)) {
+          setForm((prev) => (prev.batchId === lead.batchId ? { ...prev, batchId: '' } : prev));
+        }
         const currentInterest = lead?.interest || savedDraft?.interest;
         if (currentInterest) {
           const allNames = buildUniqueTripNames(list, batchList);
@@ -105,12 +110,18 @@ export default function LeadFormDrawer({ open, onClose, onSaved, onConvert, onOp
     const b = batches.find((x) => x.id === bId);
     if (!b) return;
     setInterestOther(false);
-    setForm((prev) => ({
-      ...prev,
-      batchId: bId,
-      interest: b.tripName,
-      departureDate: b.departureDate ? b.departureDate.slice(0, 10) : prev.departureDate,
-    }));
+    const start = String(b.departureDate || '').slice(0, 10);
+    const end = String(b.boardingEndDate || start).slice(0, 10);
+    setForm((prev) => {
+      const curr = String(prev.departureDate || '').slice(0, 10);
+      const nextDeparture = curr && start && curr >= start && curr <= end ? curr : (start || prev.departureDate);
+      return {
+        ...prev,
+        batchId: bId,
+        interest: b.tripName,
+        departureDate: nextDeparture,
+      };
+    });
     if (errors.interest) setErrors((prev) => ({ ...prev, interest: '' }));
   };
 
@@ -289,7 +300,7 @@ export default function LeadFormDrawer({ open, onClose, onSaved, onConvert, onOp
           <div className="w-full space-y-1.5">
             <Select
               label="Trip Name"
-              disabled={!!form.batchId}
+              disabled={batches.some((x) => x.id === form.batchId)}
               value={interestOther ? '__other__' : (form.interest || '')}
               onChange={(e) => {
                 const val = e.target.value;
@@ -310,13 +321,13 @@ export default function LeadFormDrawer({ open, onClose, onSaved, onConvert, onOp
             {interestOther && (
               <Input
                 icon={MapPin}
-                disabled={!!form.batchId}
+                disabled={batches.some((x) => x.id === form.batchId)}
                 placeholder="e.g. Bali Honeymoon Package"
                 value={form.interest}
                 onChange={set('interest')}
               />
             )}
-            {!!form.batchId && (
+            {batches.some((x) => x.id === form.batchId) && (
               <p className="text-[10px] text-slate-400">Locked to the linked batch's itinerary.</p>
             )}
           </div>
@@ -328,7 +339,10 @@ export default function LeadFormDrawer({ open, onClose, onSaved, onConvert, onOp
             onChange={handleBatchChange}
             options={[
               { value: '', label: 'Select batch' },
-              ...batches.map((b) => ({ value: b.id, label: `${b.name} (${b.confirmedSeats}/${b.totalCapacity} filled)` }))
+              ...filterSelectableBatches(batches, form.batchId).map((b) => ({
+                value: b.id,
+                label: formatBatchDropdownLabel(b, formatDate),
+              })),
             ]}
           />
         </FormRow>

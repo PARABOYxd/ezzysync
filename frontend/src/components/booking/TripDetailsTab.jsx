@@ -9,6 +9,7 @@ import FormRow from '../ui/FormRow.jsx';
 import RoomAvailabilityStrip from '../hotel/RoomAvailabilityStrip.jsx';
 import { MEAL_PLAN_OPTIONS, nextDayIso } from '../../services/hotelService';
 import { formatDate } from '../../utils/formatters';
+import { filterSelectableBatches, formatBatchDropdownLabel } from '../../utils/batchHelpers';
 import { quotationRef } from '../../utils/quotationRef';
 import { SHARING_TYPE_OPTIONS } from '../../utils/invoiceTemplates';
 import {
@@ -78,7 +79,8 @@ export default function TripDetailsTab({
     setErrors((prev) => ({ ...prev, trip: '', departure: '' }));
   };
 
-  const selectedBatch = batches.find((x) => x.id === form.batchId) || null;
+  const selectableBatches = filterSelectableBatches(batches, form.batchId);
+  const selectedBatch = batches.find((x) => x.id === form.batchId && !x.deleted) || null;
   const batchStartIso = String(selectedBatch?.departureDate || '').slice(0, 10);
   const batchEndIso = String(selectedBatch?.boardingEndDate || batchStartIso).slice(0, 10);
   const isMultiDateBatch = Boolean(selectedBatch && batchEndIso && batchStartIso && batchEndIso > batchStartIso);
@@ -208,17 +210,10 @@ export default function TripDetailsTab({
             onChange={handleBatchChange}
             options={[
               { value: '', label: 'Select batch' },
-              ...batches.map((b) => {
-                const start = String(b.departureDate || '').slice(0, 10);
-                const end = String(b.boardingEndDate || '').slice(0, 10);
-                const dateLabel = end && end > start
-                  ? `${formatDate(start)} – ${formatDate(end)}`
-                  : formatDate(start);
-                return {
-                  value: b.id,
-                  label: `${b.name} · ${dateLabel} (${b.confirmedSeats}/${b.totalCapacity} filled)`,
-                };
-              }),
+              ...selectableBatches.map((b) => ({
+                value: b.id,
+                label: formatBatchDropdownLabel(b, formatDate),
+              })),
             ]}
           />
         </div>
@@ -230,7 +225,7 @@ export default function TripDetailsTab({
           <Select
             label="Trip Name"
             required={isBookedOrBeyond}
-            disabled={!!form.batchId}
+            disabled={Boolean(selectedBatch)}
             value={tripOther ? '__other__' : (matchedTripTitle || form.trip || '')}
             error={errors.trip && !tripOther ? errors.trip : ''}
             onChange={(e) => {
@@ -267,7 +262,7 @@ export default function TripDetailsTab({
           {tripOther && (
             <Input
               icon={MapPin}
-              disabled={!!form.batchId}
+              disabled={Boolean(selectedBatch)}
               error={errors.trip}
               placeholder="e.g. Himachal Valley Luxury Tour"
               value={form.trip}
@@ -277,7 +272,7 @@ export default function TripDetailsTab({
           {errors.trip && !tripOther && (
             <p className="text-xs text-red-500 mt-0.5">{errors.trip}</p>
           )}
-          {!!form.batchId && (
+          {Boolean(selectedBatch) && (
             <p className="text-[10px] text-slate-400">Locked to the linked batch's itinerary. Unlink the batch above to edit.</p>
           )}
         </div>
@@ -403,13 +398,13 @@ export default function TripDetailsTab({
           type="date"
           min={isMultiDateBatch ? batchStartIso : new Date().toISOString().split('T')[0]}
           max={isMultiDateBatch ? batchEndIso : undefined}
-          disabled={!!form.batchId && !isMultiDateBatch}
+          disabled={Boolean(selectedBatch) && !isMultiDateBatch}
           error={errors.departure}
           required={isBookedOrBeyond}
           hint={
             isMultiDateBatch
               ? `Allowed boarding: ${formatDate(batchStartIso)} – ${formatDate(batchEndIso)}`
-              : form.batchId
+              : selectedBatch
                 ? "Locked to the linked batch's departure date"
                 : 'Travel starting date'
           }

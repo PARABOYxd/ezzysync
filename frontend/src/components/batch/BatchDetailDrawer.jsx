@@ -11,6 +11,7 @@ import * as quotationService from '../../services/quotationService';
 import { useToast } from '../../hooks/useToast.jsx';
 import { useConfirm } from '../../hooks/useConfirm.jsx';
 import { formatCurrency, formatDate } from '../../utils/formatters';
+import { getCustomBatchLabel } from '../../utils/batchHelpers';
 import { Link2, Unlink, Users, MapPin, Calendar, ExternalLink, Wallet, Hourglass, Target, Download, Send, TrendingUp, CheckCircle2, Loader2 } from 'lucide-react';
 
 function initials(name = '') {
@@ -223,12 +224,13 @@ export default function BatchDetailDrawer({ open, onClose, batchId, onChanged })
   const hasMultiBoarding = Boolean(
     batch?.boardingEndDate && String(batch.boardingEndDate).slice(0, 10) > String(batch.departureDate || '').slice(0, 10)
   );
+  const customLabel = getCustomBatchLabel(batch);
   const boardingRangeLabel = hasMultiBoarding
     ? `${formatDate(batch.departureDate)} – ${formatDate(batch.boardingEndDate)}`
     : formatDate(batch?.departureDate);
 
   return (
-    <Drawer open={open} onClose={onClose} title={batch?.tripName || 'Tour Batch'}>
+    <Drawer open={open} onClose={onClose} title={customLabel ? `${batch.tripName} · ${customLabel}` : (batch?.tripName || 'Tour Batch')}>
       {loading || !batch ? (
         <div className="space-y-4" aria-busy="true" aria-label="Loading batch details">
           <div className="skeleton h-20 rounded-2xl" />

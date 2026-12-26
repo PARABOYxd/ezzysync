@@ -116,6 +116,14 @@ describe('B2B Bookings & Multi-Date Boarding Group Batches', () => {
       await batchService.unlinkBooking(tenant.tenantId, rishikeshBooking.bookingId);
       const detailBAfterUnlink = await batchService.getBatchDetail(tenant.tenantId, batchB.batch_id);
       expect(detailBAfterUnlink.suggestedBookings.map((b) => b.bookingId)).toContain(rishikeshBooking.bookingId);
+
+      // Deleting a batch clears batchId on linked bookings/leads while keeping trip & departure intact
+      await batchService.linkBooking(tenant.tenantId, batchB.batch_id, rishikeshBooking.bookingId);
+      await batchService.softDeleteBatch(tenant.tenantId, batchB.batch_id);
+      const afterDeleteBooking = await bookingService.getBookingById(tenant.tenantId, rishikeshBooking.bookingId);
+      expect(afterDeleteBooking.batchId).toBeNull();
+      expect(afterDeleteBooking.trip).toBe('Chopta Tungnath');
+      expect(afterDeleteBooking.departure).toBe('2026-12-27');
     });
 
     it('keeps lead inside boarding window on link/convert and excludes already-linked leads from other batches', async () => {

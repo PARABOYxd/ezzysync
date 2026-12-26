@@ -6,13 +6,14 @@ import Button from '../ui/Button.jsx';
 import * as batchService from '../../services/batchService';
 import * as quotationService from '../../services/quotationService';
 import { useToast } from '../../hooks/useToast.jsx';
-import { MapPin, Calendar, Users, ClipboardList, Loader2 } from 'lucide-react';
+import { MapPin, Calendar, Users, ClipboardList, Loader2, Tag } from 'lucide-react';
+import { getCustomBatchLabel } from '../../utils/batchHelpers';
 
 const OTHER = '__other__';
 const FIELD_H = 'h-11 rounded-xl';
 
 const emptyForm = {
-  departureDate: '', boardingEndDate: '', totalCapacity: '', selectedItinerary: '', manualTripName: '',
+  customName: '', departureDate: '', boardingEndDate: '', totalCapacity: '', selectedItinerary: '', manualTripName: '',
 };
 
 function SectionLabel({ children }) {
@@ -32,6 +33,7 @@ export default function BatchFormModal({ open, onClose, onSaved, batch }) {
     if (open) {
       if (batch) {
         setForm({
+          customName: getCustomBatchLabel(batch),
           departureDate: batch.departureDate?.slice(0, 10) || '',
           boardingEndDate: batch.boardingEndDate?.slice(0, 10) || '',
           totalCapacity: batch.totalCapacity,
@@ -79,9 +81,10 @@ export default function BatchFormModal({ open, onClose, onSaved, batch }) {
 
     const isOther = form.selectedItinerary === OTHER;
     const tripName = isOther ? form.manualTripName.trim() : (selectedQuotation?.tripName || '');
+    const customLabel = String(form.customName || '').trim();
 
     const payload = {
-      name: `${tripName} - ${form.departureDate}`,
+      name: customLabel || `${tripName} - ${form.departureDate}`,
       tripName,
       departureDate: form.departureDate,
       boardingEndDate: form.boardingEndDate || null,
@@ -122,6 +125,15 @@ export default function BatchFormModal({ open, onClose, onSaved, batch }) {
         <div className="flex-1 space-y-6">
           <div className="space-y-4">
             <SectionLabel>Schedule &amp; capacity</SectionLabel>
+            <Input
+              label="Batch Name / Label (Optional)"
+              icon={Tag}
+              hint="Helpful when creating 2+ batches for the same trip & date (leave blank for auto)"
+              placeholder="e.g. Delhi Bus 1, Group B"
+              value={form.customName}
+              onChange={set('customName')}
+              inputClassName={FIELD_H}
+            />
             <Input
               label="Departure Date"
               icon={Calendar}

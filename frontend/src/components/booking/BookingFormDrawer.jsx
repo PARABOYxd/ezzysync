@@ -97,6 +97,11 @@ export default function BookingFormDrawer({ open, onClose, onSaved, booking }) {
       setQuotations(quoteList);
       setBatches(batchList);
 
+      // Clear stale batchId if the previously linked group batch was deleted
+      if (booking?.batchId && !batchList.some((x) => x.id === booking.batchId)) {
+        setForm((prev) => (prev.batchId === booking.batchId ? { ...prev, batchId: '' } : prev));
+      }
+
       // If editing, prefer the stored quotation reference over a name match;
       // otherwise match case-insensitively across quotations + batches so valid
       // trips stay selected in the dropdown instead of falling into "Other".
@@ -139,7 +144,7 @@ export default function BookingFormDrawer({ open, onClose, onSaved, booking }) {
     }
 
     return () => { alive = false; };
-  }, [open, user?.role, booking?.bookingId, booking?.trip, booking?.pickup, booking?.sourceQuotationId]);
+  }, [open, user?.role, booking?.bookingId, booking?.batchId, booking?.trip, booking?.pickup, booking?.sourceQuotationId]);
 
   useEffect(() => {
     if (open) {
