@@ -31,8 +31,18 @@ import { useMobileViewport } from '../hooks/useMobileViewport.js';
 
 // Messages per page. Polls fetch only this newest page; older ones load on demand.
 const PAGE_SIZE = 50;
-// Chats per inbox page; capped at backend max (200) per batch increment.
+// Chats per inbox page; scrolling/Load More appends subsequent offsets beyond 100/200+.
 const CHAT_PAGE_SIZE = 100;
+const DEFAULT_CHAT_FILTERS = {
+  filter: 'all',
+  focusNoTrip: false,
+  focusNoDate: false,
+  focusSoon: false,
+  focusPast: false,
+  agentFilter: '',
+};
+const buildChatFilterKey = (search = '', f = DEFAULT_CHAT_FILTERS) =>
+  `${search || ''}||${f.filter || 'all'}||${Boolean(f.focusNoTrip)}||${Boolean(f.focusNoDate)}||${Boolean(f.focusSoon)}||${Boolean(f.focusPast)}||${f.agentFilter || ''}`;
 // Realtime WebSocket events handle instant messages, delivery ticks, and typing;
 // polling serves purely as a lightweight background sync fallback.
 const POLL_MS = 10000;
@@ -121,9 +131,16 @@ export default function WhatsAppChat() {
     refreshOverview();
   }, []);
   const [chats, setChats] = useState([]);
+  const chatsRef = useRef([]);
+  const [chatCounts, setChatCounts] = useState(null);
   const [hasMoreChats, setHasMoreChats] = useState(false);
+  const hasMoreChatsRef = useRef(false);
   const [loadingMoreChats, setLoadingMoreChats] = useState(false);
-  const chatLimitRef = React.useRef(CHAT_PAGE_SIZE);
+  const loadingMoreRef = useRef(false);
+  const [loadingChatList, setLoadingChatList] = useState(false);
+  const [chatFilters, setChatFilters] = useState(DEFAULT_CHAT_FILTERS);
+  const chatFiltersRef = useRef(DEFAULT_CHAT_FILTERS);
+  const searchDebounceRef = useRef(null);
   const [selectedChat, setSelectedChat] = useState(null);
   const [messages, setMessages] = useState([]);
   const [loadingThread, setLoadingThread] = useState(false);
@@ -281,6 +298,7 @@ export default function WhatsAppChat() {
       window.removeEventListener('resize', syncBreakpoints);
       Object.values(customerTypingTimersRef.current).forEach((t) => clearTimeout(t));
       customerTypingTimersRef.current = {};
+      if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
     };
   }, []);
 
@@ -458,32 +476,97 @@ export default function WhatsAppChat() {
     }
   };
 
-  const loadChats = async (limitOverride = null) => {
-    const search = searchQueryRef.current;
+  const applyChatsState = (updaterOrList) => {
+    setChats((prev) => {
+      const next = typeof updaterOrList === 'function' ? updaterOrList(prev) : updaterOrList;
+      chatsRef.current = next;
+      return next;
+    });
+  };
+
+  const applyHasMore = (flag) => {
+    const boolFlag = Boolean(flag);
+    hasMoreChatsRef.current = boolFlag;
+    setHasMoreChats(boolFlag);
+  };
+
+  const loadChats = async ({ replace = false, searchOverride, filtersOverride } = {}) => {
+    const search = searchOverride !== undefined ? searchOverride : searchQueryRef.current;
+    const filters = filtersOverride || chatFiltersRef.current;
+    const reqKey = buildChatFilterKey(search, filters);
     const reqNo = ++chatListReqRef.current.sent;
+    if (replace) setLoadingChatList(true);
     try {
-      const limit = limitOverride ?? chatLimitRef.current;
-      const data = await whatsappWebService.listChats({ search, limit });
-      // A slower answer, for an older search or an older refresh, must not replace this one.
-      if (search !== searchQueryRef.current || reqNo < chatListReqRef.current.shown) return;
+      const data = await whatsappWebService.listChats({
+        search,
+        ...filters,
+        limit: CHAT_PAGE_SIZE,
+        offset: 0,
+        includeCounts: true,
+      });
+      // A slower answer for an older search/filter/refresh must not replace this one.
+      const activeKey = buildChatFilterKey(searchQueryRef.current, chatFiltersRef.current);
+      if (reqKey !== activeKey || reqNo < chatListReqRef.current.shown) return;
       chatListReqRef.current.shown = reqNo;
-      setChats(data.chats || []);
-      setHasMoreChats(Boolean(data.hasMore));
+      if (data.counts) setChatCounts(data.counts);
+
+      const incoming = data.chats || [];
+      const incomingHasMore = Boolean(data.hasMore);
+      if (replace || !incomingHasMore || chatsRef.current.length <= CHAT_PAGE_SIZE) {
+        applyChatsState(incoming);
+        applyHasMore(incomingHasMore);
+      } else {
+        // Keep scrolled chats beyond the first page intact while refreshing page 1 + counts.
+        applyChatsState((prev) => {
+          const headIds = new Set(incoming.map((c) => c.id));
+          return [...incoming, ...prev.filter((c) => !headIds.has(c.id))];
+        });
+      }
     } catch {
       // ignore - the poller will retry
+    } finally {
+      if (replace) setLoadingChatList(false);
     }
   };
 
   const handleLoadMoreChats = async () => {
-    if (loadingMoreChats) return;
+    if (loadingMoreRef.current || !hasMoreChatsRef.current) return;
+    loadingMoreRef.current = true;
     setLoadingMoreChats(true);
+    const search = searchQueryRef.current;
+    const filters = chatFiltersRef.current;
+    const startKey = buildChatFilterKey(search, filters);
+    const offset = chatsRef.current.length;
     try {
-      const nextLimit = Math.min(chatLimitRef.current + CHAT_PAGE_SIZE, 200);
-      chatLimitRef.current = nextLimit;
-      await loadChats(nextLimit);
+      const data = await whatsappWebService.listChats({
+        search,
+        ...filters,
+        limit: CHAT_PAGE_SIZE,
+        offset,
+        includeCounts: false,
+      });
+      const activeKey = buildChatFilterKey(searchQueryRef.current, chatFiltersRef.current);
+      if (startKey !== activeKey) return;
+      const batch = data.chats || [];
+      applyChatsState((prev) => {
+        const seen = new Set(prev.map((c) => c.id));
+        const appended = batch.filter((c) => !seen.has(c.id));
+        return appended.length ? [...prev, ...appended] : prev;
+      });
+      applyHasMore(Boolean(data.hasMore));
+    } catch {
+      // ignore - user can scroll/click again
     } finally {
+      loadingMoreRef.current = false;
       setLoadingMoreChats(false);
     }
+  };
+
+  const handleFiltersChange = (nextFilters) => {
+    chatFiltersRef.current = nextFilters;
+    setChatFilters(nextFilters);
+    applyHasMore(false);
+    loadChats({ replace: true, filtersOverride: nextFilters });
   };
 
   // Fetched the first time a closed window is seen, not on every page load -
@@ -565,7 +648,7 @@ export default function WhatsAppChat() {
         setHasMoreMessages(false);
         setLoadingThread(true);
       }
-      setChats((prev) => prev.map((c) => (c.id === chatId ? { ...c, unread_count: 0 } : c)));
+      applyChatsState((prev) => prev.map((c) => (c.id === chatId ? { ...c, unread_count: 0 } : c)));
       setMobileView('chat');
     }
 
@@ -881,7 +964,8 @@ export default function WhatsAppChat() {
     const nextUnread = chat.unread_count > 0 ? 0 : 1;
     try {
       await whatsappWebService.markChatUnread(chat.id, nextUnread);
-      setChats((prev) => prev.map((c) => (c.id === chat.id ? { ...c, unread_count: nextUnread } : c)));
+      applyChatsState((prev) => prev.map((c) => (c.id === chat.id ? { ...c, unread_count: nextUnread } : c)));
+      loadChats();
     } catch {
       toast.error('Could not update unread status.');
     }
@@ -1041,7 +1125,7 @@ export default function WhatsAppChat() {
       const res = await whatsappWebService.createLeadFromChat(chatId);
       if (res?.chat) {
         setSelectedChat(res.chat);
-        setChats((prev) => prev.map((c) => (c.id === res.chat.id ? { ...c, ...res.chat } : c)));
+        applyChatsState((prev) => prev.map((c) => (c.id === res.chat.id ? { ...c, ...res.chat } : c)));
       }
       toast.success('CRM Lead created and linked successfully!');
       await loadChats();
@@ -1323,11 +1407,11 @@ export default function WhatsAppChat() {
       setStartChatModal(false);
       setSearchQuery('');
       if (res?.chatId) {
-        await loadChats();
+        await loadChats({ replace: true, searchOverride: '' });
         await loadChatMessages(res.chatId);
       } else if (res?.draftChat) {
         applyDraftSelection(res.draftChat, res.window);
-        loadChats(); // the search was cleared, so bring the full list back
+        loadChats({ replace: true, searchOverride: '' }); // the search was cleared, so bring the full list back
       }
     } catch (err) {
       toast.error(err.response?.data?.message || 'Could not start new chat. Make sure WhatsApp is connected.');
@@ -1360,7 +1444,8 @@ export default function WhatsAppChat() {
     try {
       const deletedId = deleteTarget.id;
       await whatsappWebService.deleteChat(deletedId);
-      setChats((prev) => prev.filter((c) => c.id !== deletedId));
+      applyChatsState((prev) => prev.filter((c) => c.id !== deletedId));
+      loadChats();
       if (selectedChatRef.current?.id === deletedId) {
         setSelectedChat(null);
         setMessages([]);
@@ -1489,8 +1574,14 @@ export default function WhatsAppChat() {
             searchQuery={searchQuery}
             onSearchChange={(value) => {
               setSearchQuery(value);
-              chatLimitRef.current = CHAT_PAGE_SIZE;
-              loadChats(CHAT_PAGE_SIZE);
+              if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+              if (!value) {
+                loadChats({ replace: true, searchOverride: '' });
+              } else {
+                searchDebounceRef.current = setTimeout(() => {
+                  loadChats({ replace: true, searchOverride: value });
+                }, 180);
+              }
             }}
             sessionStatus={session.status}
             cloudApiConfigured={cloudApiConfigured}
@@ -1509,11 +1600,15 @@ export default function WhatsAppChat() {
             currentUserName={user?.name || ''}
             isAdmin={user?.role !== 'TEAM_MEMBER'}
             teamUsers={teamUsers || []}
-            hasMore={hasMoreChats && chats.length < 200}
+            hasMore={hasMoreChats}
             loadingMore={loadingMoreChats}
             onLoadMore={handleLoadMoreChats}
             onTogglePinChat={handleTogglePinChat}
             onToggleUnreadChat={handleToggleUnreadChat}
+            serverCounts={chatCounts}
+            activeFilters={chatFilters}
+            onFiltersChange={handleFiltersChange}
+            loadingList={loadingChatList}
           />
         </div>
 

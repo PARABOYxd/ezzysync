@@ -113,18 +113,43 @@ async function setIgnoreSavedContacts(req, res, next) {
 
 async function listChats(req, res, next) {
   try {
-    const { search } = req.query;
+    const {
+      search,
+      filter = 'all',
+      focusNoTrip,
+      focusNoDate,
+      focusSoon,
+      focusPast,
+      agentFilter = '',
+      includeCounts,
+    } = req.query;
     const rawLimit = Number.parseInt(req.query.limit, 10);
     const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(rawLimit, 1), 200) : 100;
     const rawOffset = Number.parseInt(req.query.offset, 10);
     const offset = Number.isFinite(rawOffset) ? Math.max(rawOffset, 0) : 0;
+    const shouldIncludeCounts = includeCounts !== 'false' && includeCounts !== '0';
 
-    const rows = await whatsappWebRepository.listChats(req.user.tenantId, search, req.user, {
+    const listPromise = whatsappWebRepository.listChats(req.user.tenantId, search, req.user, {
       limit: limit + 1,
       offset,
+      filter,
+      focusNoTrip: focusNoTrip === 'true' || focusNoTrip === '1',
+      focusNoDate: focusNoDate === 'true' || focusNoDate === '1',
+      focusSoon: focusSoon === 'true' || focusSoon === '1',
+      focusPast: focusPast === 'true' || focusPast === '1',
+      agentFilter,
     });
+    const countsPromise = shouldIncludeCounts
+      ? whatsappWebRepository.getChatCounts(req.user.tenantId, search, req.user)
+      : Promise.resolve(null);
+
+    const [rows, counts] = await Promise.all([listPromise, countsPromise]);
     const hasMore = rows.length > limit;
-    res.json({ chats: rows.slice(0, limit), hasMore });
+    res.json({
+      chats: rows.slice(0, limit),
+      hasMore,
+      ...(counts ? { counts } : {}),
+    });
   } catch (err) {
     next(err);
   }

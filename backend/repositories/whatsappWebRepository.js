@@ -1,6 +1,11 @@
 const { query } = require('../config/db');
 const { escapeLike, canonicalPhone } = require('../utils/sqlSearch');
 const { isRealContactName } = require('../utils/contactName');
+const {
+  getCachedCounts,
+  setCachedCounts,
+  invalidateTenantChatCounts,
+} = require('../services/whatsappChatCountsCache');
 
 /**
  * Every database statement for the WhatsApp Web (Baileys) feature.
@@ -250,13 +255,14 @@ async function createChat(tenantId, { phone, jid, customerName = '', pushName = 
      RETURNING *`,
     [tenantId, phone, jid, customerName || '', leadId, lastMessage, aiEnabled, transport, openedByUs, pushName || '', bookingId || null, assignedTo || '']
   );
+  invalidateTenantChatCounts(tenantId);
   return rows[0];
 }
 
 /** An inbound message: bumps unread, refreshes the routable jid, and restarts
  * the customer service window. */
 async function recordInboundOnChat(chatId, { lastMessage, pushName, jid }) {
-  await query(
+  const { rows } = await query(
     `UPDATE whatsapp_chats
      SET last_message = $1,
          last_message_timestamp = now(),
@@ -274,9 +280,11 @@ async function recordInboundOnChat(chatId, { lastMessage, pushName, jid }) {
          -- header showed the QR number happily connected.
          transport = 'web',
          updated_at = now()
-     WHERE id = $3`,
+     WHERE id = $3
+     RETURNING tenant_id`,
     [lastMessage, pushName || '', chatId, jid]
   );
+  if (rows[0]?.tenant_id) invalidateTenantChatCounts(rows[0].tenant_id);
 }
 
 // A contact marked Not a Lead never gets an automatic message. Same key as
@@ -328,6 +336,7 @@ async function setAiEnabledForAllChats(tenantId, enabled) {
        AND (NOT $2::boolean OR (COALESCE(c.opted_out, FALSE) = FALSE AND ${NOT_A_NON_LEAD}))`,
     [tenantId, Boolean(enabled)]
   );
+  if (rowCount > 0) invalidateTenantChatCounts(tenantId);
   return rowCount;
 }
 
@@ -347,10 +356,11 @@ async function countChatsByAiState(tenantId) {
 
 /** An AI reply: the chat's own AI flag is untouched. */
 async function recordAiReplyOnChat(chatId, lastMessage) {
-  await query(
-    `UPDATE whatsapp_chats SET last_message = $1, last_message_timestamp = now(), updated_at = now() WHERE id = $2`,
+  const { rows } = await query(
+    `UPDATE whatsapp_chats SET last_message = $1, last_message_timestamp = now(), updated_at = now() WHERE id = $2 RETURNING tenant_id`,
     [lastMessage, chatId]
   );
+  if (rows[0]?.tenant_id) invalidateTenantChatCounts(rows[0].tenant_id);
 }
 
 /**
@@ -358,22 +368,26 @@ async function recordAiReplyOnChat(chatId, lastMessage) {
  * autopilot stands down and any escalation is considered handled.
  */
 async function recordHumanReplyOnChat(chatId, lastMessage) {
-  await query(
+  const { rows } = await query(
     `UPDATE whatsapp_chats
      SET last_message = $1, last_message_timestamp = now(), unread_count = 0,
          ai_enabled = FALSE, needs_human = FALSE, handoff_reason = NULL, updated_at = now()
-     WHERE id = $2`,
+     WHERE id = $2
+     RETURNING tenant_id`,
     [lastMessage, chatId]
   );
+  if (rows[0]?.tenant_id) invalidateTenantChatCounts(rows[0].tenant_id);
 }
 
 async function flagChatForHuman(chatId, reason) {
-  await query(
+  const { rows } = await query(
     `UPDATE whatsapp_chats
      SET ai_enabled = FALSE, needs_human = TRUE, handoff_reason = $2, updated_at = now()
-     WHERE id = $1`,
+     WHERE id = $1
+     RETURNING tenant_id`,
     [chatId, reason]
   );
+  if (rows[0]?.tenant_id) invalidateTenantChatCounts(rows[0].tenant_id);
 }
 
 async function setChatAiEnabled(tenantId, chatId, enabled) {
@@ -386,6 +400,7 @@ async function setChatAiEnabled(tenantId, chatId, enabled) {
      WHERE id = $2 AND tenant_id = $3`,
     [Boolean(enabled), chatId, tenantId]
   );
+  invalidateTenantChatCounts(tenantId);
 }
 
 async function clearUnread(tenantId, chatId) {
@@ -393,6 +408,7 @@ async function clearUnread(tenantId, chatId) {
     `UPDATE whatsapp_chats SET unread_count = 0, updated_at = now() WHERE id = $1 AND tenant_id = $2`,
     [chatId, tenantId]
   );
+  invalidateTenantChatCounts(tenantId);
 }
 
 async function setChatUnread(tenantId, chatId, unreadCount = 1) {
@@ -401,6 +417,7 @@ async function setChatUnread(tenantId, chatId, unreadCount = 1) {
     `UPDATE whatsapp_chats SET unread_count = $3, updated_at = now() WHERE id = $1 AND tenant_id = $2 RETURNING *`,
     [chatId, tenantId, safeCount]
   );
+  if (rows[0]) invalidateTenantChatCounts(tenantId);
   return rows[0] || null;
 }
 
@@ -415,6 +432,7 @@ async function setChatPinned(tenantId, chatId, pinned = true) {
      RETURNING *`,
     [chatId, tenantId, flag]
   );
+  if (rows[0]) invalidateTenantChatCounts(tenantId);
   return rows[0] || null;
 }
 
@@ -439,8 +457,170 @@ async function setChatPinned(tenantId, chatId, pinned = true) {
  */
 const { shouldScopeToSelf } = require('../config/permissions');
 
-async function listChats(tenantId, search, user = null, { limit = 100, offset = 0 } = {}) {
-  let sql = `
+const CHAT_LIST_FROM_SQL = `
+  FROM whatsapp_chats c
+  LEFT JOIN whatsapp_saved_contacts sc ON sc.tenant_id = c.tenant_id AND sc.phone_key = c.phone_key
+  LEFT JOIN whatsapp_non_leads nl ON nl.tenant_id = c.tenant_id AND nl.phone_key = c.phone_key
+  LEFT JOIN leads l ON l.id = c.lead_id AND l.deleted = FALSE
+  LEFT JOIN lead_transfers lt ON lt.tenant_id = c.tenant_id AND lt.lead_uuid = l.id AND lt.status = 'pending'
+  LEFT JOIN LATERAL (
+    SELECT m.direction AS last_message_direction
+      FROM whatsapp_messages m
+     WHERE m.tenant_id = c.tenant_id AND m.chat_id = c.id AND m.deleted_at IS NULL
+     ORDER BY m.message_timestamp DESC, m.seq DESC
+     LIMIT 1
+  ) lm ON TRUE
+  LEFT JOIN LATERAL (
+    SELECT b1.*
+      FROM bookings b1
+     WHERE b1.tenant_id = c.tenant_id
+       AND b1.deleted = FALSE
+       AND (
+         b1.id = c.booking_id
+         OR (l.converted_booking_id IS NOT NULL AND l.converted_booking_id <> '' AND b1.booking_id = l.converted_booking_id)
+         OR (c.phone_key IS NOT NULL AND length(c.phone_key) >= 7 AND RIGHT(regexp_replace(b1.phone, '[^0-9]', '', 'g'), 10) = c.phone_key)
+       )
+     ORDER BY
+       (b1.id = c.booking_id) DESC NULLS LAST,
+       (l.converted_booking_id IS NOT NULL AND b1.booking_id = l.converted_booking_id) DESC,
+       b1.booking_timestamp DESC
+     LIMIT 1
+  ) b ON TRUE
+  -- The next *open* follow-up for this person. leads.next_follow_up_date is
+  -- not cleared when a task is marked done, so it would keep saying
+  -- "overdue" after the agent had already called.
+  LEFT JOIN LATERAL (
+    SELECT f.id, f.next_follow_up_date, f.note, f.activity_type,
+           CASE
+             WHEN f.booking_id IS NOT NULL THEN 'booking'
+             WHEN f.lead_id IS NOT NULL THEN 'lead'
+             ELSE 'chat'
+           END AS source_type
+      FROM follow_up_logs f
+     WHERE f.tenant_id = c.tenant_id AND f.status = 'pending' AND f.next_follow_up_date IS NOT NULL
+       AND (f.lead_id = c.lead_id OR f.booking_id = COALESCE(c.booking_id, b.id) OR f.chat_id = c.id)
+     ORDER BY f.next_follow_up_date ASC, f.created_at DESC
+     LIMIT 1
+  ) nf ON TRUE
+`;
+
+const OWNER_EXPR = `COALESCE(NULLIF(TRIM(l.assigned_to), ''), NULLIF(TRIM(c.assigned_to), ''))`;
+const IS_OPEN_STAGE_EXPR = `(nl.phone_key IS NULL AND COALESCE(l.stage, '') NOT IN ('Won', 'Lost', 'Future Plan'))`;
+const TRIP_EXPR = `COALESCE(NULLIF(TRIM(l.interest), ''), NULLIF(TRIM(b.trip), ''))`;
+const DEP_RAW_EXPR = `COALESCE(NULLIF(TRIM(l.departure_date), ''), NULLIF(TRIM(b.departure), ''))`;
+const DEP_ISO_EXPR = `(CASE WHEN ${DEP_RAW_EXPR} ~ '^\\d{4}-\\d{2}-\\d{2}' THEN LEFT(${DEP_RAW_EXPR}, 10) ELSE NULL END)`;
+const TODAY_IST_EXPR = `to_char((now() AT TIME ZONE 'Asia/Kolkata')::date, 'YYYY-MM-DD')`;
+const IN7_IST_EXPR = `to_char(((now() AT TIME ZONE 'Asia/Kolkata')::date + 7), 'YYYY-MM-DD')`;
+
+const FILTER_PREDICATES = {
+  waiting: `(lm.last_message_direction = 'inbound' AND COALESCE(c.opted_out, FALSE) = FALSE)`,
+  unread: `(COALESCE(c.unread_count, 0) > 0 OR COALESCE(c.needs_human, FALSE) = TRUE)`,
+  needs_human: `(COALESCE(c.needs_human, FALSE) = TRUE)`,
+  due: `(nf.next_follow_up_date IS NOT NULL AND (nf.next_follow_up_date AT TIME ZONE 'Asia/Kolkata')::date <= (now() AT TIME ZONE 'Asia/Kolkata')::date)`,
+  hot: `(l.priority = 'Hot')`,
+  unassigned: `(${OWNER_EXPR} IS NULL)`,
+  noTrip: `(${IS_OPEN_STAGE_EXPR} AND ${TRIP_EXPR} IS NULL)`,
+  noDate: `(${IS_OPEN_STAGE_EXPR} AND ${DEP_ISO_EXPR} IS NULL)`,
+  soon: `(${IS_OPEN_STAGE_EXPR} AND ${DEP_ISO_EXPR} IS NOT NULL AND ${DEP_ISO_EXPR} >= ${TODAY_IST_EXPR} AND ${DEP_ISO_EXPR} <= ${IN7_IST_EXPR})`,
+  past: `(${IS_OPEN_STAGE_EXPR} AND ${DEP_ISO_EXPR} IS NOT NULL AND ${DEP_ISO_EXPR} < ${TODAY_IST_EXPR})`,
+};
+
+function buildChatBaseWhere(tenantId, search, user) {
+  const params = [tenantId];
+  const clauses = [
+    `c.tenant_id = $1`,
+    `(COALESCE(c.last_message, '') <> '' OR EXISTS (SELECT 1 FROM whatsapp_messages m WHERE m.chat_id = c.id AND m.tenant_id = c.tenant_id LIMIT 1))`,
+  ];
+
+  let scopeKey = 'all';
+  if (user && shouldScopeToSelf(user, 'whatsapp')) {
+    const scopeName = String(user.name || user.email || '').trim();
+    scopeKey = `self:${scopeName.toLowerCase()}`;
+    params.push(`%${escapeLike(scopeName)}%`);
+    const pIdx = params.length;
+    clauses.push(`(
+      l.assigned_to ILIKE $${pIdx} ESCAPE '\\'
+      OR b.team_member ILIKE $${pIdx} ESCAPE '\\'
+      OR c.assigned_to ILIKE $${pIdx} ESCAPE '\\'
+    )`);
+  }
+
+  const cleanSearch = search && String(search).trim() ? String(search).trim() : '';
+  if (cleanSearch) {
+    params.push(`%${escapeLike(cleanSearch)}%`);
+    const sIdx = params.length;
+    const digits = cleanSearch.replace(/\D/g, '');
+    let phoneClause = '';
+    if (digits.length >= 4) {
+      params.push(`%${digits}%`);
+      const pdIdx = params.length;
+      phoneClause = ` OR regexp_replace(COALESCE(c.phone, ''), '[^0-9]', '', 'g') LIKE $${pdIdx}`;
+    }
+    clauses.push(`(c.customer_name ILIKE $${sIdx} ESCAPE '\\' OR c.push_name ILIKE $${sIdx} ESCAPE '\\' OR sc.name ILIKE $${sIdx} ESCAPE '\\' OR l.customer_name ILIKE $${sIdx} ESCAPE '\\' OR b.customer_name ILIKE $${sIdx} ESCAPE '\\' OR c.phone ILIKE $${sIdx} ESCAPE '\\' OR c.last_message ILIKE $${sIdx} ESCAPE '\\'${phoneClause})`);
+  }
+
+  return { params, clauses, scopeKey, cleanSearch };
+}
+
+async function listChats(
+  tenantId,
+  search,
+  user = null,
+  {
+    limit = 100,
+    offset = 0,
+    filter = 'all',
+    focusNoTrip = false,
+    focusNoDate = false,
+    focusSoon = false,
+    focusPast = false,
+    agentFilter = '',
+  } = {}
+) {
+  const { params, clauses } = buildChatBaseWhere(tenantId, search, user);
+
+  const normalizedFilter = String(filter || 'all').trim();
+  if (normalizedFilter === 'mine') {
+    const me = String(user?.name || '').trim();
+    if (!me) {
+      clauses.push('FALSE');
+    } else {
+      params.push(me);
+      clauses.push(`(${OWNER_EXPR} = $${params.length})`);
+    }
+  } else if (normalizedFilter !== 'all' && FILTER_PREDICATES[normalizedFilter]) {
+    clauses.push(FILTER_PREDICATES[normalizedFilter]);
+  }
+
+  const cleanAgent = String(agentFilter || '').trim();
+  if (cleanAgent === '__unassigned__') {
+    clauses.push(`(${OWNER_EXPR} IS NULL AND nl.phone_key IS NULL)`);
+  } else if (cleanAgent) {
+    params.push(cleanAgent);
+    clauses.push(`(${OWNER_EXPR} = $${params.length})`);
+  }
+
+  if (focusSoon) clauses.push(FILTER_PREDICATES.soon);
+  if (focusPast) clauses.push(FILTER_PREDICATES.past);
+  if (focusNoTrip && focusNoDate) {
+    clauses.push(`(${FILTER_PREDICATES.noTrip} OR ${FILTER_PREDICATES.noDate})`);
+  } else if (focusNoTrip) {
+    clauses.push(FILTER_PREDICATES.noTrip);
+  } else if (focusNoDate) {
+    clauses.push(FILTER_PREDICATES.noDate);
+  }
+
+  const safeLimit = Math.min(Math.max(Number.parseInt(limit, 10) || 100, 1), 250);
+  const safeOffset = Math.max(Number.parseInt(offset, 10) || 0, 0);
+  params.push(safeLimit, safeOffset);
+  const limitIdx = params.length - 1;
+  const offsetIdx = params.length;
+
+  const orderBy = focusSoon || focusPast
+    ? `${DEP_ISO_EXPR} ASC NULLS LAST, c.last_message_timestamp DESC`
+    : `COALESCE(c.is_pinned, FALSE) DESC, c.pinned_at DESC NULLS LAST, c.last_message_timestamp DESC`;
+
+  const sql = `
     SELECT c.*,
            sc.name AS saved_contact_name,
            (nl.phone_key IS NOT NULL) AS is_non_lead,
@@ -448,7 +628,7 @@ async function listChats(tenantId, search, user = null, { limit = 100, offset = 
            l.stage AS lead_stage, l.interest AS lead_interest,
            l.departure_date AS lead_departure_date, l.travelers AS lead_travelers,
            l.converted_booking_id AS lead_converted_booking_id,
-           COALESCE(NULLIF(TRIM(l.assigned_to), ''), NULLIF(TRIM(c.assigned_to), '')) AS lead_assigned_to, l.priority AS lead_priority,
+           ${OWNER_EXPR} AS lead_assigned_to, l.priority AS lead_priority,
            nf.id AS next_follow_up_id,
            nf.next_follow_up_date AS lead_next_follow_up_date,
            nf.note AS next_follow_up_note, nf.activity_type AS next_follow_up_type,
@@ -463,97 +643,69 @@ async function listChats(tenantId, search, user = null, { limit = 100, offset = 
            lt.to_user_name AS pending_transfer_to_name,
            lt.reason AS pending_transfer_reason,
            lt.declined_by_target AS pending_transfer_declined_by_target
-    FROM whatsapp_chats c
-    LEFT JOIN whatsapp_saved_contacts sc ON sc.tenant_id = c.tenant_id AND sc.phone_key = c.phone_key
-    LEFT JOIN whatsapp_non_leads nl ON nl.tenant_id = c.tenant_id AND nl.phone_key = c.phone_key
-    LEFT JOIN leads l ON l.id = c.lead_id AND l.deleted = FALSE
-    LEFT JOIN lead_transfers lt ON lt.tenant_id = c.tenant_id AND lt.lead_uuid = l.id AND lt.status = 'pending'
-    LEFT JOIN LATERAL (
-      SELECT m.direction AS last_message_direction
-        FROM whatsapp_messages m
-       WHERE m.tenant_id = c.tenant_id AND m.chat_id = c.id AND m.deleted_at IS NULL
-       ORDER BY m.message_timestamp DESC, m.seq DESC
-       LIMIT 1
-    ) lm ON TRUE
-    LEFT JOIN LATERAL (
-      SELECT b1.*
-        FROM bookings b1
-       WHERE b1.tenant_id = c.tenant_id
-         AND b1.deleted = FALSE
-         AND (
-           b1.id = c.booking_id
-           OR (l.converted_booking_id IS NOT NULL AND l.converted_booking_id <> '' AND b1.booking_id = l.converted_booking_id)
-           OR (c.phone_key IS NOT NULL AND length(c.phone_key) >= 7 AND RIGHT(regexp_replace(b1.phone, '[^0-9]', '', 'g'), 10) = c.phone_key)
-         )
-       ORDER BY
-         (b1.id = c.booking_id) DESC NULLS LAST,
-         (l.converted_booking_id IS NOT NULL AND b1.booking_id = l.converted_booking_id) DESC,
-         b1.booking_timestamp DESC
-       LIMIT 1
-    ) b ON TRUE
-    -- The next *open* follow-up for this person. leads.next_follow_up_date is
-    -- not cleared when a task is marked done, so it would keep saying
-    -- "overdue" after the agent had already called.
-    LEFT JOIN LATERAL (
-      SELECT f.id, f.next_follow_up_date, f.note, f.activity_type,
-             CASE
-               WHEN f.booking_id IS NOT NULL THEN 'booking'
-               WHEN f.lead_id IS NOT NULL THEN 'lead'
-               ELSE 'chat'
-             END AS source_type
-        FROM follow_up_logs f
-       WHERE f.tenant_id = c.tenant_id AND f.status = 'pending' AND f.next_follow_up_date IS NOT NULL
-         AND (f.lead_id = c.lead_id OR f.booking_id = COALESCE(c.booking_id, b.id) OR f.chat_id = c.id)
-       ORDER BY f.next_follow_up_date ASC, f.created_at DESC
-       LIMIT 1
-    ) nf ON TRUE
-    WHERE c.tenant_id = $1
-      AND (
-        COALESCE(c.last_message, '') <> ''
-        OR EXISTS (
-          SELECT 1 FROM whatsapp_messages m
-          WHERE m.chat_id = c.id AND m.tenant_id = c.tenant_id
-          LIMIT 1
-        )
-      )
+    ${CHAT_LIST_FROM_SQL}
+    WHERE ${clauses.join(' AND ')}
+    ORDER BY ${orderBy}
+    LIMIT $${limitIdx} OFFSET $${offsetIdx}
   `;
-  const params = [tenantId];
-
-  // If user is a TEAM_MEMBER and lacks whatsapp.viewAll permission,
-  // scope chats to those where lead, booking, or chat is assigned to them
-  if (user && shouldScopeToSelf(user, 'whatsapp')) {
-    params.push(`%${escapeLike(user.name || user.email)}%`);
-    const pIdx = params.length;
-    sql += ` AND (
-      l.assigned_to ILIKE $${pIdx} ESCAPE '\\'
-      OR b.team_member ILIKE $${pIdx} ESCAPE '\\'
-      OR c.assigned_to ILIKE $${pIdx} ESCAPE '\\'
-    )`;
-  }
-
-  if (search && search.trim()) {
-    const rawSearch = search.trim();
-    params.push(`%${escapeLike(rawSearch)}%`);
-    const sIdx = params.length;
-    const digits = rawSearch.replace(/\D/g, '');
-    let phoneClause = '';
-    if (digits.length >= 4) {
-      params.push(`%${digits}%`);
-      const pdIdx = params.length;
-      phoneClause = ` OR regexp_replace(COALESCE(c.phone, ''), '[^0-9]', '', 'g') LIKE $${pdIdx}`;
-    }
-    sql += ` AND (c.customer_name ILIKE $${sIdx} ESCAPE '\\' OR c.push_name ILIKE $${sIdx} ESCAPE '\\' OR sc.name ILIKE $${sIdx} ESCAPE '\\' OR l.customer_name ILIKE $${sIdx} ESCAPE '\\' OR b.customer_name ILIKE $${sIdx} ESCAPE '\\' OR c.phone ILIKE $${sIdx} ESCAPE '\\' OR c.last_message ILIKE $${sIdx} ESCAPE '\\'${phoneClause})`;
-  }
-
-  const safeLimit = Math.min(Math.max(Number.parseInt(limit, 10) || 100, 1), 250);
-  const safeOffset = Math.max(Number.parseInt(offset, 10) || 0, 0);
-  params.push(safeLimit, safeOffset);
-  const limitIdx = params.length - 1;
-  const offsetIdx = params.length;
-  sql += ` ORDER BY COALESCE(c.is_pinned, FALSE) DESC, c.pinned_at DESC NULLS LAST, c.last_message_timestamp DESC LIMIT $${limitIdx} OFFSET $${offsetIdx}`;
 
   const { rows } = await query(sql, params);
   return rows;
+}
+
+async function getChatCounts(tenantId, search = '', user = null) {
+  const { params, clauses, scopeKey, cleanSearch } = buildChatBaseWhere(tenantId, search, user);
+  const me = String(user?.name || '').trim();
+
+  if (!cleanSearch) {
+    const cached = getCachedCounts(tenantId, scopeKey, me);
+    if (cached) return cached;
+  }
+
+  let mineExpr = 'FALSE';
+  if (me) {
+    params.push(me);
+    mineExpr = `(${OWNER_EXPR} = $${params.length})`;
+  }
+
+  const sql = `
+    SELECT
+      COUNT(*)::int AS "all",
+      COUNT(*) FILTER (WHERE ${FILTER_PREDICATES.waiting})::int AS "waiting",
+      COUNT(*) FILTER (WHERE ${FILTER_PREDICATES.unread})::int AS "unread",
+      COUNT(*) FILTER (WHERE ${FILTER_PREDICATES.needs_human})::int AS "needs_human",
+      COUNT(*) FILTER (WHERE ${FILTER_PREDICATES.due})::int AS "due",
+      COUNT(*) FILTER (WHERE ${FILTER_PREDICATES.hot})::int AS "hot",
+      COUNT(*) FILTER (WHERE ${mineExpr})::int AS "mine",
+      COUNT(*) FILTER (WHERE ${FILTER_PREDICATES.unassigned})::int AS "unassigned",
+      COUNT(*) FILTER (WHERE ${FILTER_PREDICATES.noTrip})::int AS "noTrip",
+      COUNT(*) FILTER (WHERE ${FILTER_PREDICATES.noDate})::int AS "noDate",
+      COUNT(*) FILTER (WHERE ${FILTER_PREDICATES.soon})::int AS "soon",
+      COUNT(*) FILTER (WHERE ${FILTER_PREDICATES.past})::int AS "past"
+    ${CHAT_LIST_FROM_SQL}
+    WHERE ${clauses.join(' AND ')}
+  `;
+
+  const { rows } = await query(sql, params);
+  const counts = rows[0] || {
+    all: 0,
+    waiting: 0,
+    unread: 0,
+    needs_human: 0,
+    due: 0,
+    hot: 0,
+    mine: 0,
+    unassigned: 0,
+    noTrip: 0,
+    noDate: 0,
+    soon: 0,
+    past: 0,
+  };
+
+  if (!cleanSearch) {
+    setCachedCounts(tenantId, scopeKey, me, counts);
+  }
+  return counts;
 }
 
 async function assignChat(tenantId, chatId, assignedTo) {
@@ -584,6 +736,7 @@ async function assignChat(tenantId, chatId, assignedTo) {
       [assignedTo || null, leadId, tenantId]
     );
   }
+  invalidateTenantChatCounts(tenantId);
   return rows[0];
 }
 
@@ -595,6 +748,7 @@ async function deleteChat(tenantId, chatId) {
     `DELETE FROM whatsapp_chats WHERE tenant_id = $1 AND id = $2 RETURNING id`,
     [tenantId, chatId]
   );
+  if (rows[0]) invalidateTenantChatCounts(tenantId);
   return rows[0] || null;
 }
 
@@ -610,6 +764,7 @@ async function insertChatFollowUp(tenantId, chatId, { note, activityType = 'call
      RETURNING *`,
     [tenantId, chatId, note, activityType, nextFollowUpDate || null, createdBy, isDone ? 'done' : 'pending', isDone ? new Date().toISOString() : null]
   );
+  invalidateTenantChatCounts(tenantId);
   return rows[0];
 }
 
@@ -768,6 +923,7 @@ async function insertMessage(
   );
   // rowCount 0 means this id is already stored - the echo of a message this
   // server sent, which WhatsApp also delivers back over the socket.
+  if (rowCount > 0) invalidateTenantChatCounts(tenantId);
   return { inserted: rowCount > 0, id: rows[0]?.id || null, message: rows[0] || null };
 }
 
@@ -836,6 +992,7 @@ async function softDeleteMessages(tenantId, chatId, messageIds = []) {
   );
   if (rows.length > 0) {
     await syncChatLastMessageIfLatest(tenantId, chatId, rows.map((r) => r.id), '🚫 Message deleted');
+    invalidateTenantChatCounts(tenantId);
   }
   return rows.length;
 }
@@ -855,6 +1012,7 @@ async function softDeleteByWhatsAppMessageId(tenantId, whatsappMessageId) {
   const row = rows[0] || null;
   if (row) {
     await syncChatLastMessageIfLatest(tenantId, row.chat_id, [row.id], '🚫 Message deleted');
+    invalidateTenantChatCounts(tenantId);
   }
   return row;
 }
@@ -976,6 +1134,7 @@ async function setChatOptedOut(tenantId, chatId, optedOut) {
       WHERE tenant_id = $1 AND id = $2`,
     [tenantId, chatId, optedOut]
   );
+  invalidateTenantChatCounts(tenantId);
 }
 
 async function getLastMessage(tenantId, chatId) {
@@ -1171,6 +1330,7 @@ async function fillMissingChatProfile(tenantId, chatId, { customerName, leadId, 
      RETURNING *`,
     [chatId, tenantId, customerName || '', leadId || null, bookingId || null, assignedTo || '']
   );
+  if (rows[0]) invalidateTenantChatCounts(tenantId);
   return rows[0] || null;
 }
 
@@ -1275,6 +1435,7 @@ async function setChatLeadId(tenantId, chatId, leadUuid) {
     `UPDATE whatsapp_chats SET lead_id = $1, updated_at = now() WHERE tenant_id = $2 AND id = $3 RETURNING *`,
     [leadUuid, tenantId, chatId]
   );
+  if (rows[0]) invalidateTenantChatCounts(tenantId);
   return rows[0] || null;
 }
 
@@ -1295,6 +1456,7 @@ async function createLeadFromWhatsapp(tenantId, {
         [tenantId, leadCode, customerName, formattedPhone, assignedTo || null, source, interest, notes]
       );
       const createdId = rows[0]?.id || null;
+      if (createdId) invalidateTenantChatCounts(tenantId);
       if (!assignedTo && createdId) {
         Promise.resolve()
           .then(() => {
@@ -1391,6 +1553,7 @@ module.exports = {
   setChatUnread,
   setChatPinned,
   listChats,
+  getChatCounts,
   getChatWithContext,
   insertMessage,
   findMessageByRef,

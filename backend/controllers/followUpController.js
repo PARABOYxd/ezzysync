@@ -1,6 +1,7 @@
 const followUpRepository = require('../repositories/followUpRepository');
 const followUpQueueService = require('../services/followUpQueueService');
 const auditService = require('../services/auditService');
+const { invalidateTenantChatCounts } = require('../services/whatsappChatCountsCache');
 const { shouldScopeToSelf } = require('../config/permissions');
 
 // The Follow-ups page shows the whole queue, so its lists must not stop at a
@@ -77,6 +78,7 @@ async function markDone(req, res, next) {
     const { outcomeNote } = req.body;
     const followUp = await followUpRepository.markDone(req.user.tenantId, req.params.id, outcomeNote);
     if (!followUp) return res.status(404).json({ message: 'Follow-up not found.' });
+    invalidateTenantChatCounts(req.user.tenantId);
     await auditService.logAction(req, 'MARK_FOLLOW_UP_DONE', { followUpId: req.params.id });
     res.json({ followUp });
   } catch (err) {
@@ -97,6 +99,7 @@ async function reschedule(req, res, next) {
       activityType,
     });
     if (!followUp) return res.status(404).json({ message: 'Follow-up not found.' });
+    invalidateTenantChatCounts(req.user.tenantId);
     await auditService.logAction(req, 'RESCHEDULE_FOLLOW_UP', { followUpId: req.params.id });
     res.json({ followUp });
   } catch (err) {

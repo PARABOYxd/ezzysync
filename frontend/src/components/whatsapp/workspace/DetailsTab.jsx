@@ -299,23 +299,32 @@ export default function DetailsTab({
           </div>
 
           <div className="grid grid-cols-2 gap-2">
-            <label className="block text-xs sm:text-[11px] font-semibold text-slate-600 dark:text-slate-300 min-w-0">
+            <div className="block text-xs sm:text-[11px] font-semibold text-slate-600 dark:text-slate-300 min-w-0">
               <div className="flex items-center justify-between gap-1">
-                <span className="inline-flex items-center gap-1 min-w-0"><CalendarDays className="w-3 h-3 text-slate-400 shrink-0" /> <span className="truncate">Departure Date</span></span>
+                <label
+                  htmlFor="details-departure-date"
+                  className="inline-flex items-center gap-1 min-w-0 cursor-pointer"
+                >
+                  <CalendarDays className="w-3 h-3 text-slate-400 shrink-0" />
+                  <span className="truncate">Departure Date</span>
+                </label>
                 {form.departureDate && (
                   <button
                     type="button"
-                    onClick={() => {
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
                       setDirty(true);
                       setForm((prev) => ({ ...prev, departureDate: '' }));
                     }}
-                    className="text-[10px] font-semibold text-brand-600 hover:text-brand-700 dark:text-brand-400 shrink-0 cursor-pointer"
+                    className="text-[11px] font-semibold text-brand-600 hover:text-brand-700 dark:text-brand-400 px-2 py-0.5 -mr-1 rounded active:bg-brand-50 dark:active:bg-brand-950/40 shrink-0 cursor-pointer"
                   >
                     Clear
                   </button>
                 )}
               </div>
               <input
+                id="details-departure-date"
                 className={`${inputCls} mt-1`}
                 type="date"
                 min={todayLocal()}
@@ -328,7 +337,7 @@ export default function DetailsTab({
                 }}
                 onChange={setField('departureDate')}
               />
-            </label>
+            </div>
 
             <label className="block text-xs sm:text-[11px] font-semibold text-slate-600 dark:text-slate-300 min-w-0">
               <span className="inline-flex items-center gap-1"><Users className="w-3 h-3 text-slate-400 shrink-0" /> <span className="truncate">No. of Travelers</span></span>

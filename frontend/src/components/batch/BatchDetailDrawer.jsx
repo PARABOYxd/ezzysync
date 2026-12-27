@@ -6,12 +6,20 @@ import ProgressBar from '../ui/ProgressBar.jsx';
 import { TravelStatusBadge, PaymentStatusBadge } from '../common/StatusBadge.jsx';
 import BroadcastLeadsDrawer from '../lead/BroadcastLeadsDrawer.jsx';
 import ConvertLeadDrawer from '../lead/ConvertLeadDrawer.jsx';
+import FieldSelectionModal from '../common/FieldSelectionModal.jsx';
 import * as batchService from '../../services/batchService';
 import * as quotationService from '../../services/quotationService';
 import { useToast } from '../../hooks/useToast.jsx';
 import { useConfirm } from '../../hooks/useConfirm.jsx';
 import { formatCurrency, formatDate } from '../../utils/formatters';
 import { getCustomBatchLabel, formatCoordinatorCashSheet } from '../../utils/batchHelpers';
+import {
+  CASH_SHEET_COPY_FIELDS,
+  CASH_SHEET_COPY_STORAGE_KEY,
+  DEFAULT_CASH_SHEET_COPY_KEYS,
+  loadSavedFieldKeys,
+  saveFieldKeys,
+} from '../../utils/bookingFieldOptions';
 import { copyText } from '../../utils/clipboard.js';
 import { Link2, Unlink, Users, MapPin, Calendar, ExternalLink, Wallet, Hourglass, Target, Download, Send, TrendingUp, CheckCircle2, Loader2, Copy } from 'lucide-react';
 
@@ -58,6 +66,11 @@ export default function BatchDetailDrawer({ open, onClose, batchId, onChanged })
   const [linkingLead, setLinkingLead] = useState(false);
   const [itineraryUuid, setItineraryUuid] = useState(null);
   const [exportingCsv, setExportingCsv] = useState(false);
+  const [cashSheetModalOpen, setCashSheetModalOpen] = useState(false);
+  const [manualCashSheetText, setManualCashSheetText] = useState('');
+  const [selectedCashSheetFields, setSelectedCashSheetFields] = useState(() =>
+    loadSavedFieldKeys(CASH_SHEET_COPY_STORAGE_KEY, CASH_SHEET_COPY_FIELDS, DEFAULT_CASH_SHEET_COPY_KEYS)
+  );
   const [broadcastAudience, setBroadcastAudience] = useState(null); // 'roster' | 'pipeline' | null
   const [convertingLead, setConvertingLead] = useState(null);
   const toast = useToast();
@@ -183,7 +196,12 @@ export default function BatchDetailDrawer({ open, onClose, batchId, onChanged })
     }
   };
 
-  const handleCopyCashSheet = async () => {
+  const handleCashSheetFieldsChange = (nextKeys) => {
+    setSelectedCashSheetFields(nextKeys);
+    saveFieldKeys(CASH_SHEET_COPY_STORAGE_KEY, nextKeys);
+  };
+
+  const handleCopyCashSheet = () => {
     if (!detail?.batch) return;
     const activeCount = (detail.bookings || []).filter(
       (b) => b.travelStatus !== 'Cancelled' && b.travelStatus !== 'Refunded'
@@ -192,12 +210,29 @@ export default function BatchDetailDrawer({ open, onClose, batchId, onChanged })
       toast.info('No active bookings in this batch yet.');
       return;
     }
-    const text = formatCoordinatorCashSheet(detail.batch, detail.bookings || [], formatDate);
+    setManualCashSheetText('');
+    setCashSheetModalOpen(true);
+  };
+
+  const handleConfirmCopyCashSheet = async () => {
+    if (!detail?.batch) return;
+    if (selectedCashSheetFields.length === 0) {
+      toast.error('Select at least one field to copy.');
+      return;
+    }
+    const text = formatCoordinatorCashSheet(
+      detail.batch,
+      detail.bookings || [],
+      formatDate,
+      selectedCashSheetFields
+    );
     const ok = await copyText(text);
     if (ok) {
       toast.success('Coordinator cash sheet copied (B2B cost hidden).');
+      setCashSheetModalOpen(false);
     } else {
-      toast.error('Could not copy to clipboard.');
+      setManualCashSheetText(text);
+      toast.error('Auto-copy blocked by browser — tap and copy the text box below.');
     }
   };
 
@@ -587,6 +622,31 @@ export default function BatchDetailDrawer({ open, onClose, batchId, onChanged })
           load();
           onChanged?.();
         }}
+      />
+
+      <FieldSelectionModal
+        open={cashSheetModalOpen}
+        onClose={() => setCashSheetModalOpen(false)}
+        title="Copy Coordinator Cash Sheet"
+        subtitle="Select fields to include in Key : Value format. B2B vendor cost stays strictly hidden."
+        fields={CASH_SHEET_COPY_FIELDS}
+        selectedKeys={selectedCashSheetFields}
+        onChange={handleCashSheetFieldsChange}
+        onResetDefaults={() => handleCashSheetFieldsChange(DEFAULT_CASH_SHEET_COPY_KEYS)}
+        manualCopyText={manualCashSheetText}
+        previewText={
+          detail?.batch
+            ? formatCoordinatorCashSheet(
+                detail.batch,
+                (bookings || []).filter((b) => b.travelStatus !== 'Cancelled' && b.travelStatus !== 'Refunded').slice(0, 1),
+                formatDate,
+                selectedCashSheetFields
+              )
+            : ''
+        }
+        confirmLabel={`Copy Cash Sheet (${bookings.filter((b) => b.travelStatus !== 'Cancelled' && b.travelStatus !== 'Refunded').length})`}
+        confirmIcon={Copy}
+        onConfirm={handleConfirmCopyCashSheet}
       />
     </Drawer>
   );

@@ -209,7 +209,7 @@ describe('B2B Bookings & Multi-Date Boarding Group Batches', () => {
       );
 
       // Should not auto-create a B2C lead for B2B guest
-      const { leads } = await leadService.listLeads(tenant.tenantId, { search: guestPhone });
+      const { leads } = await leadService.listLeadsPaged(tenant.tenantId, { search: guestPhone });
       expect(leads.length).toBe(0);
 
       // Reminders must skip when !force and throw 400 when force: true
@@ -238,11 +238,11 @@ describe('B2B Bookings & Multi-Date Boarding Group Batches', () => {
         },
         'admin@test.com'
       );
-      const b2bList = await bookingService.listBookings(tenant.tenantId, { bookingType: 'b2b' });
+      const b2bList = await bookingService.listBookingsPaged(tenant.tenantId, { bookingType: 'b2b' });
       expect(b2bList.bookings.map((x) => x.bookingId)).toEqual([b1.bookingId]);
 
       // Partial B2B partner filter matches substring case-insensitively
-      const partialMatch = await bookingService.listBookings(tenant.tenantId, { b2bPartnerName: 'Wander' });
+      const partialMatch = await bookingService.listBookingsPaged(tenant.tenantId, { b2bPartnerName: 'Wander' });
       expect(partialMatch.bookings.map((x) => x.bookingId)).toEqual([b1.bookingId]);
 
       // Receivable: B2B 10,000 - Guest Cash Collected 4,000 = 6,000 due from partner

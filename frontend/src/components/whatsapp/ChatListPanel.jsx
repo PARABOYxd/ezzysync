@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { MessageSquare, Search, User, AlertCircle, PlusCircle, Instagram, Bot, Clock, Pin, PinOff, MoreVertical, MailCheck, Mail } from 'lucide-react';
 import { formatDate, resolveChatDisplayName } from '../../utils/whatsappMessageFormatters';
 import { dueState, STAGE_STYLES } from './workspace/helpers';
@@ -90,14 +90,41 @@ export default function ChatListPanel({
   onLoadMore,
   onTogglePinChat,
   onToggleUnreadChat,
+  serverCounts = null,
+  activeFilters = null,
+  onFiltersChange = null,
+  loadingList = false,
 }) {
-  const [filter, setFilter] = useState('all');
-  const [focusNoTrip, setFocusNoTrip] = useState(false);
-  const [focusNoDate, setFocusNoDate] = useState(false);
-  const [focusSoon, setFocusSoon] = useState(false);
-  const [focusPast, setFocusPast] = useState(false);
-  const [agentFilter, setAgentFilter] = useState('');
+  const [localFilters, setLocalFilters] = useState({
+    filter: 'all',
+    focusNoTrip: false,
+    focusNoDate: false,
+    focusSoon: false,
+    focusPast: false,
+    agentFilter: '',
+  });
+  const effectiveFilters = activeFilters || localFilters;
+  const {
+    filter = 'all',
+    focusNoTrip = false,
+    focusNoDate = false,
+    focusSoon = false,
+    focusPast = false,
+    agentFilter = '',
+  } = effectiveFilters;
+
+  const updateFilters = (patchOrUpdater) => {
+    const base = activeFilters || localFilters;
+    const next = typeof patchOrUpdater === 'function' ? patchOrUpdater(base) : { ...base, ...patchOrUpdater };
+    if (onFiltersChange) {
+      onFiltersChange(next);
+    } else {
+      setLocalFilters(next);
+    }
+  };
+
   const [openMenuChatId, setOpenMenuChatId] = useState(null);
+  const listScrollRef = useRef(null);
 
   useEffect(() => {
     if (!openMenuChatId) return undefined;
@@ -105,6 +132,20 @@ export default function ChatListPanel({
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   }, [openMenuChatId]);
+
+  useEffect(() => {
+    if (listScrollRef.current) {
+      listScrollRef.current.scrollTop = 0;
+    }
+  }, [filter, focusNoTrip, focusNoDate, focusSoon, focusPast, agentFilter, searchQuery]);
+
+  const handleListScroll = (e) => {
+    if (!hasMore || loadingMore || !onLoadMore) return;
+    const el = e.currentTarget;
+    if (el.scrollHeight - el.scrollTop - el.clientHeight < 220) {
+      onLoadMore();
+    }
+  };
 
   const agentOptions = Array.from(
     new Set(
@@ -119,11 +160,13 @@ export default function ChatListPanel({
   const isPhoneSearch = /^[\d\s+()-]{8,}$/.test(searchQuery.trim());
 
   const active = FILTERS.find((f) => f.key === filter) || FILTERS[0];
-  const counts = Object.fromEntries(FILTERS.map((f) => [f.key, chats.filter((c) => f.match(c, currentUserName)).length]));
-  const noTripCount = chats.filter((c) => isOpenStage(c) && !chatTripOf(c)).length;
-  const noDateCount = chats.filter((c) => isOpenStage(c) && !chatDepartureIsoOf(c)).length;
-  const soonCount = chats.filter((c) => isSoonDeparture(c)).length;
-  const pastCount = chats.filter((c) => isPastDeparture(c)).length;
+  const counts = serverCounts
+    ? Object.fromEntries(FILTERS.map((f) => [f.key, Number(serverCounts[f.key] ?? 0)]))
+    : Object.fromEntries(FILTERS.map((f) => [f.key, chats.filter((c) => f.match(c, currentUserName)).length]));
+  const noTripCount = serverCounts ? Number(serverCounts.noTrip ?? 0) : chats.filter((c) => isOpenStage(c) && !chatTripOf(c)).length;
+  const noDateCount = serverCounts ? Number(serverCounts.noDate ?? 0) : chats.filter((c) => isOpenStage(c) && !chatDepartureIsoOf(c)).length;
+  const soonCount = serverCounts ? Number(serverCounts.soon ?? 0) : chats.filter((c) => isSoonDeparture(c)).length;
+  const pastCount = serverCounts ? Number(serverCounts.past ?? 0) : chats.filter((c) => isPastDeparture(c)).length;
 
   let filteredChats = chats.filter((c) => {
     if (!active.match(c, currentUserName)) return false;
@@ -153,12 +196,14 @@ export default function ChatListPanel({
 
   const hasAnyFocus = focusNoTrip || focusNoDate || focusSoon || focusPast || Boolean(agentFilter);
   const clearAllFilters = () => {
-    setFilter('all');
-    setFocusNoTrip(false);
-    setFocusNoDate(false);
-    setFocusSoon(false);
-    setFocusPast(false);
-    setAgentFilter('');
+    updateFilters({
+      filter: 'all',
+      focusNoTrip: false,
+      focusNoDate: false,
+      focusSoon: false,
+      focusPast: false,
+      agentFilter: '',
+    });
   };
 
   return (
@@ -187,8 +232,11 @@ export default function ChatListPanel({
                 role="tab"
                 aria-selected={isActive}
                 onClick={() => {
-                  setFilter(f.key);
-                  if (f.key === 'mine' || f.key === 'unassigned') setAgentFilter('');
+                  updateFilters((prev) => ({
+                    ...prev,
+                    filter: f.key,
+                    agentFilter: f.key === 'mine' || f.key === 'unassigned' ? '' : prev.agentFilter,
+                  }));
                 }}
                 title={`${f.label} (${counts[f.key]})`}
                 className={`shrink-0 flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold transition cursor-pointer ${
@@ -214,8 +262,11 @@ export default function ChatListPanel({
               value={agentFilter}
               onChange={(e) => {
                 const v = e.target.value;
-                setAgentFilter(v);
-                if (v && (filter === 'mine' || filter === 'unassigned')) setFilter('all');
+                updateFilters((prev) => ({
+                  ...prev,
+                  agentFilter: v,
+                  filter: v && (prev.filter === 'mine' || prev.filter === 'unassigned') ? 'all' : prev.filter,
+                }));
               }}
               className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border outline-none cursor-pointer max-w-[116px] truncate transition ${
                 agentFilter
@@ -234,7 +285,7 @@ export default function ChatListPanel({
           )}
           <button
             type="button"
-            onClick={() => setFocusNoTrip((v) => !v)}
+            onClick={() => updateFilters((prev) => ({ ...prev, focusNoTrip: !prev.focusNoTrip }))}
             className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border transition cursor-pointer ${
               focusNoTrip
                 ? 'bg-amber-100 border-amber-300 text-amber-800 dark:bg-amber-950/50 dark:border-amber-700 dark:text-amber-300'
@@ -245,7 +296,7 @@ export default function ChatListPanel({
           </button>
           <button
             type="button"
-            onClick={() => setFocusNoDate((v) => !v)}
+            onClick={() => updateFilters((prev) => ({ ...prev, focusNoDate: !prev.focusNoDate }))}
             className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border transition cursor-pointer ${
               focusNoDate
                 ? 'bg-amber-100 border-amber-300 text-amber-800 dark:bg-amber-950/50 dark:border-amber-700 dark:text-amber-300'
@@ -256,10 +307,7 @@ export default function ChatListPanel({
           </button>
           <button
             type="button"
-            onClick={() => {
-              setFocusPast(false);
-              setFocusSoon((v) => !v);
-            }}
+            onClick={() => updateFilters((prev) => ({ ...prev, focusPast: false, focusSoon: !prev.focusSoon }))}
             className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border transition cursor-pointer ${
               focusSoon
                 ? 'bg-emerald-100 border-emerald-300 text-emerald-800 dark:bg-emerald-950/50 dark:border-emerald-700 dark:text-emerald-300'
@@ -270,10 +318,7 @@ export default function ChatListPanel({
           </button>
           <button
             type="button"
-            onClick={() => {
-              setFocusSoon(false);
-              setFocusPast((v) => !v);
-            }}
+            onClick={() => updateFilters((prev) => ({ ...prev, focusSoon: false, focusPast: !prev.focusPast }))}
             className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border transition cursor-pointer ${
               focusPast
                 ? 'bg-rose-100 border-rose-300 text-rose-800 dark:bg-rose-950/50 dark:border-rose-700 dark:text-rose-300'
@@ -286,8 +331,16 @@ export default function ChatListPanel({
       </div>
 
       {/* Conversation List */}
-      <div className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800/60">
-        {filteredChats.length === 0 ? (
+      <div
+        ref={listScrollRef}
+        onScroll={handleListScroll}
+        className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800/60"
+      >
+        {loadingList && filteredChats.length === 0 ? (
+          <div className="text-center py-10 px-4 text-xs text-slate-400">
+            Loading conversations…
+          </div>
+        ) : filteredChats.length === 0 ? (
           <div className="text-center py-12 px-4 text-slate-400">
             <MessageSquare className="w-8 h-8 mx-auto mb-2 text-slate-300 dark:text-slate-700" />
             <p className="text-xs font-medium">

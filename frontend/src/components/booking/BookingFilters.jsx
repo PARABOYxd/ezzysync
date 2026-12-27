@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Search, Download, X, Filter, ChevronDown, ChevronUp, RotateCcw } from 'lucide-react';
+import { Search, Download, Copy, X, Filter, ChevronDown, ChevronUp, RotateCcw } from 'lucide-react';
 import Input from '../ui/Input.jsx';
 import Select from '../ui/Select.jsx';
 import Button from '../ui/Button.jsx';
@@ -8,7 +8,7 @@ import DateRangeField from '../common/DateRangeField.jsx';
 
 const TRAVEL_STATUSES = ['Confirming', 'Booked', 'Completed', 'Cancelled'];
 
-export default function BookingFilters({ filters, onChange, onExport }) {
+export default function BookingFilters({ filters, onChange, onExport, onCopyDetails }) {
   const [localSearch, setLocalSearch] = useState(filters.search || '');
   const [localPartner, setLocalPartner] = useState(filters.b2bPartnerName || '');
   const [showFilters, setShowFilters] = useState(() => Boolean(
@@ -181,6 +181,19 @@ export default function BookingFilters({ filters, onChange, onExport }) {
             {showFilters ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
           </button>
 
+          {onCopyDetails && (
+            <button
+              type="button"
+              onClick={onCopyDetails}
+              className="btn-secondary h-8 px-2.5 text-xs gap-1"
+              title="Select fields and copy matching booking details"
+            >
+              <Copy size={13} />
+              <span className="hidden sm:inline">Copy Details</span>
+              <span className="sm:hidden">Copy</span>
+            </button>
+          )}
+
           {onExport && (
             <button
               type="button"
@@ -189,7 +202,8 @@ export default function BookingFilters({ filters, onChange, onExport }) {
               title="Export bookings CSV"
             >
               <Download size={13} />
-              <span>Export CSV</span>
+              <span className="hidden sm:inline">Export CSV</span>
+              <span className="sm:hidden">CSV</span>
             </button>
           )}
         </div>
