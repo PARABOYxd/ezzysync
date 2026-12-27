@@ -1,3 +1,10 @@
+import {
+  CASH_SHEET_COPY_FIELDS,
+  DEFAULT_CASH_SHEET_COPY_KEYS,
+  formatRecordBlocks,
+  getCoordinatorCashToCollect,
+} from './bookingFieldOptions.js';
+
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const FULL_MONTHS = [
   'January', 'February', 'March', 'April', 'May', 'June',
@@ -111,7 +118,12 @@ export function filterSelectableBatches(batches = [], currentBatchId = '', today
   });
 }
 
-export function formatCoordinatorCashSheet(batch, bookings = [], formatDateFn = defaultShortDate) {
+export function formatCoordinatorCashSheet(
+  batch,
+  bookings = [],
+  formatDateFn = defaultShortDate,
+  selectedKeys = DEFAULT_CASH_SHEET_COPY_KEYS
+) {
   const activeBookings = (bookings || []).filter(
     (b) => b && b.travelStatus !== 'Cancelled' && b.travelStatus !== 'Refunded'
   );
@@ -120,45 +132,21 @@ export function formatCoordinatorCashSheet(batch, bookings = [], formatDateFn = 
   const tripTitle = String(batch?.tripName || batch?.name || 'Group Batch').trim();
   const headerTitle = custom ? `${tripTitle} · ${custom}` : tripTitle;
   const totalPax = activeBookings.reduce((sum, b) => sum + Number(b.members || 1), 0);
+  const totalCashToCollect = activeBookings.reduce(
+    (sum, b) => sum + getCoordinatorCashToCollect(b),
+    0
+  );
 
-  let totalCashToCollect = 0;
+  const blocks = formatRecordBlocks(activeBookings, CASH_SHEET_COPY_FIELDS, selectedKeys, formatDateFn);
+
   const lines = [
     'COORDINATOR CASH SHEET',
     `${headerTitle}${dateRange ? ` (${dateRange})` : ''}`,
     `Bookings: ${activeBookings.length} · Total Travelers: ${totalPax} pax`,
     '',
+    ...blocks.map((blk) => `${blk}\n`),
+    `Total Cash to Collect on Trip: ₹${totalCashToCollect.toLocaleString('en-IN')}`,
   ];
 
-  activeBookings.forEach((b, idx) => {
-    const pax = Number(b.members || 1);
-    const boys = Number(b.boysCount || 0);
-    const girls = Number(b.girlsCount || 0);
-    const genderSuffix = (boys > 0 || girls > 0) ? ` (${boys}B · ${girls}G)` : '';
-    const boardingDate = b.departure ? formatDateFn(b.departure) : 'TBD';
-    const pickup = b.pickupLocation || b.pickup || 'TBD';
-    const sharing = b.sharingType || 'Double';
-
-    // Strict privacy: B2B bookings only expose pending guest cash collection (never B2B cost/rate).
-    const isB2b = b.bookingType === 'b2b';
-    const cashToCollect = isB2b
-      ? Math.max(0, Number(b.guestCollectAmount || 0) - Number(b.guestCollectedAmount || 0))
-      : Math.max(0, Number(b.remaining || 0));
-    totalCashToCollect += cashToCollect;
-
-    const cashText = cashToCollect > 0
-      ? `₹${cashToCollect.toLocaleString('en-IN')}`
-      : (isB2b ? '₹0 (Settled)' : '₹0 (Paid)');
-
-    lines.push(
-      `${idx + 1}) ${b.customerName || 'Guest'} · ${pax} pax${genderSuffix}`,
-      `Phone : ${b.phone || 'N/A'}`,
-      `Boarding : ${boardingDate} · Pickup: ${pickup}`,
-      `Sharing : ${sharing}`,
-      `Collect Cash : ${cashText}`,
-      ''
-    );
-  });
-
-  lines.push(`Total Cash to Collect on Trip: ₹${totalCashToCollect.toLocaleString('en-IN')}`);
   return lines.join('\n').trim();
 }

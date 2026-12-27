@@ -14,6 +14,7 @@ import Pagination from '../components/common/Pagination.jsx';
 import BookingViewDrawer from '../components/booking/BookingViewDrawer.jsx';
 import DateRangeField from '../components/common/DateRangeField.jsx';
 import FieldSelectionModal from '../components/common/FieldSelectionModal.jsx';
+import { copyText } from '../utils/clipboard';
 import {
   UPCOMING_COPY_FIELDS,
   UPCOMING_COPY_STORAGE_KEY,
@@ -159,29 +160,6 @@ export default function UpcomingTrips() {
     return () => { cancelled = true; };
   }, [copyModalOpen, copyDateFrom, copyDateTo, filters.status, filters.trip, toast]);
 
-  const legacyCopy = (text) => {
-    const ta = document.createElement('textarea');
-    ta.value = text;
-    ta.setAttribute('readonly', '');
-    ta.style.position = 'fixed';
-    ta.style.top = '0';
-    ta.style.left = '0';
-    ta.style.opacity = '0';
-    ta.style.fontSize = '16px';
-    document.body.appendChild(ta);
-    ta.focus({ preventScroll: true });
-    ta.select();
-    ta.setSelectionRange(0, text.length);
-    let ok;
-    try {
-      ok = document.execCommand('copy');
-    } catch {
-      ok = false;
-    }
-    document.body.removeChild(ta);
-    return ok;
-  };
-
   const handleCopyConfirm = async () => {
     if (selectedCopyFields.length === 0) {
       toast.error('Select at least one field to copy.');
@@ -196,17 +174,7 @@ export default function UpcomingTrips() {
     // Important for mobile browsers: `copyTrips` is already preloaded so NO
     // network `await` happens before clipboard write (preserves user gesture).
     const fullText = formatUpcomingCopyText(copyTrips, selectedCopyFields);
-    let copied;
-    if (navigator.clipboard?.writeText) {
-      try {
-        await navigator.clipboard.writeText(fullText);
-        copied = true;
-      } catch {
-        copied = legacyCopy(fullText);
-      }
-    } else {
-      copied = legacyCopy(fullText);
-    }
+    const copied = await copyText(fullText);
 
     if (copied) {
       toast.success(`Copied ${copyTrips.length} trip detail${copyTrips.length === 1 ? '' : 's'} to clipboard!`);
@@ -520,38 +488,23 @@ export default function UpcomingTrips() {
         onChange={handleCopyFieldsChange}
         onResetDefaults={() => handleCopyFieldsChange(DEFAULT_UPCOMING_COPY_KEYS)}
         extraContent={(
-          <div className="space-y-3">
-            <div className="p-3 rounded-xl bg-slate-50 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 space-y-2">
-              <DateRangeField
-                label="Departure Date Range for Copy"
-                from={copyDateFrom}
-                to={copyDateTo}
-                onFromChange={(e) => setCopyDateFrom(e.target.value)}
-                onToChange={(e) => setCopyDateTo(e.target.value)}
-                onClear={() => { setCopyDateFrom(''); setCopyDateTo(''); }}
-              />
-              <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-                {loadingCopyTrips
-                  ? 'Loading matching trips...'
-                  : `${copyTrips.length} booked trip${copyTrips.length === 1 ? '' : 's'} ready to copy`}
-              </p>
-            </div>
-            {manualCopyText && (
-              <div className="space-y-1.5">
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">
-                  Tap text below to select &amp; copy manually
-                </label>
-                <textarea
-                  readOnly
-                  value={manualCopyText}
-                  onFocus={(e) => e.target.select()}
-                  rows={5}
-                  className="w-full text-xs font-mono bg-amber-50/50 dark:bg-zinc-950 border border-amber-300 dark:border-amber-800 rounded-xl p-2.5 text-slate-800 dark:text-zinc-200"
-                />
-              </div>
-            )}
+          <div className="p-3 rounded-xl bg-slate-50 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 space-y-2">
+            <DateRangeField
+              label="Departure Date Range for Copy"
+              from={copyDateFrom}
+              to={copyDateTo}
+              onFromChange={(e) => setCopyDateFrom(e.target.value)}
+              onToChange={(e) => setCopyDateTo(e.target.value)}
+              onClear={() => { setCopyDateFrom(''); setCopyDateTo(''); }}
+            />
+            <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+              {loadingCopyTrips
+                ? 'Loading matching trips...'
+                : `${copyTrips.length} booked trip${copyTrips.length === 1 ? '' : 's'} ready to copy`}
+            </p>
           </div>
         )}
+        manualCopyText={manualCopyText}
         previewText={formatUpcomingCopyText(
           copyTrips.length > 0
             ? copyTrips.slice(0, 1)

@@ -1,8 +1,9 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { useSearchParams, useNavigate, useLocation } from 'react-router-dom';
 import { buildWhatsAppChatNav } from '../utils/whatsappMessageFormatters';
-import { Plus, Download, Building2, CalendarCheck2 } from 'lucide-react';
+import { Plus, Download, Copy, Building2, CalendarCheck2 } from 'lucide-react';
 import { getLocalTodayIso } from '../utils/formatters';
+import { copyText } from '../utils/clipboard';
 import BookingFilters from '../components/booking/BookingFilters.jsx';
 import BookingTable from '../components/booking/BookingTable.jsx';
 import BookingFormDrawer from '../components/booking/BookingFormDrawer.jsx';
@@ -10,11 +11,16 @@ import BookingViewDrawer from '../components/booking/BookingViewDrawer.jsx';
 import B2bPartnersTab from '../components/booking/B2bPartnersTab.jsx';
 import ConfirmDialog from '../components/common/ConfirmDialog.jsx';
 import Pagination from '../components/common/Pagination.jsx';
+import DateRangeField from '../components/common/DateRangeField.jsx';
 import FieldSelectionModal from '../components/common/FieldSelectionModal.jsx';
 import {
   BOOKING_CSV_FIELDS,
   BOOKING_CSV_STORAGE_KEY,
   DEFAULT_BOOKING_CSV_KEYS,
+  BOOKING_COPY_FIELDS,
+  BOOKING_COPY_STORAGE_KEY,
+  DEFAULT_BOOKING_COPY_KEYS,
+  formatBookingCopyText,
   loadSavedFieldKeys,
   saveFieldKeys,
 } from '../utils/bookingFieldOptions';
@@ -81,6 +87,15 @@ export default function Bookings() {
   const [selectedCsvFields, setSelectedCsvFields] = useState(() =>
     loadSavedFieldKeys(BOOKING_CSV_STORAGE_KEY, BOOKING_CSV_FIELDS, DEFAULT_BOOKING_CSV_KEYS)
   );
+  const [copyModalOpen, setCopyModalOpen] = useState(false);
+  const [copyBookings, setCopyBookings] = useState([]);
+  const [loadingCopyBookings, setLoadingCopyBookings] = useState(false);
+  const [manualCopyText, setManualCopyText] = useState('');
+  const [copyDateFrom, setCopyDateFrom] = useState('');
+  const [copyDateTo, setCopyDateTo] = useState('');
+  const [selectedCopyFields, setSelectedCopyFields] = useState(() =>
+    loadSavedFieldKeys(BOOKING_COPY_STORAGE_KEY, BOOKING_COPY_FIELDS, DEFAULT_BOOKING_COPY_KEYS)
+  );
 
   const toast = useToast();
   const loadSeqRef = useRef(0);
@@ -110,6 +125,96 @@ export default function Bookings() {
   const handleCsvFieldsChange = (nextKeys) => {
     setSelectedCsvFields(nextKeys);
     saveFieldKeys(BOOKING_CSV_STORAGE_KEY, nextKeys);
+  };
+
+  const handleCopyFieldsChange = (nextKeys) => {
+    setSelectedCopyFields(nextKeys);
+    saveFieldKeys(BOOKING_COPY_STORAGE_KEY, nextKeys);
+  };
+
+  const openCopyModal = () => {
+    setCopyDateFrom(filters.departureFrom || '');
+    setCopyDateTo(filters.departureTo || '');
+    setManualCopyText('');
+    setCopyModalOpen(true);
+  };
+
+  useEffect(() => {
+    if (!copyModalOpen) return;
+    let cancelled = false;
+    const loadForCopy = async () => {
+      setLoadingCopyBookings(true);
+      setManualCopyText('');
+      try {
+        const hasCopyRange = Boolean(copyDateFrom || copyDateTo);
+        const collected = [];
+        let page = 1;
+        let totalPages = 1;
+        do {
+          const res = await bookingService.getBookings({
+            search: filters.search,
+            status: filters.status,
+            bookingType: filters.bookingType,
+            b2bPartnerName: filters.b2bPartnerName,
+            trip: filters.trip,
+            teamMember: filters.teamMember,
+            createdFrom: filters.createdFrom,
+            createdTo: filters.createdTo,
+            sort: filters.sort || 'newest',
+            departureFrom: hasCopyRange ? copyDateFrom : '',
+            departureTo: hasCopyRange ? copyDateTo : '',
+            limit: 500,
+            page,
+          });
+          if (cancelled) return;
+          collected.push(...(res.bookings || []));
+          totalPages = res.pagination?.totalPages || 1;
+          page += 1;
+        } while (page <= totalPages);
+        if (!cancelled) setCopyBookings(collected);
+      } catch {
+        if (!cancelled) toast.error('Could not load bookings for copy.');
+      } finally {
+        if (!cancelled) setLoadingCopyBookings(false);
+      }
+    };
+    loadForCopy();
+    return () => { cancelled = true; };
+  }, [
+    copyModalOpen,
+    copyDateFrom,
+    copyDateTo,
+    filters.search,
+    filters.status,
+    filters.bookingType,
+    filters.b2bPartnerName,
+    filters.trip,
+    filters.teamMember,
+    filters.createdFrom,
+    filters.createdTo,
+    filters.sort,
+    toast,
+  ]);
+
+  const handleCopyConfirm = async () => {
+    if (selectedCopyFields.length === 0) {
+      toast.error('Select at least one field to copy.');
+      return;
+    }
+    if (loadingCopyBookings) return;
+    if (copyBookings.length === 0) {
+      toast.error('No bookings found for the selected filters.');
+      return;
+    }
+    const fullText = formatBookingCopyText(copyBookings, selectedCopyFields);
+    const copied = await copyText(fullText);
+    if (copied) {
+      toast.success(`Copied ${copyBookings.length} booking detail${copyBookings.length === 1 ? '' : 's'} to clipboard!`);
+      setCopyModalOpen(false);
+    } else {
+      setManualCopyText(fullText);
+      toast.error('Auto-copy blocked by browser — tap and copy the text box below.');
+    }
   };
 
   const handleExportConfirm = async () => {
@@ -255,7 +360,12 @@ export default function Bookings() {
         <B2bPartnersTab onViewBooking={(b) => setViewingBooking(b)} />
       ) : (
         <>
-          <BookingFilters filters={filters} onChange={handleFiltersChange} onExport={() => setExportModalOpen(true)} />
+          <BookingFilters
+            filters={filters}
+            onChange={handleFiltersChange}
+            onExport={() => setExportModalOpen(true)}
+            onCopyDetails={openCopyModal}
+          />
 
           <BookingTable
             bookings={bookings}
@@ -312,6 +422,65 @@ export default function Bookings() {
         confirmIcon={Download}
         onConfirm={handleExportConfirm}
         loading={exportingCsv}
+      />
+      <FieldSelectionModal
+        open={copyModalOpen}
+        onClose={() => setCopyModalOpen(false)}
+        title="Copy Booking Details"
+        subtitle="Select fields & departure range to copy matching bookings in Key : Value format."
+        fields={BOOKING_COPY_FIELDS}
+        selectedKeys={selectedCopyFields}
+        onChange={handleCopyFieldsChange}
+        onResetDefaults={() => handleCopyFieldsChange(DEFAULT_BOOKING_COPY_KEYS)}
+        extraContent={(
+          <div className="p-3 rounded-xl bg-slate-50 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 space-y-2">
+            <DateRangeField
+              label="Departure Date Range for Copy"
+              from={copyDateFrom}
+              to={copyDateTo}
+              onFromChange={(e) => setCopyDateFrom(e.target.value)}
+              onToChange={(e) => setCopyDateTo(e.target.value)}
+              onClear={() => { setCopyDateFrom(''); setCopyDateTo(''); }}
+            />
+            <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+              {loadingCopyBookings
+                ? 'Loading matching bookings...'
+                : `${copyBookings.length} booking${copyBookings.length === 1 ? '' : 's'} ready to copy`}
+            </p>
+          </div>
+        )}
+        manualCopyText={manualCopyText}
+        previewText={formatBookingCopyText(
+          copyBookings.length > 0
+            ? copyBookings.slice(0, 1)
+            : (bookings.length > 0
+                ? bookings.slice(0, 1)
+                : [{
+                    bookingId: 'BK-SAMPLE',
+                    customerName: 'ABC',
+                    phone: '+919876543210',
+                    trip: 'Sample Trip',
+                    members: 2,
+                    boysCount: 1,
+                    girlsCount: 1,
+                    departure: copyDateFrom || getLocalTodayIso(),
+                    pickup: 'Delhi',
+                    sharingType: 'Double',
+                    teamMember: 'Payal',
+                    pricePerPerson: 5000,
+                    totalAmount: 10000,
+                    paid: 2000,
+                    remaining: 8000,
+                    travelStatus: 'Booked',
+                    paymentStatus: 'Partial',
+                    email: 'abc@example.com',
+                  }]),
+          selectedCopyFields
+        )}
+        confirmLabel={loadingCopyBookings ? 'Loading bookings...' : `Copy to Clipboard (${copyBookings.length})`}
+        confirmIcon={Copy}
+        onConfirm={handleCopyConfirm}
+        loading={loadingCopyBookings}
       />
     </div>
   );
