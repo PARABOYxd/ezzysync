@@ -5,7 +5,7 @@ import * as batchService from '../services/batchService';
 import { useToast } from '../hooks/useToast.jsx';
 import { useConfirm } from '../hooks/useConfirm.jsx';
 import { usePermission } from '../hooks/usePermission.js';
-import { formatDate } from '../utils/formatters';
+import { formatDate, daysUntil } from '../utils/formatters';
 import { getCustomBatchLabel } from '../utils/batchHelpers';
 import Input from '../components/ui/Input.jsx';
 import ProgressBar from '../components/ui/ProgressBar.jsx';
@@ -13,8 +13,8 @@ import BatchFormModal from '../components/batch/BatchFormModal.jsx';
 import BatchDetailDrawer from '../components/batch/BatchDetailDrawer.jsx';
 
 function departureLabelFor(departureDate) {
-  const daysLeft = Math.ceil((new Date(departureDate) - new Date().setHours(0, 0, 0, 0)) / 86400000);
-  if (Number.isNaN(daysLeft)) return null;
+  const daysLeft = daysUntil(String(departureDate || '').slice(0, 10));
+  if (daysLeft === null) return null;
   if (daysLeft > 0) return { text: `In ${daysLeft} day${daysLeft !== 1 ? 's' : ''}`, tone: daysLeft <= 7 ? 'warning' : 'brand' };
   if (daysLeft === 0) return { text: 'Today', tone: 'warning' };
   return { text: 'Departed', tone: 'muted' };
@@ -196,7 +196,7 @@ export default function TourBatches() {
     e.stopPropagation();
     const confirmed = await confirm({
       title: 'Delete tour batch?',
-      message: `Delete batch "${b.tripName}"? Linked bookings will remain but lose this batch link visibility.`,
+      message: `Delete batch "${b.name || b.tripName}"? Linked bookings will remain but lose this batch link visibility.`,
       confirmText: 'Delete',
     });
     if (!confirmed) return;

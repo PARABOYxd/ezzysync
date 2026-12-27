@@ -1,7 +1,8 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { useSearchParams, useNavigate, useLocation } from 'react-router-dom';
 import { buildWhatsAppChatNav } from '../utils/whatsappMessageFormatters';
 import { Plus, Download, Building2, CalendarCheck2 } from 'lucide-react';
+import { getLocalTodayIso } from '../utils/formatters';
 import BookingFilters from '../components/booking/BookingFilters.jsx';
 import BookingTable from '../components/booking/BookingTable.jsx';
 import BookingFormDrawer from '../components/booking/BookingFormDrawer.jsx';
@@ -82,17 +83,25 @@ export default function Bookings() {
   );
 
   const toast = useToast();
+  const loadSeqRef = useRef(0);
 
   const load = useCallback(() => {
+    const reqId = ++loadSeqRef.current;
     setLoading(true);
     bookingService
       .getBookings(filters)
       .then((data) => {
+        if (reqId !== loadSeqRef.current) return;
         setBookings(data.bookings || []);
         setPagination(data.pagination || { totalCount: 0, totalPages: 1, currentPage: 1, limit: 10 });
       })
-      .catch(() => toast.error('Could not load bookings.'))
-      .finally(() => setLoading(false));
+      .catch(() => {
+        if (reqId !== loadSeqRef.current) return;
+        toast.error('Could not load bookings.');
+      })
+      .finally(() => {
+        if (reqId === loadSeqRef.current) setLoading(false);
+      });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filters]);
 
@@ -120,7 +129,7 @@ export default function Bookings() {
       const blob = await bookingService.exportBookingsCSV(exportParams);
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
-      const today = new Date().toISOString().slice(0, 10);
+      const today = getLocalTodayIso();
       a.href = url;
       a.download = isFiltered ? `bookings-filtered-${today}.csv` : `bookings-${today}.csv`;
       document.body.appendChild(a);

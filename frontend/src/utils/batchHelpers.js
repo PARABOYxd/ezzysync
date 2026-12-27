@@ -69,6 +69,13 @@ export function formatBatchCompactDateRange(batch) {
   return compactDayMonth(start);
 }
 
+export function getLocalTodayIso(now = new Date()) {
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
 export function formatBatchDropdownOption(batch) {
   const dateStr = formatBatchCompactDateRange(batch);
   const seats = `${Number(batch?.confirmedSeats || 0)}/${Number(batch?.totalCapacity || 0)}`;
@@ -78,18 +85,20 @@ export function formatBatchDropdownOption(batch) {
 
   return {
     value: batch?.id || '',
-    label: `${dateStr ? `${dateStr} · ` : ''}${title} (${seats})`,
+    label: `${dateStr ? `${dateStr} · ` : ''}${title}`,
+    badge: seats,
     hint: custom && trip ? trip : '',
   };
 }
 
 export function formatBatchDropdownLabel(batch) {
   const opt = formatBatchDropdownOption(batch);
-  return opt.hint ? `${opt.label} · ${opt.hint}` : opt.label;
+  const base = opt.badge ? `${opt.label} (${opt.badge})` : opt.label;
+  return opt.hint ? `${base} · ${opt.hint}` : base;
 }
 
 export function filterSelectableBatches(batches = [], currentBatchId = '', todayIso) {
-  const today = todayIso || new Date().toISOString().slice(0, 10);
+  const today = todayIso || getLocalTodayIso();
   return (batches || []).filter((b) => {
     if (!b || b.deleted) return false;
     if (currentBatchId && b.id === currentBatchId) return true;

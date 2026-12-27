@@ -111,8 +111,8 @@ async function getBatchDetail(tenantId, batchId) {
   }, 0);
   const totalCost = directBookingCosts + batchExpenses;
   const netProfit = totalRevenue - totalCost;
-  const totalPaid = bookings.reduce((sum, b) => sum + (b.paid || 0), 0);
-  const totalPending = bookings.reduce((sum, b) => sum + (b.remaining || 0), 0);
+  const totalPaid = activeBookings.reduce((sum, b) => sum + (b.paid || 0), 0);
+  const totalPending = activeBookings.reduce((sum, b) => sum + (b.remaining || 0), 0);
   const pipelineLeadsCount = leads.length;
   const pipelineSeats = leads.reduce((sum, l) => sum + Math.max(1, Number(l.travelers || 1)), 0);
 

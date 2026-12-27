@@ -12,19 +12,22 @@ async function listPartnerSummaries(tenantId) {
          LOWER(TRIM(b2b_partner_name)) AS partner_key,
          MAX(TRIM(b2b_partner_name)) AS partner_name,
          MAX(NULLIF(TRIM(b2b_partner_phone), '')) AS partner_phone,
-         COUNT(*)::int AS bookings_count,
-         COALESCE(SUM(members), 0)::int AS total_seats,
-         COALESCE(SUM(total_amount), 0)::numeric AS total_b2b_billed,
-         COALESCE(SUM(paid), 0)::numeric AS booking_paid_direct,
-         COALESCE(SUM(guest_collect_amount), 0)::numeric AS guest_collect_expected,
-         COALESCE(SUM(guest_collected_amount), 0)::numeric AS guest_cash_collected
+         COUNT(*) FILTER (WHERE travel_status NOT IN ('Cancelled', 'Refunded'))::int AS bookings_count,
+         COALESCE(SUM(members) FILTER (WHERE travel_status NOT IN ('Cancelled', 'Refunded')), 0)::int AS total_seats,
+         COALESCE(SUM(total_amount) FILTER (WHERE travel_status NOT IN ('Cancelled', 'Refunded')), 0)::numeric AS total_b2b_billed,
+         COALESCE(SUM(paid) FILTER (WHERE travel_status <> 'Refunded'), 0)::numeric AS booking_paid_direct,
+         COALESCE(SUM(guest_collect_amount) FILTER (WHERE travel_status NOT IN ('Cancelled', 'Refunded')), 0)::numeric AS guest_collect_expected,
+         COALESCE(SUM(guest_collected_amount) FILTER (WHERE travel_status <> 'Refunded'), 0)::numeric AS guest_cash_collected
        FROM bookings
        WHERE tenant_id = $1
          AND deleted = FALSE
          AND COALESCE(booking_type, 'own') = 'b2b'
-         AND travel_status NOT IN ('Cancelled', 'Refunded')
          AND TRIM(COALESCE(b2b_partner_name, '')) <> ''
        GROUP BY LOWER(TRIM(b2b_partner_name))
+       HAVING
+         COUNT(*) FILTER (WHERE travel_status NOT IN ('Cancelled', 'Refunded')) > 0
+         OR COALESCE(SUM(guest_collected_amount) FILTER (WHERE travel_status <> 'Refunded'), 0) > 0
+         OR COALESCE(SUM(paid) FILTER (WHERE travel_status <> 'Refunded'), 0) > 0
        ORDER BY MAX(booking_timestamp) DESC`,
       [tenantId]
     ),

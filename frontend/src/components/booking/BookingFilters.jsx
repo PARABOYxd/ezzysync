@@ -10,6 +10,7 @@ const TRAVEL_STATUSES = ['Confirming', 'Booked', 'Completed', 'Cancelled'];
 
 export default function BookingFilters({ filters, onChange, onExport }) {
   const [localSearch, setLocalSearch] = useState(filters.search || '');
+  const [localPartner, setLocalPartner] = useState(filters.b2bPartnerName || '');
   const [showFilters, setShowFilters] = useState(() => Boolean(
     filters.trip || filters.teamMember || filters.bookingType || filters.b2bPartnerName ||
     filters.departureFrom || filters.departureTo || filters.createdFrom || filters.createdTo
@@ -25,6 +26,10 @@ export default function BookingFilters({ filters, onChange, onExport }) {
   }, [filters.search]);
 
   useEffect(() => {
+    setLocalPartner(filters.b2bPartnerName || '');
+  }, [filters.b2bPartnerName]);
+
+  useEffect(() => {
     const handler = setTimeout(() => {
       if (localSearch !== (filtersRef.current.search || '')) {
         onChange({ ...filtersRef.current, search: localSearch });
@@ -32,6 +37,15 @@ export default function BookingFilters({ filters, onChange, onExport }) {
     }, 350);
     return () => clearTimeout(handler);
   }, [localSearch, onChange]);
+
+  useEffect(() => {
+    const handler = setTimeout(() => {
+      if (localPartner !== (filtersRef.current.b2bPartnerName || '')) {
+        onChange({ ...filtersRef.current, b2bPartnerName: localPartner });
+      }
+    }, 350);
+    return () => clearTimeout(handler);
+  }, [localPartner, onChange]);
 
   const set = (key) => (e) => onChange({ ...filtersRef.current, [key]: e.target.value, page: 1 });
 
@@ -48,6 +62,7 @@ export default function BookingFilters({ filters, onChange, onExport }) {
 
   const handleClearAll = () => {
     setLocalSearch('');
+    setLocalPartner('');
     onChange({
       ...filters,
       search: '',
@@ -216,8 +231,8 @@ export default function BookingFilters({ filters, onChange, onExport }) {
               className="w-full"
               inputClassName="w-full h-8 text-xs bg-white dark:bg-zinc-800"
               placeholder="Partner name…"
-              value={filters.b2bPartnerName || ''}
-              onChange={set('b2bPartnerName')}
+              value={localPartner}
+              onChange={(e) => setLocalPartner(e.target.value)}
             />
           </div>
 

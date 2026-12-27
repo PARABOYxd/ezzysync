@@ -7,7 +7,7 @@ import Drawer from '../common/Drawer.jsx';
 import Input from '../ui/Input.jsx';
 import Select from '../ui/Select.jsx';
 import Button from '../ui/Button.jsx';
-import { formatCurrency, formatDate } from '../../utils/formatters';
+import { formatCurrency, formatDate, getLocalTodayIso } from '../../utils/formatters';
 import * as bookingService from '../../services/bookingService';
 import { useToast } from '../../hooks/useToast.jsx';
 import { useConfirm } from '../../hooks/useConfirm.jsx';
@@ -29,7 +29,7 @@ export default function B2bPartnersTab({ onViewBooking }) {
     direction: 'received',
     amount: '',
     method: 'Bank Transfer',
-    settledOn: new Date().toISOString().slice(0, 10),
+    settledOn: getLocalTodayIso(),
     notes: '',
   });
   const [savingSettlement, setSavingSettlement] = useState(false);
@@ -117,7 +117,7 @@ export default function B2bPartnersTab({ onViewBooking }) {
         direction: settlementForm.direction,
         amount: amt,
         method: settlementForm.method,
-        settledOn: settlementForm.settledOn || new Date().toISOString().slice(0, 10),
+        settledOn: settlementForm.settledOn || getLocalTodayIso(),
         notes: settlementForm.notes.trim(),
       });
       toast.success('Settlement recorded.');
