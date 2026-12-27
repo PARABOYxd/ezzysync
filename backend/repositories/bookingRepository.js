@@ -406,8 +406,8 @@ function buildBookingFilterClause(params) {
   }
 
   if (b2bPartnerName && String(b2bPartnerName).trim()) {
-    whereClauses.push(`LOWER(TRIM(COALESCE(b.b2b_partner_name, ''))) = LOWER(TRIM($${paramIndex++}))`);
-    values.push(String(b2bPartnerName).trim());
+    whereClauses.push(`LOWER(COALESCE(b.b2b_partner_name, '')) ILIKE $${paramIndex++} ESCAPE '\\'`);
+    values.push(`%${escapeLike(String(b2bPartnerName).trim().toLowerCase())}%`);
   }
 
   if (status) {

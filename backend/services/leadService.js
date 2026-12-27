@@ -35,9 +35,38 @@ async function getLeadById(tenantId, leadId) {
   return rowToLead(row);
 }
 
+async function assertLeadDateFitsBatchWindow(tenantId, batchUuid, departureStr) {
+  if (!batchUuid) return;
+  const dep = String(departureStr || '').slice(0, 10);
+  if (!dep) return;
+  const { rows } = await query(
+    `SELECT id, departure_date, boarding_end_date
+     FROM tour_batches
+     WHERE tenant_id = $1 AND id = $2 AND deleted = FALSE
+     LIMIT 1`,
+    [tenantId, batchUuid]
+  );
+  const b = rows[0];
+  if (!b) return;
+  const start = String(b.departure_date || '').slice(0, 10);
+  const rawEnd = String(b.boarding_end_date || '').slice(0, 10);
+  const end = rawEnd && rawEnd >= start ? rawEnd : start;
+  if (start && (dep < start || dep > end)) {
+    const err = new Error(
+      `Departure date (${dep}) must be within the linked batch boarding window (${end > start ? `${start} to ${end}` : start}).`
+    );
+    err.status = 400;
+    throw err;
+  }
+}
+
 async function createLead(tenantId, data, createdBy) {
   const leadId = `LD-${Date.now()}-${uuidv4().slice(0, 4).toUpperCase()}`;
   const now = new Date().toISOString();
+
+  if (data.batchId && data.departureDate) {
+    await assertLeadDateFitsBatchWindow(tenantId, data.batchId, data.departureDate);
+  }
 
   const customerName = data.customerName || 'New Inquiry';
   const cleanedPhone = data.phone !== undefined ? cleanPhoneValue(data.phone) : data.phone;
@@ -159,6 +188,9 @@ async function updateLead(tenantId, leadId, updates, updatedByUser, { validate =
     updates = { ...updates, batchId: updates.batchId ? String(updates.batchId).trim() : null };
   }
   const merged = { ...existing, ...updates };
+  if (merged.batchId && merged.departureDate && (updates.batchId !== undefined || updates.departureDate !== undefined)) {
+    await assertLeadDateFitsBatchWindow(tenantId, merged.batchId, merged.departureDate);
+  }
   const updatedAt = new Date().toISOString();
 
   let linkedBookingSnapshot = null;

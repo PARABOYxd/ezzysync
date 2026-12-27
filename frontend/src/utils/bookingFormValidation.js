@@ -1,10 +1,11 @@
 import { isValidEmail, isValidPhone } from './validators';
+import { getLocalTodayIso } from './formatters';
 
 /**
  * Booked+ statuses require the full customer/trip/pricing picture; earlier
  * stages (still "Confirming") don't, since the deal may not be final yet.
  */
-export function validateBookingForm(form, { isEdit, previousStatus, stayAvailability = {} } = {}) {
+export function validateBookingForm(form, { isEdit, previousStatus, stayAvailability = {}, selectedBatch = null } = {}) {
   const e = {};
   const status = form.travelStatus;
   const isBookedOrBeyond = ['Booked', 'Completed', 'Refunded'].includes(status);
@@ -40,9 +41,21 @@ export function validateBookingForm(form, { isEdit, previousStatus, stayAvailabi
     if (form.pricePerPerson === '' || Number(form.pricePerPerson) < 0) e.pricePerPerson = 'Required when status is Booked+';
   }
 
-  // Validate departure date is today or in the future for new booking deals
-  const today = new Date().toISOString().split('T')[0];
-  if (!isEdit && form.departure && form.departure.slice(0, 10) < today) {
+  const depIso = String(form.departure || '').slice(0, 10);
+  if (selectedBatch && !selectedBatch.deleted && depIso) {
+    const startIso = String(selectedBatch.departureDate || '').slice(0, 10);
+    const rawEndIso = String(selectedBatch.boardingEndDate || '').slice(0, 10);
+    const endIso = rawEndIso && rawEndIso >= startIso ? rawEndIso : startIso;
+    if (startIso && (depIso < startIso || depIso > endIso)) {
+      e.departure = endIso > startIso
+        ? `Departure date must be between ${startIso} and ${endIso} for this batch.`
+        : `Departure date must match the linked batch (${startIso}).`;
+    }
+  }
+
+  // Validate departure date is today or in the future for new booking deals (local calendar date)
+  const today = getLocalTodayIso();
+  if (!isEdit && depIso && depIso < today) {
     e.departure = 'Departure date must be today or a future date.';
   }
 

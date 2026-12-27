@@ -55,6 +55,31 @@ function computeAmounts({ members, pricePerPerson, paid }) {
   return { totalAmount, remaining };
 }
 
+async function assertDepartureFitsBatchWindow(tenantId, batchUuid, departureStr) {
+  if (!batchUuid) return;
+  const dep = String(departureStr || '').slice(0, 10);
+  if (!dep) return;
+  const { rows } = await query(
+    `SELECT id, name, departure_date, boarding_end_date
+     FROM tour_batches
+     WHERE tenant_id = $1 AND id = $2 AND deleted = FALSE
+     LIMIT 1`,
+    [tenantId, batchUuid]
+  );
+  const b = rows[0];
+  if (!b) return;
+  const start = String(b.departure_date || '').slice(0, 10);
+  const rawEnd = String(b.boarding_end_date || '').slice(0, 10);
+  const end = rawEnd && rawEnd >= start ? rawEnd : start;
+  if (start && (dep < start || dep > end)) {
+    const err = new Error(
+      `Departure date (${dep}) must be within the linked batch boarding window (${end > start ? `${start} to ${end}` : start}).`
+    );
+    err.status = 400;
+    throw err;
+  }
+}
+
 async function listBookings(tenantId, { includeDeleted = false } = {}) {
   await ensurePastBookingsCompleted(tenantId);
   const rows = await bookingRepository.listBookings(tenantId, includeDeleted);
@@ -234,6 +259,9 @@ async function createBooking(tenantId, data, createdBy) {
 
   const hotelService = require('./hotelService');
   await hotelService.validateBookingHotels(tenantId, { ...data, travelStatus });
+  if (data.batchId) {
+    await assertDepartureFitsBatchWindow(tenantId, data.batchId, data.departure);
+  }
 
   const customerId = await customerService.upsertFromContact(tenantId, {
     name: data.customerName, email: data.email, phone: data.phone,
@@ -327,6 +355,9 @@ async function updateBooking(tenantId, bookingId, updates, updatedByUser) {
     };
   }
   const merged = { ...existing, ...updates };
+  if (merged.batchId && (updates.batchId !== undefined || updates.departure !== undefined)) {
+    await assertDepartureFitsBatchWindow(tenantId, merged.batchId, merged.departure);
+  }
   const { totalAmount, remaining } = computeAmounts(merged);
   if ((updates.members !== undefined || updates.pricePerPerson !== undefined) && Number(merged.paid || 0) > totalAmount) {
     const err = new Error(`Total booking amount (₹${totalAmount.toLocaleString('en-IN')}) cannot be less than already collected ₹${Number(merged.paid || 0).toLocaleString('en-IN')}.`);

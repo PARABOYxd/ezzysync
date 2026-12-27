@@ -319,10 +319,12 @@ export default function BookingFormDrawer({ open, onClose, onSaved, booking }) {
       }
       return;
     }
+    const activeLinkedBatch = form.batchId ? (batches.find((x) => x.id === form.batchId && !x.deleted) || null) : null;
     const validationErrors = validateBookingForm(form, {
       isEdit,
       previousStatus: booking?.travelStatus,
       stayAvailability,
+      selectedBatch: activeLinkedBatch,
     });
     if (Number(form.members || 0) > 50 && !largeGroupConfirmed) {
       validationErrors.members = `Confirm large group size (${form.members} travelers) below before saving.`;

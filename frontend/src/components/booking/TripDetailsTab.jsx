@@ -8,7 +8,7 @@ import Select from '../ui/Select.jsx';
 import FormRow from '../ui/FormRow.jsx';
 import RoomAvailabilityStrip from '../hotel/RoomAvailabilityStrip.jsx';
 import { MEAL_PLAN_OPTIONS, nextDayIso } from '../../services/hotelService';
-import { formatDate } from '../../utils/formatters';
+import { formatDate, getLocalTodayIso } from '../../utils/formatters';
 import { filterSelectableBatches, formatBatchDropdownOption } from '../../utils/batchHelpers';
 import { quotationRef } from '../../utils/quotationRef';
 import { SHARING_TYPE_OPTIONS } from '../../utils/invoiceTemplates';
@@ -394,7 +394,7 @@ export default function TripDetailsTab({
           label="Departure Date"
           icon={Calendar}
           type="date"
-          min={isMultiDateBatch ? batchStartIso : new Date().toISOString().split('T')[0]}
+          min={isMultiDateBatch ? batchStartIso : getLocalTodayIso()}
           max={isMultiDateBatch ? batchEndIso : undefined}
           disabled={Boolean(selectedBatch) && !isMultiDateBatch}
           error={errors.departure}
@@ -417,8 +417,7 @@ export default function TripDetailsTab({
           }}
           onChange={(e) => {
             set('departure')(e);
-            const now = new Date();
-            const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+            const today = getLocalTodayIso();
             if (isMultiDateBatch && e.target.value && (e.target.value < batchStartIso || e.target.value > batchEndIso)) {
               setErrors((prev) => ({ ...prev, departure: `Boarding date must be between ${formatDate(batchStartIso)} and ${formatDate(batchEndIso)}.` }));
             } else if (!isMultiDateBatch && e.target.value && e.target.value < today) {

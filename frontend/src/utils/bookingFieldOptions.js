@@ -1,7 +1,7 @@
 import { formatDate } from './formatters';
 
 export const UPCOMING_COPY_STORAGE_KEY = 'ezzysync.upcomingCopyFields.v1';
-export const BOOKING_CSV_STORAGE_KEY = 'ezzysync.bookingCsvFields.v1';
+export const BOOKING_CSV_STORAGE_KEY = 'ezzysync.bookingCsvFields.v2';
 
 function formatOrdinalDate(dateStr) {
   if (!dateStr) return 'Unscheduled';
@@ -79,8 +79,9 @@ export const BOOKING_CSV_FIELDS = [
 ];
 
 export const DEFAULT_BOOKING_CSV_KEYS = [
-  'bookingId', 'customerName', 'email', 'phone', 'trip', 'departure', 'members',
-  'boysCount', 'girlsCount', 'pricePerPerson', 'totalAmount', 'paid', 'remaining',
+  'bookingId', 'bookingType', 'b2bPartnerName', 'customerName', 'email', 'phone',
+  'trip', 'departure', 'members', 'boysCount', 'girlsCount', 'pricePerPerson',
+  'totalAmount', 'paid', 'remaining', 'guestCollectAmount', 'guestCollectedAmount',
   'travelStatus', 'paymentStatus', 'teamMember', 'pickup', 'sharingType',
 ];
 

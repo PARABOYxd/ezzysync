@@ -74,17 +74,20 @@ test('formatBatchDropdownOption shows compact date, label, seats cleanly on line
 
   assert.deepEqual(o1, {
     value: 'b1',
-    label: '27–28 Dec · Batch 1 · Delhi Bus (8/20)',
+    label: '27–28 Dec · Batch 1 · Delhi Bus',
+    badge: '8/20',
     hint: 'Harshil valley gartang gali gangotri 2N/3D',
   });
   assert.deepEqual(o2, {
     value: 'b2',
-    label: '27–28 Dec · Batch 2 (0/15)',
+    label: '27–28 Dec · Batch 2',
+    badge: '0/15',
     hint: 'Harshil valley gartang gali gangotri 2N/3D',
   });
   assert.deepEqual(o3, {
     value: 'b3',
-    label: '28 Dec · Coorg Weekend (2/20)',
+    label: '28 Dec · Coorg Weekend',
+    badge: '2/20',
     hint: '',
   });
   assert.ok(formatBatchDropdownLabel(b2).includes('27–28 Dec · Batch 2 (0/15)'));

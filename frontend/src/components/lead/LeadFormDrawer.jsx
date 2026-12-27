@@ -16,7 +16,7 @@ import * as batchService from '../../services/batchService';
 import { useToast } from '../../hooks/useToast.jsx';
 import { useAuth } from '../../hooks/useAuth.jsx';
 import { buildUniqueTripNames, findMatchingTripTitle } from '../../utils/tripOptionMatcher';
-import { formatDate } from '../../utils/formatters';
+import { formatDate, getLocalTodayIso } from '../../utils/formatters';
 import { filterSelectableBatches, formatBatchDropdownOption } from '../../utils/batchHelpers';
 
 const LEAD_SOURCES = ['Manual', 'Landing Page', 'Referral', 'Website', 'WhatsApp', 'Excel Import', 'Google Sheet', 'Meta Ads'];
@@ -125,14 +125,26 @@ export default function LeadFormDrawer({ open, onClose, onSaved, onConvert, onOp
     if (errors.interest) setErrors((prev) => ({ ...prev, interest: '' }));
   };
 
+  const selectedBatch = form.batchId ? (batches.find((x) => x.id === form.batchId && !x.deleted) || null) : null;
+  const batchStartIso = String(selectedBatch?.departureDate || '').slice(0, 10);
+  const rawBatchEndIso = String(selectedBatch?.boardingEndDate || '').slice(0, 10);
+  const batchEndIso = rawBatchEndIso && rawBatchEndIso >= batchStartIso ? rawBatchEndIso : batchStartIso;
+  const isMultiDateBatch = Boolean(selectedBatch && batchEndIso && batchStartIso && batchEndIso > batchStartIso);
+
   const validate = () => {
     const e = {};
     if (!isValidPhone(form.phone)) e.phone = 'A valid phone number is required.';
     if (form.departureDate) {
-      const now = new Date();
-      const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-      if (form.departureDate < today) {
-        e.departureDate = 'Departure date must be today or a future date.';
+      const depIso = String(form.departureDate || '').slice(0, 10);
+      if (selectedBatch && batchStartIso && (depIso < batchStartIso || depIso > batchEndIso)) {
+        e.departureDate = isMultiDateBatch
+          ? `Boarding date must be between ${formatDate(batchStartIso)} and ${formatDate(batchEndIso)}.`
+          : `Departure date must match the linked batch (${formatDate(batchStartIso)}).`;
+      } else {
+        const today = getLocalTodayIso();
+        if (!isEdit && depIso < today) {
+          e.departureDate = 'Departure date must be today or a future date.';
+        }
       }
     }
     if (form.travelers !== '' && form.travelers !== null && form.travelers !== undefined) {
@@ -298,38 +310,47 @@ export default function LeadFormDrawer({ open, onClose, onSaved, onConvert, onOp
 
         <FormRow>
           <div className="w-full space-y-1.5">
-            <Select
-              label="Trip Name"
-              disabled={batches.some((x) => x.id === form.batchId)}
-              value={interestOther ? '__other__' : (form.interest || '')}
-              onChange={(e) => {
-                const val = e.target.value;
-                if (val === '__other__') {
-                  setInterestOther(true);
-                  setForm({ ...form, interest: '' });
-                } else {
-                  setInterestOther(false);
-                  setForm({ ...form, interest: val });
-                }
-              }}
-              options={[
-                { value: '', label: 'Select an itinerary' },
-                ...buildUniqueTripNames(itineraries, batches).map((name) => ({ value: name, label: name })),
-                { value: '__other__', label: 'Other (Custom Itinerary)' }
-              ]}
-            />
-            {interestOther && (
-              <Input
-                icon={MapPin}
-                disabled={batches.some((x) => x.id === form.batchId)}
-                placeholder="e.g. Bali Honeymoon Package"
-                value={form.interest}
-                onChange={set('interest')}
-              />
-            )}
-            {batches.some((x) => x.id === form.batchId) && (
-              <p className="text-[10px] text-slate-400">Locked to the linked batch's itinerary.</p>
-            )}
+            {(() => {
+              const tripOpts = buildUniqueTripNames(itineraries, batches);
+              const matchedTrip = findMatchingTripTitle(form.interest, tripOpts);
+              const isBatchLocked = Boolean(selectedBatch);
+              return (
+                <>
+                  <Select
+                    label="Trip Name"
+                    disabled={isBatchLocked}
+                    value={interestOther ? '__other__' : (matchedTrip || form.interest || '')}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val === '__other__') {
+                        setInterestOther(true);
+                        setForm({ ...form, interest: '' });
+                      } else {
+                        setInterestOther(false);
+                        setForm({ ...form, interest: val });
+                      }
+                    }}
+                    options={[
+                      { value: '', label: 'Select an itinerary' },
+                      ...tripOpts.map((name) => ({ value: name, label: name })),
+                      { value: '__other__', label: 'Other (Custom Itinerary)' }
+                    ]}
+                  />
+                  {interestOther && (
+                    <Input
+                      icon={MapPin}
+                      disabled={isBatchLocked}
+                      placeholder="e.g. Bali Honeymoon Package"
+                      value={form.interest}
+                      onChange={set('interest')}
+                    />
+                  )}
+                  {isBatchLocked && (
+                    <p className="text-[10px] text-slate-400">Locked to the linked batch's itinerary.</p>
+                  )}
+                </>
+              );
+            })()}
           </div>
           <Select
             label="Tour Batches"
@@ -351,9 +372,18 @@ export default function LeadFormDrawer({ open, onClose, onSaved, onConvert, onOp
             label="Departure Date (Optional)"
             icon={Calendar}
             type="date"
-            min={new Date().toISOString().split('T')[0]}
+            min={isMultiDateBatch ? batchStartIso : getLocalTodayIso()}
+            max={isMultiDateBatch ? batchEndIso : undefined}
+            disabled={Boolean(selectedBatch) && !isMultiDateBatch}
             error={errors.departureDate}
-            value={form.departureDate || ''}
+            hint={
+              isMultiDateBatch
+                ? `Allowed boarding: ${formatDate(batchStartIso)} – ${formatDate(batchEndIso)}`
+                : selectedBatch
+                  ? "Locked to the linked batch's departure date"
+                  : undefined
+            }
+            value={form.departureDate?.slice(0, 10) || ''}
             onKeyDown={(e) => {
               if (e.key !== 'Tab' && e.key !== 'Enter') {
                 e.preventDefault();
@@ -364,9 +394,16 @@ export default function LeadFormDrawer({ open, onClose, onSaved, onConvert, onOp
             }}
             onChange={(e) => {
               set('departureDate')(e);
-              const now = new Date();
-              const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-              if (e.target.value && e.target.value < today) {
+              const val = String(e.target.value || '').slice(0, 10);
+              const today = getLocalTodayIso();
+              if (selectedBatch && val && (val < batchStartIso || val > batchEndIso)) {
+                setErrors((prev) => ({
+                  ...prev,
+                  departureDate: isMultiDateBatch
+                    ? `Boarding date must be between ${formatDate(batchStartIso)} and ${formatDate(batchEndIso)}.`
+                    : `Departure date must match the linked batch (${formatDate(batchStartIso)}).`,
+                }));
+              } else if (!selectedBatch && val && val < today) {
                 setErrors((prev) => ({ ...prev, departureDate: 'Departure date must be today or a future date.' }));
               } else {
                 setErrors((prev) => ({ ...prev, departureDate: '' }));

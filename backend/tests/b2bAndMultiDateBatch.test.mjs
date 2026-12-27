@@ -94,9 +94,40 @@ describe('B2B Bookings & Multi-Date Boarding Group Batches', () => {
       expect(candIdsA).toContain(rishikeshBooking.bookingId);
       expect(candIdsA).not.toContain(outsideBooking.bookingId);
 
-      // Out-of-window date must still fail to link
+      // Out-of-window date must still fail to link or directly create/update into batch
       await expect(
         batchService.linkBooking(tenant.tenantId, batchA.batch_id, outsideBooking.bookingId)
+      ).rejects.toMatchObject({ status: 400 });
+
+      await expect(
+        bookingService.createBooking(
+          tenant.tenantId,
+          {
+            customerName: 'Direct Out Of Window',
+            phone: makePhone(),
+            trip: 'Chopta Tungnath',
+            departure: '2026-12-28',
+            members: 1,
+            pricePerPerson: 5000,
+            paid: 0,
+            batchId: batchA.id,
+          },
+          'agent@test.com'
+        )
+      ).rejects.toMatchObject({ status: 400 });
+
+      await expect(
+        leadService.createLead(
+          tenant.tenantId,
+          {
+            customerName: 'Lead Out Of Window',
+            phone: makePhone(),
+            interest: 'Chopta Tungnath',
+            departureDate: '2026-12-28',
+            batchId: batchA.id,
+          },
+          'agent@test.com'
+        )
       ).rejects.toMatchObject({ status: 400 });
 
       // Link Rishikesh (27 Dec) into Batch A (26-27 Dec)
@@ -210,6 +241,10 @@ describe('B2B Bookings & Multi-Date Boarding Group Batches', () => {
       const b2bList = await bookingService.listBookings(tenant.tenantId, { bookingType: 'b2b' });
       expect(b2bList.bookings.map((x) => x.bookingId)).toEqual([b1.bookingId]);
 
+      // Partial B2B partner filter matches substring case-insensitively
+      const partialMatch = await bookingService.listBookings(tenant.tenantId, { b2bPartnerName: 'Wander' });
+      expect(partialMatch.bookings.map((x) => x.bookingId)).toEqual([b1.bookingId]);
+
       // Receivable: B2B 10,000 - Guest Cash Collected 4,000 = 6,000 due from partner
       let detail = await b2bPartnerService.getPartnerDetail(tenant.tenantId, 'Wanderlust Agency');
       expect(detail.summary.totalB2bBilled).toBe(10000);
@@ -268,6 +303,30 @@ describe('B2B Bookings & Multi-Date Boarding Group Batches', () => {
       const unionPartner = partnersList.find((p) => p.partnerName === 'Settled Cancelled Vendor');
       expect(unionPartner).toBeDefined();
       expect(unionPartner.netBalance).toBe(-3000);
+
+      // Cancelled B2B booking where guest cash (8,000) was already collected and NOT refunded keeps partner owed 8,000
+      const cancelledWithCash = await bookingService.createBooking(
+        tenant.tenantId,
+        {
+          bookingType: 'b2b',
+          b2bPartnerName: 'Held Cash Partner',
+          customerName: 'Cancelled Held Cash',
+          phone: makePhone(),
+          trip: 'Chopta Tungnath',
+          departure: '2026-12-26',
+          members: 2,
+          pricePerPerson: 5000,
+          paid: 0,
+          guestCollectAmount: 8000,
+          guestCollectedAmount: 8000,
+          travelStatus: 'Cancelled',
+        },
+        'admin@test.com'
+      );
+      const heldCashDetail = await b2bPartnerService.getPartnerDetail(tenant.tenantId, cancelledWithCash.b2bPartnerName);
+      expect(heldCashDetail.summary.totalB2bBilled).toBe(0);
+      expect(heldCashDetail.summary.guestCashCollected).toBe(8000);
+      expect(heldCashDetail.summary.netBalance).toBe(-8000);
     });
   });
 });
