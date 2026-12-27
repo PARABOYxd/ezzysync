@@ -13,12 +13,14 @@ function normalizeOptions(options) {
       return {
         value: opt.value !== undefined ? opt.value : '',
         label: opt.label !== undefined ? String(opt.label) : String(opt.value || ''),
+        badge: opt.badge || '',
         hint: opt.hint || opt.subtext || '',
       };
     }
     return {
       value: opt !== undefined ? opt : '',
       label: String(opt || ''),
+      badge: '',
       hint: '',
     };
   });
@@ -144,6 +146,7 @@ export default function Combobox({
     }
     if (e.key === 'Escape') {
       e.preventDefault();
+      e.stopPropagation();
       setOpen(false);
     } else if (e.key === 'ArrowDown') {
       e.preventDefault();
@@ -192,6 +195,11 @@ export default function Combobox({
           <span className={`truncate text-sm flex-1 ${selected && selected.value !== '' ? 'text-slate-800 dark:text-zinc-100 font-medium' : 'text-slate-400 dark:text-zinc-500'}`}>
             {selected && selected.value !== '' ? selected.label : placeholder}
           </span>
+          {selected?.badge && selected.value !== '' && (
+            <span className="shrink-0 px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-zinc-700 text-[11px] font-bold text-slate-600 dark:text-zinc-200 tabular-nums">
+              {selected.badge}
+            </span>
+          )}
           <div className="flex items-center gap-1 shrink-0 text-slate-400">
             {allowClear && selected && selected.value !== '' && (
               <span
@@ -209,7 +217,7 @@ export default function Combobox({
         </button>
 
         {open && (
-          <div className="absolute z-50 mt-1.5 w-full bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700 rounded-xl shadow-xl overflow-hidden flex flex-col max-h-72 animate-in fade-in zoom-in-95 duration-100">
+          <div className="absolute z-50 mt-1.5 w-full min-w-[260px] max-w-[calc(100vw-2rem)] bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700 rounded-xl shadow-xl overflow-hidden flex flex-col max-h-72 animate-in fade-in zoom-in-95 duration-100">
             {/* Search Input when items > 10 or searchable */}
             {showSearch && (
               <div className="relative border-b border-slate-100 dark:border-zinc-800 p-2 shrink-0 bg-slate-50/50 dark:bg-zinc-800/40">
@@ -265,7 +273,14 @@ export default function Combobox({
                         ${isSelected ? 'font-bold text-brand-600 dark:text-brand-400 bg-brand-50/40 dark:bg-brand-950/20' : ''}`}
                     >
                       <div className="min-w-0 flex-1">
-                        <span className="truncate block">{opt.label || opt.value || '--'}</span>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="block break-words leading-snug">{opt.label || opt.value || '--'}</span>
+                          {opt.badge && (
+                            <span className="shrink-0 px-1.5 py-0.5 rounded bg-slate-100 dark:bg-zinc-800 text-[10px] font-bold text-slate-600 dark:text-zinc-300 tabular-nums">
+                              {opt.badge}
+                            </span>
+                          )}
+                        </div>
                         {opt.hint && (
                           <span className="text-[10px] text-slate-400 dark:text-zinc-500 block truncate mt-0.5">
                             {opt.hint}

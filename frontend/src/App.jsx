@@ -8,8 +8,45 @@ import RequireSuperAdmin from './components/common/RequireSuperAdmin.jsx';
 import DashboardLayout from './layouts/DashboardLayout.jsx';
 import SuperAdminLayout from './layouts/SuperAdminLayout.jsx';
 import PageLoader from './components/common/PageLoader.jsx';
-import lazyPage from './utils/lazyPage.js';
+import lazyPage, { clearSwCachesAndReload, isChunkLoadError } from './utils/lazyPage.js';
 import { scrollFocusedInputIntoView } from './hooks/useMobileViewport.js';
+
+class AppErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { error: null };
+  }
+
+  static getDerivedStateFromError(error) {
+    return { error };
+  }
+
+  render() {
+    if (!this.state.error) return this.props.children;
+    const isStaleChunk = isChunkLoadError(this.state.error);
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-zinc-950 p-6">
+        <div className="max-w-md w-full rounded-2xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 p-6 text-center space-y-4 shadow-sm">
+          <h2 className="text-lg font-bold text-slate-800 dark:text-zinc-100">
+            {isStaleChunk ? 'New App Update Available' : 'Something went wrong'}
+          </h2>
+          <p className="text-xs text-slate-500 dark:text-zinc-400">
+            {isStaleChunk
+              ? 'A newer version of EzzySync was just deployed. Tap below to refresh with the latest files.'
+              : 'The page hit an unexpected error. Refreshing usually fixes it right away.'}
+          </p>
+          <button
+            type="button"
+            onClick={() => clearSwCachesAndReload()}
+            className="btn-primary w-full justify-center"
+          >
+            Refresh Page
+          </button>
+        </div>
+      </div>
+    );
+  }
+}
 
 // Loaded up front: the two pages nearly every visit starts on.
 import Login from './pages/Login.jsx';
@@ -123,6 +160,7 @@ export default function App() {
       <MobileKeyboardSync />
       {/* Pages inside the CRM layout suspend inside the layout's own boundary,
           so the sidebar stays put; this one covers the standalone pages. */}
+      <AppErrorBoundary>
       <Suspense fallback={<PageLoader fullScreen />}>
       <Routes>
         {/* The only unauthenticated entry point into the app */}
@@ -180,6 +218,7 @@ export default function App() {
         <Route path="*" element={<NotFound />} />
       </Routes>
       </Suspense>
+      </AppErrorBoundary>
       <Analytics />
     </>
   );

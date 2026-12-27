@@ -74,12 +74,31 @@ const nonNegativeGenderCount = (field, label) =>
     })
     .withMessage(`${label} must be a whole number between 0 and 500.`);
 
+const nonNegativeMoney = (field, label) =>
+  body(field)
+    .optional({ values: 'falsy' })
+    .isFloat({ min: 0, max: 1e12 })
+    .withMessage(`${label} must be a number of 0 or more.`);
+
+const b2bValidators = [
+  body('bookingType').optional().isIn(['own', 'b2b']).withMessage('Booking type must be own or b2b.'),
+  body('b2bPartnerName').custom((value, { req }) => {
+    if (req.body.bookingType === 'b2b' && !String(value || '').trim()) {
+      throw new Error('B2B Partner / Vendor name is required for B2B bookings.');
+    }
+    return true;
+  }),
+  nonNegativeMoney('guestCollectAmount', 'Collect from guest amount'),
+  nonNegativeMoney('guestCollectedAmount', 'Collected from guest amount'),
+];
+
 const createBookingValidators = [
   // Left out entirely means one person, as the booking form defaults to.
   body('members').default(1),
   travellerCount,
   nonNegativeGenderCount('boysCount', 'Boys count'),
   nonNegativeGenderCount('girlsCount', 'Girls count'),
+  ...b2bValidators,
   advancePaid,
   body('phone').custom(isValidPhone).withMessage('A valid phone number is required.'),
   requiredWhenBooked('customerName', 'Customer name is required when status is Booked or Completed.', { withDefault: true }),
@@ -104,6 +123,7 @@ const updateBookingValidators = [
   travellerCount,
   nonNegativeGenderCount('boysCount', 'Boys count'),
   nonNegativeGenderCount('girlsCount', 'Girls count'),
+  ...b2bValidators,
   requiredWhenBooked('customerName', 'Customer name is required when status is Booked or Completed.', { withDefault: false }),
   body('phone').optional().custom(isValidPhone).withMessage('A valid phone number is required.'),
   optionalEmail(),

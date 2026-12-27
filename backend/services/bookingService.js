@@ -55,6 +55,31 @@ function computeAmounts({ members, pricePerPerson, paid }) {
   return { totalAmount, remaining };
 }
 
+async function assertDepartureFitsBatchWindow(tenantId, batchUuid, departureStr) {
+  if (!batchUuid) return;
+  const dep = String(departureStr || '').slice(0, 10);
+  if (!dep) return;
+  const { rows } = await query(
+    `SELECT id, name, departure_date, boarding_end_date
+     FROM tour_batches
+     WHERE tenant_id = $1 AND id = $2 AND deleted = FALSE
+     LIMIT 1`,
+    [tenantId, batchUuid]
+  );
+  const b = rows[0];
+  if (!b) return;
+  const start = String(b.departure_date || '').slice(0, 10);
+  const rawEnd = String(b.boarding_end_date || '').slice(0, 10);
+  const end = rawEnd && rawEnd >= start ? rawEnd : start;
+  if (start && (dep < start || dep > end)) {
+    const err = new Error(
+      `Departure date (${dep}) must be within the linked batch boarding window (${end > start ? `${start} to ${end}` : start}).`
+    );
+    err.status = 400;
+    throw err;
+  }
+}
+
 async function listBookings(tenantId, { includeDeleted = false } = {}) {
   await ensurePastBookingsCompleted(tenantId);
   const rows = await bookingRepository.listBookings(tenantId, includeDeleted);
@@ -72,6 +97,9 @@ async function getBookingById(tenantId, bookingId) {
  * existing active booking link or an unrelated already-converted lead.
  */
 async function syncBookingWithLeadAndChat(tenantId, bookingObj, { isCreate = false, linkedLeadId = null, updates = {} } = {}) {
+  // B2B partner bookings carry a guest phone on behalf of another agency; never
+  // hijack or auto-convert our direct B2C leads / WhatsApp threads for them.
+  if (bookingObj?.bookingType === 'b2b') return;
   const { query } = require('../config/db');
   const now = new Date().toISOString();
 
@@ -231,6 +259,9 @@ async function createBooking(tenantId, data, createdBy) {
 
   const hotelService = require('./hotelService');
   await hotelService.validateBookingHotels(tenantId, { ...data, travelStatus });
+  if (data.batchId) {
+    await assertDepartureFitsBatchWindow(tenantId, data.batchId, data.departure);
+  }
 
   const customerId = await customerService.upsertFromContact(tenantId, {
     name: data.customerName, email: data.email, phone: data.phone,
@@ -313,7 +344,20 @@ async function updateBooking(tenantId, bookingId, updates, updatedByUser) {
   if (updates.phone !== undefined) {
     updates = { ...updates, phone: cleanPhoneValue(updates.phone) };
   }
+  if (updates.bookingType !== undefined && updates.bookingType !== 'b2b') {
+    updates = {
+      ...updates,
+      bookingType: 'own',
+      b2bPartnerName: '',
+      b2bPartnerPhone: '',
+      guestCollectAmount: 0,
+      guestCollectedAmount: 0,
+    };
+  }
   const merged = { ...existing, ...updates };
+  if (merged.batchId && (updates.batchId !== undefined || updates.departure !== undefined)) {
+    await assertDepartureFitsBatchWindow(tenantId, merged.batchId, merged.departure);
+  }
   const { totalAmount, remaining } = computeAmounts(merged);
   if ((updates.members !== undefined || updates.pricePerPerson !== undefined) && Number(merged.paid || 0) > totalAmount) {
     const err = new Error(`Total booking amount (₹${totalAmount.toLocaleString('en-IN')}) cannot be less than already collected ₹${Number(merged.paid || 0).toLocaleString('en-IN')}.`);
@@ -892,6 +936,9 @@ async function autoGenerateExpensesFromTemplate(tenantId, booking, createdBy) {
  * itself already succeeded either way.
  */
 async function sendBookingConfirmation(tenantId, booking, { userId = null } = {}) {
+  if (booking?.bookingType === 'b2b') {
+    return { emailSent: false, emailError: null, whatsappSent: false, whatsappError: null, skipped: true };
+  }
   const settings = await settingsService.getSettings(tenantId);
   const companyName = settings.companyName || 'EzzySync';
   const result = { emailSent: false, emailError: null, whatsappSent: false, whatsappError: null };

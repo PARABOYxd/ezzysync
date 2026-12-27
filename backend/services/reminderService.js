@@ -364,6 +364,14 @@ async function loadBooking(tenantId, bookingId) {
  */
 async function sendDepartureReminder(tenantId, bookingId, { daysAhead = 1, channel = 'both', customNotes = '', force = false, userId = null } = {}) {
   const booking = await loadBooking(tenantId, bookingId);
+  if (booking.bookingType === 'b2b') {
+    if (!force) {
+      return { success: true, skipped: true, reason: 'Skipped for B2B partner booking.' };
+    }
+    const err = new Error('Automated/guest reminders are disabled for B2B partner bookings.');
+    err.status = 400;
+    throw err;
+  }
   const days = Number(daysAhead) === 1 ? 1 : Number(daysAhead) || 3;
 
   const hotelIds = [...new Set([booking.hotelId, ...(booking.hotelsStay || []).map((h) => h.hotelId)].filter(Boolean))];
@@ -398,6 +406,14 @@ async function sendDepartureReminder(tenantId, bookingId, { daysAhead = 1, chann
  */
 async function sendPaymentReminder(tenantId, bookingId, { channel = 'both', customNotes = '', force = false, userId = null } = {}) {
   const booking = await loadBooking(tenantId, bookingId);
+  if (booking.bookingType === 'b2b') {
+    if (!force) {
+      return { success: true, skipped: true, reason: 'Skipped for B2B partner booking.' };
+    }
+    const err = new Error('Payment reminders are disabled for B2B partner bookings.');
+    err.status = 400;
+    throw err;
+  }
 
   if (Number(booking.remaining || 0) <= 0) {
     return { success: true, skipped: true, reason: 'No remaining balance due on this booking.' };

@@ -5,15 +5,16 @@ import * as batchService from '../services/batchService';
 import { useToast } from '../hooks/useToast.jsx';
 import { useConfirm } from '../hooks/useConfirm.jsx';
 import { usePermission } from '../hooks/usePermission.js';
-import { formatDate } from '../utils/formatters';
+import { formatDate, daysUntil } from '../utils/formatters';
+import { getCustomBatchLabel } from '../utils/batchHelpers';
 import Input from '../components/ui/Input.jsx';
 import ProgressBar from '../components/ui/ProgressBar.jsx';
 import BatchFormModal from '../components/batch/BatchFormModal.jsx';
 import BatchDetailDrawer from '../components/batch/BatchDetailDrawer.jsx';
 
 function departureLabelFor(departureDate) {
-  const daysLeft = Math.ceil((new Date(departureDate) - new Date().setHours(0, 0, 0, 0)) / 86400000);
-  if (Number.isNaN(daysLeft)) return null;
+  const daysLeft = daysUntil(String(departureDate || '').slice(0, 10));
+  if (daysLeft === null) return null;
   if (daysLeft > 0) return { text: `In ${daysLeft} day${daysLeft !== 1 ? 's' : ''}`, tone: daysLeft <= 7 ? 'warning' : 'brand' };
   if (daysLeft === 0) return { text: 'Today', tone: 'warning' };
   return { text: 'Departed', tone: 'muted' };
@@ -27,6 +28,7 @@ const CHIP_TONE = {
 
 function BatchCard({ b, onOpen, onEdit, onDelete, canEdit, canDelete }) {
   const departure = departureLabelFor(b.departureDate);
+  const customLabel = getCustomBatchLabel(b);
 
   const activate = () => onOpen(b.batchId);
   const onKeyDown = (e) => {
@@ -55,9 +57,18 @@ function BatchCard({ b, onOpen, onEdit, onDelete, canEdit, canDelete }) {
           </div>
           <div className="min-w-0 pt-0.5">
             <h4 className="font-semibold text-[var(--text-primary)] text-[15px] leading-snug truncate">{b.tripName}</h4>
-            <div className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)] mt-1">
+            {customLabel && (
+              <span className="inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 dark:bg-indigo-950/40 dark:text-indigo-300 dark:border-indigo-900/50 truncate max-w-full">
+                {customLabel}
+              </span>
+            )}
+            <div className="flex flex-wrap items-center gap-1.5 text-xs text-[var(--text-secondary)] mt-1">
               <Calendar size={12} strokeWidth={1.75} />
-              <span>{formatDate(b.departureDate)}</span>
+              <span>
+                {b.boardingEndDate && String(b.boardingEndDate).slice(0, 10) > String(b.departureDate || '').slice(0, 10)
+                  ? `${formatDate(b.departureDate)} – ${formatDate(b.boardingEndDate)}`
+                  : formatDate(b.departureDate)}
+              </span>
               {departure && (
                 <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wide ${CHIP_TONE[departure.tone]}`}>
                   {departure.text}
@@ -185,7 +196,7 @@ export default function TourBatches() {
     e.stopPropagation();
     const confirmed = await confirm({
       title: 'Delete tour batch?',
-      message: `Delete batch "${b.tripName}"? Linked bookings will remain but lose this batch link visibility.`,
+      message: `Delete batch "${b.name || b.tripName}"? Linked bookings will remain but lose this batch link visibility.`,
       confirmText: 'Delete',
     });
     if (!confirmed) return;

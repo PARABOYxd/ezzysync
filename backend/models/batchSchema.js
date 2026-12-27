@@ -9,6 +9,7 @@ function rowToBatch(row) {
     name: row.name,
     tripName: row.trip_name,
     departureDate: row.departure_date,
+    boardingEndDate: row.boarding_end_date || '',
     totalCapacity: Number(row.total_capacity || 0),
     pricePerPerson: Number(row.price_per_person || 0),
     itineraryDays: row.itinerary_days || [],

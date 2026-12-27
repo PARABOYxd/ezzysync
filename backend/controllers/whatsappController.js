@@ -29,6 +29,9 @@ async function sendMessage(req, res, next) {
   try {
     const booking = await bookingService.getBookingById(req.user.tenantId, req.params.bookingId);
     if (!booking) return res.status(404).json({ message: 'Booking not found.' });
+    if (booking.bookingType === 'b2b') {
+      return res.status(400).json({ message: 'Direct customer WhatsApp invoices are disabled for B2B partner bookings.' });
+    }
 
     if (!booking.phone) {
       return res.status(400).json({ message: 'This booking has no customer phone number on file.' });

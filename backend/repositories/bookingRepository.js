@@ -4,7 +4,11 @@ const { escapeLike, buildTokenPredicate, buildAssignedPredicate, canonicalPhone,
 
 async function getBookingById(tenantId, bookingId) {
   const { rows } = await query(
-    `SELECT * FROM bookings WHERE tenant_id = $1 AND booking_id = $2`,
+    `SELECT b.*, tb.name AS batch_name, tb.batch_id AS batch_custom_id,
+            tb.trip_name AS batch_trip_name, tb.departure_date AS batch_departure_date
+     FROM bookings b
+     LEFT JOIN tour_batches tb ON b.batch_id = tb.id AND tb.deleted = FALSE
+     WHERE b.tenant_id = $1 AND b.booking_id = $2`,
     [tenantId, bookingId]
   );
   return rows[0];
@@ -256,12 +260,14 @@ async function insertBooking(tenantId, bookingId, data, now, paid, totalAmount, 
        batch_id, cost_template_id, sharing_type,
        meal_plan, hotel_check_in, hotel_check_out, vehicle_type, driver_name, driver_phone,
        vehicle_number, pickup_time, pickup_location, drop_location, voucher_notes,
-       transports, hotels_stay, boys_count, girls_count
+       transports, hotels_stay, boys_count, girls_count,
+       booking_type, b2b_partner_name, b2b_partner_phone, guest_collect_amount, guest_collected_amount
      ) VALUES (
        $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,FALSE,
        $22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,
        $36,$37,$38,$39,$40,$41,$42,$43,$44,$45,$46,
-       $47,$48,$49,$50
+       $47,$48,$49,$50,
+       $51,$52,$53,$54,$55
      )
      RETURNING *`,
     [
@@ -282,7 +288,12 @@ async function insertBooking(tenantId, bookingId, data, now, paid, totalAmount, 
       dropLocation, voucherNotes,
       JSON.stringify(transports), JSON.stringify(hotelsStay),
       Math.max(0, Number.parseInt(data.boysCount, 10) || 0),
-      Math.max(0, Number.parseInt(data.girlsCount, 10) || 0)
+      Math.max(0, Number.parseInt(data.girlsCount, 10) || 0),
+      data.bookingType === 'b2b' ? 'b2b' : 'own',
+      data.bookingType === 'b2b' ? String(data.b2bPartnerName || '').trim() : '',
+      data.bookingType === 'b2b' ? String(data.b2bPartnerPhone || '').trim() : '',
+      data.bookingType === 'b2b' ? Math.max(0, Number(data.guestCollectAmount || 0)) : 0,
+      data.bookingType === 'b2b' ? Math.max(0, Number(data.guestCollectedAmount || 0)) : 0
     ]
   );
   return rows[0];
@@ -331,7 +342,9 @@ async function updateBooking(tenantId, bookingId, merged, totalAmount, remaining
        driver_name = $39, driver_phone = $40, vehicle_number = $41, pickup_time = $42,
        pickup_location = $43, drop_location = $44, voucher_notes = $45,
        transports = $46, hotels_stay = $47, source_quotation_id = $48,
-       boys_count = $49, girls_count = $50
+       boys_count = $49, girls_count = $50,
+       booking_type = $51, b2b_partner_name = $52, b2b_partner_phone = $53,
+       guest_collect_amount = $54, guest_collected_amount = $55
      WHERE tenant_id = $24 AND booking_id = $25
      RETURNING *`,
     [
@@ -349,7 +362,12 @@ async function updateBooking(tenantId, bookingId, merged, totalAmount, remaining
       dropLocation, voucherNotes,
       JSON.stringify(transports), JSON.stringify(hotelsStay), merged.sourceQuotationId || null,
       Math.max(0, Number.parseInt(merged.boysCount, 10) || 0),
-      Math.max(0, Number.parseInt(merged.girlsCount, 10) || 0)
+      Math.max(0, Number.parseInt(merged.girlsCount, 10) || 0),
+      merged.bookingType === 'b2b' ? 'b2b' : 'own',
+      merged.bookingType === 'b2b' ? String(merged.b2bPartnerName || '').trim() : '',
+      merged.bookingType === 'b2b' ? String(merged.b2bPartnerPhone || '').trim() : '',
+      merged.bookingType === 'b2b' ? Math.max(0, Number(merged.guestCollectAmount || 0)) : 0,
+      merged.bookingType === 'b2b' ? Math.max(0, Number(merged.guestCollectedAmount || 0)) : 0
     ]
   );
   return rows[0];
@@ -362,6 +380,8 @@ function buildBookingFilterClause(params) {
     status = '',
     trip = '',
     teamMember = '',
+    bookingType = '',
+    b2bPartnerName = '',
     departureDate = '',
     departureFrom = '',
     departureTo = '',
@@ -377,6 +397,17 @@ function buildBookingFilterClause(params) {
 
   if (!includeDeleted) {
     whereClauses.push('b.deleted = FALSE');
+  }
+
+  if (bookingType === 'b2b') {
+    whereClauses.push(`COALESCE(b.booking_type, 'own') = 'b2b'`);
+  } else if (bookingType === 'own') {
+    whereClauses.push(`COALESCE(b.booking_type, 'own') <> 'b2b'`);
+  }
+
+  if (b2bPartnerName && String(b2bPartnerName).trim()) {
+    whereClauses.push(`LOWER(COALESCE(b.b2b_partner_name, '')) ILIKE $${paramIndex++} ESCAPE '\\'`);
+    values.push(`%${escapeLike(String(b2bPartnerName).trim().toLowerCase())}%`);
   }
 
   if (status) {
@@ -431,7 +462,7 @@ function buildBookingFilterClause(params) {
 
   if (search && search.trim()) {
     const tokens = search.trim().split(/\s+/).filter(Boolean);
-    const searchTarget = "CONCAT_WS(' ', b.customer_name, b.booking_id, b.email, b.phone, b.trip, b.team_member, b.travel_status, b.notes)";
+    const searchTarget = "CONCAT_WS(' ', b.customer_name, b.booking_id, b.email, b.phone, b.trip, b.team_member, b.travel_status, b.b2b_partner_name, b.notes)";
     const searchConditions = tokens.map((token) =>
       buildTokenPredicate({
         token,
@@ -472,9 +503,10 @@ async function listBookingsPaged(params) {
   const offsetIndex = paramIndex++;
 
   const selectSql = `
-    SELECT b.*, tb.name AS batch_name, tb.batch_id AS batch_custom_id
+    SELECT b.*, tb.name AS batch_name, tb.batch_id AS batch_custom_id,
+           tb.trip_name AS batch_trip_name, tb.departure_date AS batch_departure_date
     FROM bookings b
-    LEFT JOIN tour_batches tb ON b.batch_id = tb.id
+    LEFT JOIN tour_batches tb ON b.batch_id = tb.id AND tb.deleted = FALSE
     WHERE ${whereSql} 
     ${orderSql} 
     LIMIT $${limitIndex} OFFSET $${offsetIndex}
@@ -708,6 +740,7 @@ async function getUpcomingDepartures(daysAhead) {
      JOIN settings s ON s.tenant_id = b.tenant_id AND s.auto_reminders_enabled = TRUE
      WHERE b.deleted = FALSE
        AND b.travel_status = 'Booked'
+       AND COALESCE(b.booking_type, 'own') <> 'b2b'
        AND ${DEPARTS_IN_DAYS}`,
     [daysAhead]
   );
@@ -722,6 +755,7 @@ async function getPendingPaymentBookings(daysAhead) {
      JOIN settings s ON s.tenant_id = b.tenant_id AND s.auto_reminders_enabled = TRUE
      WHERE b.deleted = FALSE
        AND b.travel_status = 'Booked'
+       AND COALESCE(b.booking_type, 'own') <> 'b2b'
        AND b.payment_status != 'Paid'
        AND b.remaining > 0
        AND ${DEPARTS_IN_DAYS}`,

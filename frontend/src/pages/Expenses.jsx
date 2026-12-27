@@ -8,6 +8,8 @@ import { useConfirm } from '../hooks/useConfirm.jsx';
 import { Table, Thead, Tbody, Tr, Th, Td } from '../components/common/Table.jsx';
 import Pagination from '../components/common/Pagination.jsx';
 import Drawer from '../components/common/Drawer.jsx';
+import { formatDate } from '../utils/formatters';
+import { filterSelectableBatches, formatBatchDropdownLabel } from '../utils/batchHelpers';
 
 const CATEGORIES = ['Hotel', 'Flight', 'Transport', 'Other'];
 
@@ -796,9 +798,9 @@ export default function Expenses() {
                     className="w-full bg-slate-50 dark:bg-zinc-900 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-zinc-700 rounded-xl px-3 py-2 text-xs font-semibold focus:ring-brand-500/20 focus:border-brand-500 outline-none"
                   >
                     <option value="">-- Choose Batch --</option>
-                    {batches.map((batch) => (
+                    {filterSelectableBatches(batches, form.batch_id).map((batch) => (
                       <option key={batch.id} value={batch.id}>
-                        {batch.name} - {batch.tripName} ({batch.departureDate})
+                        {formatBatchDropdownLabel(batch, formatDate)}
                       </option>
                     ))}
                   </select>
