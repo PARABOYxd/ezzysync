@@ -41,14 +41,31 @@ export const whatsappWebService = {
 
   listChats: async (searchOrOpts = '', opts = {}) => {
     const isObj = typeof searchOrOpts === 'object' && searchOrOpts !== null;
-    const search = isObj ? (searchOrOpts.search || '') : (searchOrOpts || '');
-    const limit = isObj ? searchOrOpts.limit : opts.limit;
-    const offset = isObj ? searchOrOpts.offset : opts.offset;
+    const raw = isObj ? searchOrOpts : { search: searchOrOpts || '', ...opts };
+    const {
+      search = '',
+      limit,
+      offset,
+      filter,
+      focusNoTrip,
+      focusNoDate,
+      focusSoon,
+      focusPast,
+      agentFilter,
+      includeCounts,
+    } = raw;
 
     const params = {};
     if (search) params.search = search;
     if (limit) params.limit = limit;
     if (offset) params.offset = offset;
+    if (filter && filter !== 'all') params.filter = filter;
+    if (focusNoTrip) params.focusNoTrip = 'true';
+    if (focusNoDate) params.focusNoDate = 'true';
+    if (focusSoon) params.focusSoon = 'true';
+    if (focusPast) params.focusPast = 'true';
+    if (agentFilter) params.agentFilter = agentFilter;
+    if (includeCounts === false) params.includeCounts = 'false';
 
     const res = await api.get('/whatsapp-web/chats', { params });
     return res.data;

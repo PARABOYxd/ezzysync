@@ -11,6 +11,7 @@ export default function FieldSelectionModal({
   onChange,
   onResetDefaults,
   extraContent = null,
+  manualCopyText = '',
   previewText = '',
   confirmLabel = 'Confirm',
   confirmIcon: ConfirmIcon = null,
@@ -95,6 +96,21 @@ export default function FieldSelectionModal({
             })}
           </div>
         </div>
+
+        {manualCopyText && (
+          <div className="space-y-1.5">
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">
+              Tap text below to select &amp; copy manually
+            </label>
+            <textarea
+              readOnly
+              value={manualCopyText}
+              onFocus={(e) => e.target.select()}
+              rows={5}
+              className="w-full text-xs font-mono bg-amber-50/50 dark:bg-zinc-950 border border-amber-300 dark:border-amber-800 rounded-xl p-2.5 text-slate-800 dark:text-zinc-200"
+            />
+          </div>
+        )}
 
         {previewText && (
           <div>

@@ -21,9 +21,14 @@ export async function copyText(text) {
     area.value = text;
     area.setAttribute('readonly', '');
     area.style.position = 'fixed';
+    area.style.top = '0';
+    area.style.left = '0';
     area.style.opacity = '0';
+    area.style.fontSize = '16px';
     document.body.appendChild(area);
+    area.focus({ preventScroll: true });
     area.select();
+    area.setSelectionRange(0, text.length);
     const ok = document.execCommand('copy');
     document.body.removeChild(area);
     return ok;

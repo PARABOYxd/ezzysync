@@ -5,6 +5,9 @@ try {
   // ws optional or fallback
 }
 const logger = require('../utils/logger');
+const { invalidateTenantChatCounts } = require('./whatsappChatCountsCache');
+
+const CHAT_COUNT_INVALIDATING_PREFIXES = ['WHATSAPP_', 'LEAD_', 'BOOKING_', 'FOLLOW_UP_'];
 
 let wss;
 const clients = new Set();
@@ -46,6 +49,10 @@ function init(server) {
 }
 
 function broadcastToTenant(tenantId, data) {
+  const type = String(data?.type || '');
+  if (tenantId && CHAT_COUNT_INVALIDATING_PREFIXES.some((p) => type.startsWith(p))) {
+    invalidateTenantChatCounts(tenantId);
+  }
   if (!wss) {
     logger.warn('WebSocket server not initialized; cannot broadcast.');
     return;
