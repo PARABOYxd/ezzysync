@@ -12,6 +12,7 @@ const SECRET_ENV_NAMES = [
   'MAIN_CRM_JWT_SECRET',
   'SMTP_PASS',
   'RESEND_API_KEY',
+  'GEMINI_API_KEY',
 ];
 
 /**
