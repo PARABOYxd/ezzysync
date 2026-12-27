@@ -7,6 +7,9 @@ const { login, me, requireSuperAdmin } = require('./auth');
 const apiRoutes = require('./routes');
 const monitorRoutes = require('./monitor/routes');
 const { startAiSnapshots } = require('./monitor/aiSnapshots');
+const leadsRoutes = require('./leads/routes');
+const { initLeadsSchema } = require('./leads/schema');
+const whatsapp = require('./leads/whatsapp');
 
 const app = express();
 const PORT = process.env.PORT || 5005;
@@ -37,6 +40,7 @@ app.get('/api/auth/me', requireSuperAdmin, me);
 
 // Master Admin Data & Operation Routes
 app.use('/api/monitor', monitorRoutes);
+app.use('/api/leads', leadsRoutes);
 app.use('/api', apiRoutes);
 
 // Error Handler
@@ -53,6 +57,22 @@ async function startServer() {
     console.log(`🔗 API Base: http://localhost:${PORT}/api`);
   });
   startAiSnapshots();
+
+  // The leads inbox must never keep the rest of the admin panel from working.
+  try {
+    await initLeadsSchema();
+    await whatsapp.resume();
+  } catch (err) {
+    console.error('❌ [Leads] Could not start the leads inbox:', err);
+  }
+}
+
+// A deploy stops the old server: save WhatsApp's keys and hang up, so the new one can take over.
+for (const signal of ['SIGTERM', 'SIGINT']) {
+  process.once(signal, () => {
+    setTimeout(() => process.exit(0), 5000).unref();
+    whatsapp.shutdown().catch(() => {}).finally(() => process.exit(0));
+  });
 }
 
 startServer();
