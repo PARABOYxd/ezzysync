@@ -27,10 +27,13 @@ const track = trackEvent;
 
 /**
  * Loads whichever of GA4 / GTM / Clarity has an id configured, and reports
- * the two conversions the marketing site can see:
- *   trial_click - any link to the CRM signup page
- *   demo_click  - any wa.me link (demo / question on WhatsApp)
- * Actual signups happen in the CRM app, so mark `sign_up` there.
+ * what the marketing site can see:
+ *   trial_click       - any link to the CRM signup page
+ *   demo_cta_click    - any wa.me link, or a link to the demo form on /contact
+ *                       (`channel` says which)
+ *   template_download - a file from /downloads
+ *   demo_form_start / demo_form_submit - sent by sections/DemoForm.js
+ * Actual signups, onboarding and payments happen in the CRM app, not here.
  */
 // Visits that came from an AI assistant's answer, by referrer host.
 // GA files most of these under "referral", mixed with everything else;
@@ -68,7 +71,9 @@ export default function SiteAnalytics() {
       const href = a.getAttribute("href");
       const params = { link_text: a.textContent.trim().slice(0, 60), page_path: location.pathname };
       if (/\/register(\?|$)/.test(href)) track("trial_click", params);
-      else if (href.startsWith("https://wa.me/")) track("demo_click", params);
+      else if (href.startsWith("https://wa.me/")) track("demo_cta_click", { ...params, channel: "whatsapp" });
+      else if (/^\/contact(#|$)/.test(href) || href === "#demo") track("demo_cta_click", { ...params, channel: "form" });
+      else if (href.startsWith("/downloads/")) track("template_download", { ...params, file: href.split("/").pop() });
     };
     document.addEventListener("click", onClick);
     return () => document.removeEventListener("click", onClick);

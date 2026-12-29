@@ -97,7 +97,7 @@ You don't need complex software to fix this, but you do need one place where the
 
 ## How EzzySync handles travel billing
 
-In EzzySync the accepted itinerary becomes a booking without retyping, and the booking produces the invoice. GST invoices carry your own invoice prefix and footer terms, and can be downloaded as PDF or sent by email or on WhatsApp. Advances and instalments are logged as receipts on the booking and the balance due is always shown; on the Agency Growth plan, Razorpay payments are matched to the right booking.
+In EzzySync a won lead becomes a booking without retyping, and the booking produces the [invoice](/features/travel-agency-invoicing) with your GSTIN, terms, UPI ID and QR code, as a PDF, by email or on WhatsApp. It does not work out the CGST, SGST or IGST split, so keep your accounting software for the tax invoice and returns. Advances and instalments are logged on the booking and the balance due is always shown, and you can switch on a reminder to the client 7 days and 2 days before departure.
 
 Each agency's data is isolated from every other account, staff logins have their own permissions, and bookings can be exported to CSV for your accountant. You can see how it fits together on the [booking management](/features/booking-management) page, or compare plans on [pricing](/pricing).
 

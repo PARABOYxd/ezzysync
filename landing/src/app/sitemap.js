@@ -2,6 +2,8 @@ import { getAllPosts } from "@/lib/blog";
 import { overrideDate } from "@/lib/seoOverrides";
 import { featurePages, solutionPages } from "@/content/seoPages";
 import { comparePages } from "@/content/comparePages";
+import { INTEGRATIONS_UPDATED } from "@/content/integrations";
+import { templates, TEMPLATES_UPDATED } from "@/content/templates";
 import { SITE_URL } from "@/lib/siteLinks";
 
 /**
@@ -13,16 +15,18 @@ import { SITE_URL } from "@/lib/siteLinks";
  * Bump the date here when you edit one of these pages.
  */
 const staticPages = [
-  { path: "", updated: "2026-09-24", priority: 1.0 },
+  { path: "", updated: "2026-12-29", priority: 1.0 },
   { path: "/free-itinerary-builder", updated: "2026-09-11", priority: 0.9 },
-  { path: "/features", updated: "2026-09-24", priority: 0.9 },
-  { path: "/solutions", updated: "2026-12-16", priority: 0.8 },
-  { path: "/pricing", updated: "2026-12-16", priority: 0.9 },
-  { path: "/compare/telecrm", updated: "2026-12-16", priority: 0.8 },
-  { path: "/compare/zoho", updated: "2026-12-16", priority: 0.8 },
-  { path: "/about", updated: "2026-12-16", priority: 0.6 },
-  { path: "/contact", updated: "2026-12-16", priority: 0.7 },
-  { path: "/blog", updated: "2026-11-03", priority: 0.7 },
+  { path: "/features", updated: "2026-12-29", priority: 0.9 },
+  { path: "/integrations", updated: INTEGRATIONS_UPDATED, priority: 0.8 },
+  { path: "/templates", updated: TEMPLATES_UPDATED, priority: 0.8 },
+  { path: "/solutions", updated: "2026-12-29", priority: 0.8 },
+  { path: "/pricing", updated: "2026-12-29", priority: 0.9 },
+  { path: "/compare/telecrm", updated: "2026-12-29", priority: 0.8 },
+  { path: "/compare/zoho", updated: "2026-12-29", priority: 0.8 },
+  { path: "/about", updated: "2026-12-29", priority: 0.6 },
+  { path: "/contact", updated: "2026-12-29", priority: 0.7 },
+  { path: "/blog", updated: "2026-12-29", priority: 0.7 },
   { path: "/terms", updated: "2026-08-01", priority: 0.2 },
   { path: "/privacy", updated: "2026-12-16", priority: 0.2 },
   { path: "/refund-policy", updated: "2026-12-16", priority: 0.2 },
@@ -32,9 +36,9 @@ const staticPages = [
 ];
 
 // Date the /features/* and /solutions/* content in content/seoPages.js last changed.
-const SEO_PAGES_UPDATED = "2026-12-16";
+const SEO_PAGES_UPDATED = "2026-12-29";
 // Date the /compare/* content in content/comparePages.js last changed.
-const COMPARE_PAGES_UPDATED = "2026-12-16";
+const COMPARE_PAGES_UPDATED = "2026-12-29";
 
 const toIso = (d) => new Date(d).toISOString();
 // A title/description rewrite by the weekly job counts as a change.
@@ -60,6 +64,11 @@ export default function sitemap() {
     ...comparePages.map((p) => ({
       url: `${SITE_URL}/compare/${p.slug}`,
       lastModified: latest(`/compare/${p.slug}`, COMPARE_PAGES_UPDATED),
+      priority: 0.8,
+    })),
+    ...templates.map((t) => ({
+      url: `${SITE_URL}/templates/${t.slug}`,
+      lastModified: latest(`/templates/${t.slug}`, TEMPLATES_UPDATED),
       priority: 0.8,
     })),
     ...getAllPosts().map((p) => ({

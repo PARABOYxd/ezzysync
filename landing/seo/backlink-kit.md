@@ -22,8 +22,8 @@ karti hain, aur hum inhe prove nahi kar sakte. Price ya feature badle to ye file
 | Company legal name | _(aap bharo)_ |
 | Deployment | Cloud / Web-based (SaaS) |
 | Platforms | Web (laptop and phone browser) — mobile app mat likhna |
-| Pricing model | Subscription, monthly. Free trial: yes (30 days, no credit card) |
-| Starting price | ₹999 per month |
+| Pricing model | Subscription, monthly or yearly. Free trial: yes (14 days, no credit card) |
+| Starting price | ₹1,999 per month + GST |
 | Target customers | Travel agencies, tour operators, DMCs, independent travel consultants (India) |
 | Company size served | Self-employed, 2–10, 11–50 |
 | Languages | English |
@@ -54,7 +54,7 @@ Cloud travel CRM for Indian agencies: WhatsApp lead inbox, lead pipeline, day-wi
 ### Medium description (~60 words)
 
 ```
-EzzySync is a cloud travel CRM built for Indian travel agencies, tour operators, DMCs and independent travel consultants. It brings WhatsApp and Instagram enquiries into one lead pipeline, reminds your team about follow-ups, builds day-wise itineraries, and produces GST quotations and invoices. Bookings, hotel vouchers and payments are tracked in the same place. 30-day free trial, no credit card.
+EzzySync is a cloud travel CRM built for Indian travel agencies, tour operators, DMCs and independent travel consultants. It brings WhatsApp and Instagram enquiries into one lead pipeline, reminds your team about follow-ups, builds day-wise itineraries, and produces GST quotations and invoices. Bookings, hotel vouchers and payments are tracked in the same place. 14-day free trial, no credit card.
 ```
 
 ### Long description (~200 words)
@@ -62,29 +62,29 @@ EzzySync is a cloud travel CRM built for Indian travel agencies, tour operators,
 ```
 EzzySync is a cloud travel CRM for Indian travel agencies, tour operators, DMCs and independent travel consultants. It runs in the browser on a laptop or phone, with nothing to install.
 
-Enquiries from WhatsApp (including click-to-WhatsApp ads), Instagram DMs and your website form are captured automatically as leads. Other leads can be added manually or imported from Excel/CSV. Each lead carries its source, destination, budget and assigned agent, and moves through a drag-and-drop Kanban pipeline. Follow-up dates put every lead in front of the right agent on the day it is due, with one-tap call, WhatsApp and email.
+Enquiries from WhatsApp (including click-to-WhatsApp ads), Instagram DMs, Meta lead ads, Google Sheets and your website form are captured automatically as leads. Other leads can be added manually or imported from Excel/CSV. Each lead carries its source, destination, budget and assigned agent, and moves through a drag-and-drop Kanban pipeline. Follow-up dates put every lead in front of the right agent on the day it is due, with one-tap call, WhatsApp and email.
 
 The day-wise itinerary builder covers sightseeing, hotel stays, transfers and flights, with inclusions and exclusions. An AI generator turns a destination, number of days and travel style into an editable draft. Quotations calculate GST (tour operator SAC 998555) and per-person pricing, and are shared as a mobile web link or a PDF on your letterhead.
 
-Accepted itineraries become bookings with hotel vouchers, driver duty slips and group departure batches. Advances and instalments are recorded per booking, GST invoices are generated as PDFs, and Razorpay payments are matched to bookings.
+Accepted itineraries become bookings with hotel vouchers, driver duty slips and group departure batches. Advances and instalments are recorded per booking, GST invoices are generated as PDFs, and automatic reminders can be switched on for clients with a balance.
 
 WhatsApp runs on the official Meta WhatsApp Cloud API with your own business number and a shared team inbox.
 
-Plans start at ₹999 per month, with a 30-day free trial and no credit card required.
+Plans start at ₹1,999 per month + GST, with a 14-day free trial and no credit card required.
 ```
 
 ### Key features (bullet list maangne wali sites ke liye)
 
 ```
 - WhatsApp lead inbox on the official Meta WhatsApp Cloud API
-- Automatic lead capture from WhatsApp, Instagram DMs and website forms
+- Automatic lead capture from WhatsApp, Instagram DMs, Meta lead ads, Google Sheets and website forms
 - Kanban lead pipeline with drag-and-drop stages
 - Follow-up reminders with one-tap call, WhatsApp and email
 - Day-wise itinerary builder with AI draft generator
 - GST quotations and invoices (SAC 998555) as PDF or web link
 - Bookings, hotel vouchers and driver duty slips
 - Group departure batches with seat tracking
-- Payment tracking with Razorpay matching
+- Advance, instalment and balance tracking with balance reminders
 - Hotel inventory with cost and selling rates
 - Team logins with per-user permissions
 - Excel/CSV lead import and bookings export
@@ -93,10 +93,10 @@ Plans start at ₹999 per month, with a 30-day free trial and no credit card req
 ### Pricing (plan-wise maangne wali sites ke liye)
 
 ```
-Solo Agent — ₹999/month: 1 login, unlimited leads and bookings, WhatsApp Cloud API, itineraries, quotations and invoices, 500 AI actions a month.
-Agency Growth — ₹2,499/month: up to 5 team logins, shared team inbox, 2,000 AI actions a month, your letterhead on quotes and PDFs.
-Enterprise & DMCs — custom pricing, billed annually: unlimited logins, multiple branches, custom WhatsApp workflows, data migration help, dedicated onboarding.
-All plans: 30-day free trial, no credit card.
+Starter — ₹1,999/month or ₹19,990/year: 3 team logins, 2,000 AI Credits a month, 5 GB storage.
+Growth — ₹4,499/month or ₹39,990/year: 10 team logins, 8,000 AI Credits a month, 25 GB storage, priority WhatsApp support.
+Enterprise — custom pricing, billed annually: unlimited logins, multiple branches, custom AI Credit limits, data migration help, dedicated onboarding.
+Every feature is on every plan. Prices + 18% GST. 14-day free trial, no credit card.
 ```
 
 ### "Alternative to" (AlternativeTo, SaaSHub, G2 "competitors" field)
@@ -121,10 +121,11 @@ I'd love feedback, especially from anyone who has worked in a travel agency.
 ## 3. Customers se link maangne ka WhatsApp message
 
 Jo agencies EzzySync use kar rahi hain aur jinki apni website hai, unhe bhejo. Same industry
-ki site se aaya link sabse valuable hota hai.
+ki site se aaya link sabse valuable hota hai. Link ke badle paisa, discount ya link mat dena, aur
+sabki website ke footer mein ek jaisa link mat lagwana: Google ise link scheme maanta hai.
 
 ```
-Hi [Name], ek chhoti si request hai. Agar aapko EzzySync pasand aa raha hai, to kya aap apni website ke footer mein "Powered by EzzySync" likh kar https://www.ezzysync.com se link kar sakte hain? Badle mein hum aapki agency ko apni website pe customer ke roop mein feature kar denge. Thank you!
+Hi [Name], ek chhoti si request hai. Agar EzzySync se aapka kaam aasaan hua hai, to kya aap apne blog ya "tools we use" page pe apna sachha experience likh sakte hain? Link https://www.ezzysync.com ka de sakte hain. Koi majboori nahi, jo sach lage vahi likhna. Thank you!
 ```
 
 ## 4. Kahan submit karna hai (is order mein)

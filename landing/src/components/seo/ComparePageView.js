@@ -92,6 +92,19 @@ export default function ComparePageView({ page }) {
                 </tbody>
               </table>
             </div>
+            {page.checked && (
+              <p className="mt-6 text-[15px] leading-relaxed text-ink-600 max-w-[72ch]">
+                Details about {page.other} are from its own public pages, read on {page.checked.on}:{" "}
+                {page.checked.sources.map(([name, href], i) => (
+                  <React.Fragment key={href}>
+                    {i > 0 && ", "}
+                    <a href={href} target="_blank" rel="noopener noreferrer nofollow" className="text-ink-900 link-line">{name}</a>
+                  </React.Fragment>
+                ))}
+                . Plans change, so check there before you decide. {page.other}{" "}
+                is a trademark of its owner; we aren&apos;t connected to it.
+              </p>
+            )}
           </div>
         </section>
 
@@ -102,7 +115,7 @@ export default function ComparePageView({ page }) {
         <section className="section-y border-t border-line">
           <div className="wrap grid grid-cols-1 md:grid-cols-2 gap-12">
             <div>
-              <h2 className="t-h3 text-ink-900">{page.other} is enough if…</h2>
+              <h2 className="t-h3 text-ink-900">{page.enoughTitle || `${page.other} is enough if…`}</h2>
               <ul className="mt-6 border-t border-line">
                 {page.enough.map((x) => (
                   <li key={x} className="flex gap-3 py-4 border-b border-line text-[16px] text-ink-600">
@@ -113,7 +126,7 @@ export default function ComparePageView({ page }) {
               </ul>
             </div>
             <div>
-              <h2 className="t-h3 text-ink-900">Time for a travel CRM when…</h2>
+              <h2 className="t-h3 text-ink-900">{page.switchTitle || "Time for a travel CRM when…"}</h2>
               <ul className="mt-6 border-t border-line">
                 {page.switchWhen.map((x) => (
                   <li key={x} className="flex gap-3 py-4 border-b border-line text-[16px] text-ink-900">

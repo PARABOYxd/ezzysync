@@ -102,8 +102,8 @@ const blogPosts = [
           </div>
         </div>
         <div className="bg-emerald-600 text-white rounded-lg p-2 flex items-center justify-between mt-auto z-10">
-          <span className="text-[9px] font-bold">Zero Banned Numbers</span>
-          <span className="text-[9px] font-bold">Meta Verified ✓</span>
+          <span className="text-[9px] font-bold">Official Cloud API</span>
+          <span className="text-[9px] font-bold">Approved templates</span>
         </div>
       </div>
     )

@@ -39,7 +39,7 @@ export default function FeaturesDeepDive() {
                   Track Every Traveler from Fresh Inquiry to Confirmed Booking
                 </h2>
                 <p className="text-ink-600 text-[16px] sm:text-[17px] leading-relaxed measure">
-                  Eliminate lost inquiries across personal phones. EzzySync captures leads automatically from WhatsApp, Instagram DMs and your website form into one visual pipeline, and every lead gets an owner.
+                  Eliminate lost inquiries across personal phones. EzzySync captures leads automatically from WhatsApp, Instagram DMs, Meta lead ads, Google Sheets and your website form into one visual pipeline, and every lead gets an owner.
                 </p>
               </ScrollReveal>
 
@@ -50,7 +50,7 @@ export default function FeaturesDeepDive() {
                     <span>Auto-Capture Ingestion</span>
                   </div>
                   <p className="text-[14px] text-ink-600 leading-relaxed">
-                    WhatsApp chats, Instagram DMs &amp; website forms become leads instantly.
+                    WhatsApp chats, Instagram DMs, lead ads &amp; website forms become leads on their own.
                   </p>
                 </div>
 
@@ -60,7 +60,7 @@ export default function FeaturesDeepDive() {
                     <span>Round-Robin Routing</span>
                   </div>
                   <p className="text-[14px] text-ink-600 leading-relaxed">
-                    Distribute leads among coordinators by destination or active workload.
+                    Share lead ad and Google Sheet leads evenly across your team.
                   </p>
                 </div>
 
@@ -80,7 +80,7 @@ export default function FeaturesDeepDive() {
                     <span>Follow-Up Reminders</span>
                   </div>
                   <p className="text-[14px] text-ink-600 leading-relaxed">
-                    Automated WhatsApp and desktop alerts before inquiries go cold.
+                    A daily list and email of who each agent needs to contact.
                   </p>
                 </div>
               </ScrollReveal>
@@ -288,7 +288,7 @@ export default function FeaturesDeepDive() {
                     <span>Meta Direct API</span>
                   </div>
                   <p className="text-[14px] text-ink-600 leading-relaxed">
-                    Zero risk of unofficial QR code bans or scraping tool shutdowns.
+                    The connection Meta supports for business numbers.
                   </p>
                 </div>
 
@@ -485,7 +485,7 @@ export default function FeaturesDeepDive() {
       </section>
 
       {/* ========================================================================= */}
-      {/* 4. SAC 998555 TRAVEL QUOTATIONS & GST INVOICING (Zig-Zag: UI Left, Text Right) */}
+      {/* 4. TRAVEL QUOTATIONS & INVOICES (Zig-Zag: UI Left, Text Right) */}
       {/* ========================================================================= */}
       <section id="quotations" className="py-16 sm:py-24 bg-slate-50 border-b border-slate-200 scroll-mt-20">
         <div className="max-w-[1240px] mx-auto px-5 sm:px-6">
@@ -504,9 +504,9 @@ export default function FeaturesDeepDive() {
                     </div>
                     <div className="text-right">
                       <span className="bg-emerald-100 text-emerald-800 font-semibold px-2 py-0.5 rounded text-[10px]">
-                        CONFIRMED QUOTE
+                        INVOICE
                       </span>
-                      <div className="text-[10px] font-mono text-slate-500 mt-1">QT-2026-0842</div>
+                      <div className="text-[10px] font-mono text-slate-500 mt-1">INV-BK0842</div>
                     </div>
                   </div>
 
@@ -518,21 +518,21 @@ export default function FeaturesDeepDive() {
                       <p className="text-slate-500">Destination: Maldives (5D/4N)</p>
                     </div>
                     <div className="text-right">
-                      <span className="text-slate-500 block">SAC Code:</span>
-                      <span className="font-mono font-semibold text-slate-800">998555 (Tour Operator)</span>
-                      <p className="text-slate-500 text-[10px]">5% GST Calculated</p>
+                      <span className="text-slate-500 block">Travellers:</span>
+                      <span className="font-mono font-semibold text-slate-800">2 adults</span>
+                      <p className="text-slate-500 text-[10px]">Price per person: ₹1,22,500</p>
                     </div>
                   </div>
 
                   {/* Financial Breakdown */}
                   <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-200 space-y-1 text-[11px]">
                     <div className="flex justify-between text-slate-600">
-                      <span>Package Base Cost:</span>
-                      <span>₹2,33,333</span>
+                      <span>Package, per person:</span>
+                      <span>₹1,22,500</span>
                     </div>
                     <div className="flex justify-between text-slate-600">
-                      <span>GST (5% under SAC 998555):</span>
-                      <span>₹11,667</span>
+                      <span>Travellers:</span>
+                      <span>× 2</span>
                     </div>
                     <div className="flex justify-between font-bold text-slate-900 border-t border-slate-200 pt-1 text-xs">
                       <span>Total Package Value:</span>
@@ -553,7 +553,7 @@ export default function FeaturesDeepDive() {
                   </div>
 
                   <div className="text-[10px] text-slate-500 border-t border-slate-100 pt-1.5 flex justify-between items-center">
-                    <span>HDFC Bank (IFSC: HDFC0001234)</span>
+                    <span>Payee: Royal Escapes Tours</span>
                     <span className="font-mono">UPI: royalescapes@hdfcbank</span>
                   </div>
 
@@ -565,13 +565,13 @@ export default function FeaturesDeepDive() {
             <div className="lg:col-span-6 space-y-5 order-1 lg:order-2">
               <ScrollReveal className="space-y-2.5">
                 <span className="t-label text-brand-700 block">
-                  GST Compliant Travel Invoicing
+                  Travel quotes and invoices
                 </span>
                 <h2 className="font-extrabold text-2xl sm:text-3xl lg:text-[2.2rem] text-slate-950 tracking-[-0.03em] leading-tight">
-                  Itemized Travel Quotes &amp; Tax Invoices with SAC 998555 Compliance
+                  Branded quotes and invoices, without retyping the trip
                 </h2>
                 <p className="text-ink-600 text-[16px] sm:text-[17px] leading-relaxed measure">
-                  Indian tourism taxation has strict rules for tour operators under SAC Code 998555. EzzySync automates GST calculations, locks gross profit margins before sending, and issues professional PDF invoices with complete agency banking details.
+                  Enter the per-person price once. EzzySync works out the booking total and the balance due, shows your profit on each booking, and makes a PDF invoice with your GSTIN and UPI details.
                 </p>
               </ScrollReveal>
 
@@ -579,30 +579,30 @@ export default function FeaturesDeepDive() {
                 <div className="bg-white p-3 rounded-xl border border-slate-200/90 shadow-2xs space-y-1">
                   <div className="flex items-center gap-1.5 font-semibold text-[15px] text-slate-900">
                     <Check className="w-3.5 h-3.5 text-brand-600 flex-shrink-0" />
-                    <span>SAC 998555 Invoicing</span>
+                    <span>Totals and Balance</span>
                   </div>
                   <p className="text-[14px] text-ink-600 leading-relaxed">
-                    Auto-calculates 5% GST without ITC or customized tax splits.
+                    Travellers × price, less what has been paid, always up to date.
                   </p>
                 </div>
 
                 <div className="bg-white p-3 rounded-xl border border-slate-200/90 shadow-2xs space-y-1">
                   <div className="flex items-center gap-1.5 font-semibold text-[15px] text-slate-900">
                     <Check className="w-3.5 h-3.5 text-brand-600 flex-shrink-0" />
-                    <span>Gross Margin Safeguard</span>
+                    <span>Profit per Booking</span>
                   </div>
                   <p className="text-[14px] text-ink-600 leading-relaxed">
-                    Auto-checks DMC net rates to prevent coordinators quoting at a loss.
+                    Enter hotel, flight and transport costs; a loss is flagged to the owner.
                   </p>
                 </div>
 
                 <div className="bg-white p-3 rounded-xl border border-slate-200/90 shadow-2xs space-y-1">
                   <div className="flex items-center gap-1.5 font-semibold text-[15px] text-slate-900">
                     <Check className="w-3.5 h-3.5 text-brand-600 flex-shrink-0" />
-                    <span>Multi-Tier Options</span>
+                    <span>Clear Inclusions</span>
                   </div>
                   <p className="text-[14px] text-ink-600 leading-relaxed">
-                    Present Standard, Deluxe &amp; Super Deluxe options in a single proposal.
+                    What&apos;s included, what isn&apos;t and your terms, on every quote.
                   </p>
                 </div>
 
@@ -612,14 +612,14 @@ export default function FeaturesDeepDive() {
                     <span>Branded PDF &amp; UPI QR</span>
                   </div>
                   <p className="text-[14px] text-ink-600 leading-relaxed">
-                    Agency logo, GSTIN, PAN, terms, and bank UPI QR codes.
+                    Agency logo, GSTIN, terms, UPI ID and payment QR code.
                   </p>
                 </div>
               </ScrollReveal>
 
               <div className="pt-1">
                 <Link
-                  href="/features/booking-management"
+                  href="/features/travel-agency-invoicing"
                   className="inline-flex items-center gap-2 min-h-11 text-[16px] font-semibold text-brand-700 hover:text-ink-900 group"
                 >
                   <span className="link-line">Explore quotes and invoicing</span>
@@ -660,7 +660,7 @@ export default function FeaturesDeepDive() {
                     <span>Hotel Reservation Vouchers</span>
                   </div>
                   <p className="text-[14px] text-ink-600 leading-relaxed">
-                    Check-in dates, meal plans, room counts &amp; supplier codes.
+                    Check-in dates, meal plans, room counts &amp; voucher number.
                   </p>
                 </div>
 
@@ -677,20 +677,20 @@ export default function FeaturesDeepDive() {
                 <div className="bg-slate-50 p-3 rounded-xl border border-slate-200/90 space-y-1">
                   <div className="flex items-center gap-1.5 font-semibold text-[15px] text-slate-900">
                     <Check className="w-3.5 h-3.5 text-brand-600 flex-shrink-0" />
-                    <span>Supplier Cost Ledger</span>
+                    <span>Supplier Costs</span>
                   </div>
                   <p className="text-[14px] text-ink-600 leading-relaxed">
-                    Track amounts payable to local DMCs, hotels &amp; fleet vendors.
+                    Record hotel, flight, transport &amp; other costs against the trip.
                   </p>
                 </div>
 
                 <div className="bg-slate-50 p-3 rounded-xl border border-slate-200/90 space-y-1">
                   <div className="flex items-center gap-1.5 font-semibold text-[15px] text-slate-900">
                     <Check className="w-3.5 h-3.5 text-brand-600 flex-shrink-0" />
-                    <span>Vendor WhatsApp Dispatch</span>
+                    <span>Sent on WhatsApp</span>
                   </div>
                   <p className="text-[14px] text-ink-600 leading-relaxed">
-                    Send vouchers and duty slips directly to drivers &amp; hotel desks.
+                    Send the hotel or cab voucher PDF straight to the traveler&apos;s chat.
                   </p>
                 </div>
               </ScrollReveal>
@@ -750,7 +750,7 @@ export default function FeaturesDeepDive() {
       </section>
 
       {/* ========================================================================= */}
-      {/* 6. MILESTONE PAYMENTS & RAZORPAY SYNC (Zig-Zag: UI Left, Text Right) */}
+      {/* 6. ADVANCES, INSTALMENTS & BALANCE REMINDERS (Zig-Zag: UI Left, Text Right) */}
       {/* ========================================================================= */}
       <section id="payments" className="py-16 sm:py-24 bg-slate-50 border-b border-slate-200 scroll-mt-20">
         <div className="max-w-[1240px] mx-auto px-5 sm:px-6">
@@ -763,11 +763,11 @@ export default function FeaturesDeepDive() {
                   
                   <div className="flex items-center justify-between pb-2.5 border-b border-slate-200">
                     <div>
-                      <h4 className="font-bold text-slate-900">Milestone Payment Reconciliation</h4>
+                      <h4 className="font-bold text-slate-900">Payments on this booking</h4>
                       <p className="text-[10px] text-slate-500">Traveler: Siddharth Sen • Total: ₹2,45,000</p>
                     </div>
                     <span className="text-[10px] font-mono font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded">
-                      Razorpay Webhook Active
+                      Balance ₹1,70,000
                     </span>
                   </div>
 
@@ -778,13 +778,13 @@ export default function FeaturesDeepDive() {
                         <Check className="w-3 h-3" />
                       </div>
                       <div>
-                        <div className="font-semibold text-slate-900 text-[11px]">Booking Advance (30%)</div>
-                        <div className="text-[10px] text-slate-500">Paid via Razorpay UPI • Webhook Verified</div>
+                        <div className="font-semibold text-slate-900 text-[11px]">Advance received</div>
+                        <div className="text-[10px] text-slate-500">UPI • 02 Jan • Ref 4521889012</div>
                       </div>
                     </div>
                     <div className="text-right">
                       <div className="font-bold text-emerald-700 text-xs">₹75,000</div>
-                      <div className="text-[9px] text-emerald-600 font-medium">Reconciled</div>
+                      <div className="text-[9px] text-emerald-600 font-medium">Logged</div>
                     </div>
                   </div>
 
@@ -795,13 +795,13 @@ export default function FeaturesDeepDive() {
                         <Clock className="w-3 h-3" />
                       </div>
                       <div>
-                        <div className="font-semibold text-slate-900 text-[11px]">Hotel Confirmation Installment (50%)</div>
-                        <div className="text-[10px] text-slate-500">Due before hotel voucher dispatch</div>
+                        <div className="font-semibold text-slate-900 text-[11px]">Balance still to collect</div>
+                        <div className="text-[10px] text-slate-500">Updates each time a payment is logged</div>
                       </div>
                     </div>
                     <div className="text-right">
-                      <div className="font-bold text-amber-700 text-xs">₹1,20,000</div>
-                      <div className="text-[9px] text-amber-600 font-medium">Pending Due</div>
+                      <div className="font-bold text-amber-700 text-xs">₹1,70,000</div>
+                      <div className="text-[9px] text-amber-600 font-medium">Due</div>
                     </div>
                   </div>
 
@@ -809,16 +809,16 @@ export default function FeaturesDeepDive() {
                   <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-200 flex items-center justify-between shadow-2xs">
                     <div className="flex items-center gap-2.5">
                       <div className="w-6 h-6 rounded-lg bg-slate-200 text-slate-700 flex items-center justify-center font-bold text-xs">
-                        3
+                        <Clock className="w-3 h-3" />
                       </div>
                       <div>
-                        <div className="font-semibold text-slate-900 text-[11px]">Final Departure Balance (20%)</div>
-                        <div className="text-[10px] text-slate-500">Due 7 days before departure</div>
+                        <div className="font-semibold text-slate-900 text-[11px]">Balance reminder to traveler</div>
+                        <div className="text-[10px] text-slate-500">7 days and 2 days before departure</div>
                       </div>
                     </div>
                     <div className="text-right">
-                      <div className="font-bold text-slate-700 text-xs">₹50,000</div>
-                      <div className="text-[9px] text-slate-500">Scheduled</div>
+                      <div className="font-bold text-slate-700 text-xs">Auto</div>
+                      <div className="text-[9px] text-slate-500">Switched on</div>
                     </div>
                   </div>
 
@@ -830,13 +830,13 @@ export default function FeaturesDeepDive() {
             <div className="lg:col-span-6 space-y-5 order-1 lg:order-2">
               <ScrollReveal className="space-y-2.5">
                 <span className="t-label text-brand-700 block">
-                  Financial Control &amp; Payment Schedules
+                  Advances &amp; Balances
                 </span>
                 <h2 className="font-extrabold text-2xl sm:text-3xl lg:text-[2.2rem] text-slate-950 tracking-[-0.03em] leading-tight">
-                  Split Bookings into Milestones with Automated Razorpay Reconciliation
+                  Know Who Has Paid, and Who Still Owes You
                 </h2>
                 <p className="text-ink-600 text-[16px] sm:text-[17px] leading-relaxed measure">
-                  Eliminate manual bank statement hunting and screenshot verifications in WhatsApp. EzzySync allows you to establish multi-stage payment schedules and accept payments through direct Razorpay links that reconcile booking ledgers automatically.
+                  Stop scrolling chats for UPI screenshots. Log every advance and instalment on the booking with its method, date and reference, and the balance is always up to date for the whole team.
                 </p>
               </ScrollReveal>
 
@@ -844,47 +844,47 @@ export default function FeaturesDeepDive() {
                 <div className="bg-white p-3 rounded-xl border border-slate-200/90 shadow-2xs space-y-1">
                   <div className="flex items-center gap-1.5 font-semibold text-[15px] text-slate-900">
                     <Check className="w-3.5 h-3.5 text-emerald-600 flex-shrink-0" />
-                    <span>Multi-Stage Deposits</span>
+                    <span>Part Payments</span>
                   </div>
                   <p className="text-[14px] text-ink-600 leading-relaxed">
-                    Custom deposit stages (Advance, Hotel Lock-in, Final Balance).
+                    Log the advance and as many instalments as the trip needs.
                   </p>
                 </div>
 
                 <div className="bg-white p-3 rounded-xl border border-slate-200/90 shadow-2xs space-y-1">
                   <div className="flex items-center gap-1.5 font-semibold text-[15px] text-slate-900">
                     <Check className="w-3.5 h-3.5 text-emerald-600 flex-shrink-0" />
-                    <span>Razorpay UPI Links</span>
+                    <span>UPI, Card, Cash or Bank</span>
                   </div>
                   <p className="text-[14px] text-ink-600 leading-relaxed">
-                    Send payment links for UPI (GPay, PhonePe), Cards &amp; Net Banking.
+                    Each entry keeps its method, date and transaction reference.
                   </p>
                 </div>
 
                 <div className="bg-white p-3 rounded-xl border border-slate-200/90 shadow-2xs space-y-1">
                   <div className="flex items-center gap-1.5 font-semibold text-[15px] text-slate-900">
                     <Check className="w-3.5 h-3.5 text-emerald-600 flex-shrink-0" />
-                    <span>Webhook Reconciliation</span>
+                    <span>Your UPI QR on Invoices</span>
                   </div>
                   <p className="text-[14px] text-ink-600 leading-relaxed">
-                    Ledger updates to &quot;Reconciled&quot; immediately on bank confirmation.
+                    Travelers pay you directly; EzzySync takes no cut.
                   </p>
                 </div>
 
                 <div className="bg-white p-3 rounded-xl border border-slate-200/90 shadow-2xs space-y-1">
                   <div className="flex items-center gap-1.5 font-semibold text-[15px] text-slate-900">
                     <Check className="w-3.5 h-3.5 text-emerald-600 flex-shrink-0" />
-                    <span>WhatsApp Receipts</span>
+                    <span>Balance Reminders</span>
                   </div>
                   <p className="text-[14px] text-ink-600 leading-relaxed">
-                    Travelers receive payment acknowledgments &amp; remaining balance alerts.
+                    Switch on WhatsApp and email reminders for trips with money due.
                   </p>
                 </div>
               </ScrollReveal>
 
               <div className="pt-1">
                 <Link
-                  href="/features/booking-management"
+                  href="/features/payment-tracking"
                   className="inline-flex items-center gap-2 min-h-11 text-[16px] font-semibold text-brand-700 hover:text-ink-900 group"
                 >
                   <span className="link-line">Explore payment tracking</span>
@@ -945,27 +945,27 @@ export default function FeaturesDeepDive() {
                     <span>Multi-Tenant Cloud Isolation</span>
                   </div>
                   <p className="text-[14px] text-ink-600 leading-relaxed">
-                    Isolated database instances ensure agency records are never co-mingled.
+                    Every record belongs to one agency account, and other accounts can't open it.
                   </p>
                 </div>
 
                 <div className="bg-slate-50 p-3 rounded-xl border border-slate-200/90 space-y-1">
                   <div className="flex items-center gap-1.5 font-semibold text-[15px] text-slate-900">
                     <Check className="w-3.5 h-3.5 text-brand-600 flex-shrink-0" />
-                    <span>Full Activity Audit Log</span>
+                    <span>Lead History and Notes</span>
                   </div>
                   <p className="text-[14px] text-ink-600 leading-relaxed">
-                    Complete timestamp history of all quotation edits and status changes.
+                    Calls, notes and follow-ups stay on the lead, with date and author.
                   </p>
                 </div>
               </ScrollReveal>
 
               <div className="pt-1">
                 <Link
-                  href="/features/customer-management"
+                  href="/features/team-management"
                   className="inline-flex items-center gap-2 min-h-11 text-[16px] font-semibold text-brand-700 hover:text-ink-900 group"
                 >
-                  <span className="link-line">How agency data is kept separate</span>
+                  <span className="link-line">Explore team roles and permissions</span>
                   <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" aria-hidden="true" />
                 </Link>
               </div>
