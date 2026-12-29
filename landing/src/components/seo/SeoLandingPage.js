@@ -11,7 +11,7 @@ import { waLink, WA_DEMO_TEXT } from "@/lib/contact";
 import { SITE_URL, linkLabel } from "@/lib/siteLinks";
 import { withSeo } from "@/lib/seoOverrides";
 import { PLAN_PRICE_MONTHLY, TRIAL_LABEL } from "@/data/plans";
-import { ProseSection, WorkedExample, RichText } from "./DeepDive";
+import { FactsTable, ProseSection, WorkedExample, RichText } from "./DeepDive";
 
 const SECTION_NAME = { features: "Features", solutions: "Solutions" };
 
@@ -201,6 +201,8 @@ export default function SeoLandingPage({ page, kind }) {
             </div>
           </section>
         )}
+
+        {page.table && <FactsTable table={page.table} className="section-y" />}
 
         {page.story?.workflow && (
           <ProseSection label={n(3, "In practice")} title={page.story.workflowTitle} paragraphs={page.story.workflow} />

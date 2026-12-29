@@ -12,6 +12,7 @@
  * pages lives in ./pageDepth.js and is merged in at the bottom of this file.
  */
 import { withDepth } from "./pageDepth";
+import { moreFeaturePages } from "./moreFeaturePages";
 
 export const featurePages = [
   {
@@ -19,19 +20,19 @@ export const featurePages = [
     label: "Lead management",
     metaTitle: "Travel Lead Management Software for Agencies | EzzySync",
     metaDescription:
-      "Capture travel inquiries from WhatsApp, Instagram, website forms and Excel into one pipeline. Assign leads to staff and stop losing bookings.",
+      "Capture travel inquiries from WhatsApp, Instagram, Meta lead ads, website forms and Google Sheets into one pipeline, and give every lead an owner.",
     h1: "Travel lead management that keeps every inquiry in one place",
     intro:
       "A traveler asks about Goa on WhatsApp, another replies to your Instagram ad in DMs, a third walks into the office. In EzzySync each of them ends up as a lead with a source, a destination, a budget and an owner — so nobody on your team has to ask “who is handling this?”",
     sections: [
       {
         title: "Every source lands in the same list",
-        body: "WhatsApp messages, Instagram DMs and website-form inquiries come in on their own. Walk-ins, calls and leads from other ads are added in a few seconds, and your old Excel sheet comes across with a CSV import. Each lead keeps its source, so you can see which channel actually sends paying travelers.",
-        points: ["WhatsApp (including click-to-WhatsApp ads), Instagram DMs and website forms captured automatically", "Excel / CSV import for your existing leads", "Other sources - Google Ads, walk-ins, referrals - tagged on the lead"],
+        body: "WhatsApp messages, Instagram DMs, Facebook and Instagram lead ads, connected Google Sheets and website-form inquiries come in on their own. Walk-ins, calls and Google Ads leads are added in a few seconds, and your old Excel sheet comes across with a CSV import. Each lead keeps its source, so you can see which channel actually sends paying travelers.",
+        points: ["WhatsApp (including click-to-WhatsApp ads), Instagram DMs, Meta lead ads, Google Sheets and website forms captured automatically", "Excel / CSV import for your existing leads", "Other sources - Google Ads, walk-ins, referrals - tagged on the lead"],
       },
       {
         title: "A pipeline you can see at a glance",
-        body: "Drag leads across stages — New, Contacted, Requirements gathered, Won or Lost — on a kanban board. Each column shows the total value sitting in it, so stuck inquiries are obvious.",
+        body: "Drag leads across stages — New, Contacted, Qualified, Negotiating, Won or Lost — on a kanban board. Each column shows the total value sitting in it, so stuck inquiries are obvious.",
         points: ["Drag-and-drop stages", "Pipeline value per stage", "Filter by agent, customer, phone or package"],
       },
       {
@@ -41,7 +42,7 @@ export const featurePages = [
       },
     ],
     steps: [
-      "Inquiry arrives on WhatsApp, Instagram or your website form, or is typed in by your staff",
+      "Inquiry arrives on WhatsApp, Instagram, a lead ad or your website form, or is typed in by your staff",
       "Lead is created with source, destination and budget",
       "Assigned agent follows up and moves it through the pipeline",
       "Won leads turn into an itinerary, quote and booking",
@@ -57,7 +58,7 @@ export const featurePages = [
       },
       {
         q: "Does it show which lead source brings the most bookings?",
-        a: "Every lead keeps its source, so you can filter by source and compare how many turned into won bookings.",
+        a: "Every lead keeps its source. Export your leads to CSV and compare the source and stage columns to see which channel brings bookings, not just messages.",
       },
     ],
     related: ["/features/follow-up-automation", "/features/whatsapp-automation", "/solutions/travel-agencies"],
@@ -113,9 +114,9 @@ export const featurePages = [
   {
     slug: "itinerary-builder",
     label: "Itinerary builder",
-    metaTitle: "Travel Itinerary Builder with PDF & GST Quotes | EzzySync",
+    metaTitle: "Travel Itinerary Builder with PDF & Link Quotes | EzzySync",
     metaDescription:
-      "Build day-wise itineraries with hotels, sightseeing, transfers and flights. Share a branded PDF or mobile link and turn it into a GST quote in one step.",
+      "Build day-wise itineraries with hotels, sightseeing, transfers and flights. Add your price and share it with the client as a branded PDF or a mobile link.",
     h1: "Travel itinerary software for day-wise plans and quotes",
     intro:
       "Rebuilding the same Kerala or Kashmir plan in Word for every client eats hours. In EzzySync you lay out the trip day by day once, price it, and share it as a clean PDF or a link the client opens on their phone.",
@@ -127,19 +128,19 @@ export const featurePages = [
       },
       {
         title: "Price it in the same place",
-        body: "Add the package cost and EzzySync works out GST and totals. Hotel cost and selling rates come from your saved hotel list, so margins are visible before you send.",
-        points: ["GST worked out on the quote", "Cost vs selling price from your hotel inventory", "Per-person price for group quotes"],
+        body: "Set one package price, or a different price for each pickup point. Costing templates keep hotel, flight, transport and other cost per person, so you see the margin before you send.",
+        points: ["One package price, or a price per pickup point", "Saved per-person costing for repeat trips", "Your cost is never shown to the client"],
       },
       {
         title: "Share it the way clients read it",
-        body: "Send a public link that opens cleanly on a phone, or download a PDF on your letterhead. Track whether the client has accepted the quote.",
+        body: "Send a public link that opens cleanly on a phone, or download a PDF on your letterhead. Change the plan later and the same link shows the new version.",
         points: ["Mobile web link and PDF", "Your logo and agency details", "Acceptance status per quote"],
       },
     ],
     steps: [
       "Pick the lead and destination",
       "Lay out days, hotels and transfers — or duplicate a past trip",
-      "Add pricing; GST and totals are calculated",
+      "Set the package price, or one per pickup point",
       "Share the link or PDF on WhatsApp and track acceptance",
     ],
     faqs: [
@@ -193,7 +194,7 @@ export const featurePages = [
     faqs: [
       {
         q: "Does EzzySync send the follow-up message automatically?",
-        a: "EzzySync reminds your agent and opens the chat in one tap; the agent sends the message. Automatic WhatsApp alerts are used for events like new inquiries and payments.",
+        a: "No. EzzySync reminds your agent and opens the chat in one tap; the agent sends the message. Two things can go out on their own if you switch them on: a welcome message to a new WhatsApp chat, and departure and balance reminders on confirmed bookings.",
       },
       {
         q: "Can I see follow-ups for only one team member?",
@@ -204,17 +205,17 @@ export const featurePages = [
   },
   {
     slug: "booking-management",
-    label: "Bookings, vouchers & invoices",
-    metaTitle: "Travel Booking Management & GST Invoices | EzzySync",
+    label: "Booking management",
+    metaTitle: "Travel Booking Management Software for Agencies | EzzySync",
     metaDescription:
-      "Turn accepted quotes into bookings, track hotel confirmations and voucher numbers, record advance and balance payments, and issue GST invoices.",
+      "Turn won leads into bookings, track hotel confirmations and voucher numbers, record advance and balance payments, and send branded invoices.",
     h1: "Travel booking management, from confirmed quote to invoice",
     intro:
-      "Once a client says yes, the real work starts: hotel confirmations, vouchers, advances, balances and a GST invoice. EzzySync keeps all of it on the booking, so nothing lives in a separate sheet.",
+      "Once a client says yes, the real work starts: hotel confirmations, vouchers, advances, balances and an invoice. EzzySync keeps all of it on the booking, so nothing lives in a separate sheet.",
     sections: [
       {
         title: "Bookings that fill themselves",
-        body: "Pick the accepted itinerary and the booking form is pre-filled with the customer, trip and price. Link each hotel and room category from your hotel list.",
+        body: "Convert the lead and the booking form is pre-filled with the customer, trip and price. Link each hotel and room category from your hotel list.",
         points: ["Create a booking from an itinerary", "Hotel and room category per stay", "Upcoming trips view by departure date"],
       },
       {
@@ -223,21 +224,21 @@ export const featurePages = [
         points: ["Pending / confirmed status per hotel", "Voucher ID on each booking", "Driver duty slips for transfers"],
       },
       {
-        title: "Payments and GST invoices",
-        body: "Record the advance and every instalment against the booking and see the balance due before travel. Generate invoices with GST worked out, your own invoice prefix and terms, and send them by email or WhatsApp.",
-        points: ["Advance, instalments and balance due", "GST with tour operator SAC 998555", "Razorpay payments matched to bookings"],
+        title: "Payments and invoices",
+        body: "Record the advance and every instalment against the booking and see the balance due before travel. Every booking has an invoice with your logo, GSTIN and terms, ready to send by email or WhatsApp.",
+        points: ["Advance, instalments and balance due", "Invoice with your GSTIN, UPI ID and QR code", "Optional balance reminders 7 and 2 days before departure"],
       },
     ],
     steps: [
-      "Client accepts the quote",
+      "Client says yes to the quote",
       "Booking is created from the itinerary",
       "Hotels confirmed, vouchers issued, advance recorded",
-      "GST invoice sent; balance tracked until travel",
+      "Invoice sent; balance tracked until travel",
     ],
     faqs: [
       {
-        q: "Does the invoice handle GST?",
-        a: "Yes. Invoices calculate GST, use your custom invoice prefix and footer terms, and can be downloaded as PDF or sent by email or WhatsApp.",
+        q: "Does EzzySync calculate GST on the invoice?",
+        a: "No. The invoice prints your GSTIN and the package total you entered, with the amount paid and the balance. It does not split out CGST, SGST or IGST, so raise the tax invoice from your accounting software if you need that split.",
       },
       {
         q: "Can I record part payments?",
@@ -300,20 +301,20 @@ featurePages.push({
   label: "Automation",
   metaTitle: "Travel Agency Automation: What to Automate | EzzySync",
   metaDescription:
-    "What a travel agency can automate: lead capture, reminders, GST quotes, bookings and payment matching - and what should still be done by a person.",
+    "What a travel agency can automate: lead capture, follow-up lists, bookings, invoices and balance reminders - and what a person should still do.",
   h1: "Travel agency automation, without losing the personal touch",
   intro:
     "Travellers book with the agent who replies fast and remembers the details. Automation should take the retyping, chasing and calculating off your team so they can do exactly that. Here is what EzzySync automates, step by step - and what it deliberately leaves to a person.",
   sections: [
     {
       title: "Automated: getting the inquiry in",
-      body: "New inquiries from WhatsApp, Instagram DMs and your website form land as leads with their source, instead of being copied from chats into a sheet. Old Excel lists come across in one CSV import.",
-      points: ["Leads created from WhatsApp, Instagram DMs and website forms", "Source kept on every lead", "One-time Excel / CSV import"],
+      body: "New inquiries from WhatsApp, Instagram DMs, Meta lead ads, Google Sheets and your website form land as leads with their source, instead of being copied from chats into a sheet. Old Excel lists come across in one CSV import.",
+      points: ["Leads created from WhatsApp, Instagram, lead ads, Google Sheets and website forms", "Source kept on every lead", "One-time Excel / CSV import"],
     },
     {
       title: "Automated: the paperwork",
-      body: "GST and totals are worked out on every quote. An accepted itinerary pre-fills the booking, the booking pre-fills the invoice, and Razorpay payments are matched to the right booking.",
-      points: ["GST (SAC 998555) and per-person totals on quotes", "Itinerary → booking → invoice without retyping", "Razorpay payments matched to bookings"],
+      body: "The booking total is worked out from travellers and price. A converted lead pre-fills the booking, the booking pre-fills the invoice, and clients can get departure and balance reminders before they travel (you switch these on in Settings).",
+      points: ["Booking total and balance worked out for you", "Lead → booking → invoice without retyping", "Departure and balance reminders before travel"],
     },
     {
       title: "Automated: remembering",
@@ -328,14 +329,14 @@ featurePages.push({
   ],
   steps: [
     "Inquiry arrives and becomes a lead automatically",
-    "Agent builds the itinerary; GST quote is calculated",
+    "Agent builds the itinerary and sends the priced quote",
     "Accepted quote becomes a booking without retyping",
-    "Payments are logged or matched; invoice goes out on WhatsApp",
+    "Payments are logged; invoice goes out on WhatsApp",
   ],
   faqs: [
     {
       q: "Does EzzySync send automatic follow-up messages?",
-      a: "No. It shows each agent who to follow up today and opens the WhatsApp chat in one tap; the agent writes the message. Automatic WhatsApp alerts are used for events such as a new inquiry or a payment.",
+      a: "No. It shows each agent who to follow up today and opens the WhatsApp chat in one tap; the agent writes the message. Once a trip is booked, departure and balance reminders can go out on their own; you switch them on in Settings.",
     },
     {
       q: "What is the quickest win from automating a travel agency?",
@@ -355,7 +356,7 @@ export const solutionPages = [
     label: "Travel agencies",
     metaTitle: "Travel Agency CRM Software in India | EzzySync",
     metaDescription:
-      "CRM for travel agencies selling holiday packages: shared WhatsApp inbox, lead pipeline, day-wise itineraries, GST quotes and payment tracking in one tool.",
+      "CRM for travel agencies selling holiday packages: shared WhatsApp inbox, lead pipeline, day-wise itineraries, quotes and payment tracking in one tool.",
     h1: "CRM software for travel agencies",
     intro:
       "Retail travel agencies live on volume: dozens of package inquiries a week, most of them on WhatsApp, each needing a quick quote. EzzySync is set up for exactly that loop — inquiry, itinerary, quote, follow-up, booking.",
@@ -387,7 +388,7 @@ export const solutionPages = [
     label: "Tour operators & DMCs",
     metaTitle: "Tour Operator CRM & Software for DMCs | EzzySync",
     metaDescription:
-      "Tour operator software for fixed departures and custom tours: group batches, hotel cost and selling rates, trip costing, vouchers and GST invoices.",
+      "Tour operator software for fixed departures and custom tours: group batches, hotel cost and selling rates, trip costing, vouchers and invoices.",
     h1: "Tour operator software for departures, hotels and costing",
     intro:
       "Tour operators and DMCs carry more moving parts than a retail agency: group departures, contracted hotel rates, driver duty slips and margins that disappear if one cost is missed. EzzySync keeps the operations side next to the sales side.",
@@ -397,9 +398,9 @@ export const solutionPages = [
       { title: "Margins found out too late", body: "Trip costs are totalled after travel, not before quoting." },
     ],
     fit: [
-      { title: "Group tour batches", body: "Set up fixed departures and see seats filled against capacity.", href: "/features/booking-management" },
+      { title: "Group tour batches", body: "Set up fixed departures and see seats filled against capacity.", href: "/features/group-tour-management" },
       { title: "Hotel inventory", body: "Room categories, contacts, and cost vs selling rates per property.", href: "/features/itinerary-builder" },
-      { title: "Trip costing and expenses", body: "Costing templates and expenses per trip to protect your margin.", href: "/features/booking-management" },
+      { title: "Trip costing and expenses", body: "Costing templates and expenses per trip to protect your margin.", href: "/features/trip-costing" },
     ],
     plan: "Growth for teams up to 10; Enterprise for multi-branch operators.",
     faqs: [
@@ -430,14 +431,14 @@ export const solutionPages = [
     ],
     fit: [
       { title: "Follow-up reminders", body: "Your list of who to contact, every morning.", href: "/features/follow-up-automation" },
-      { title: "Professional quotes", body: "Day-wise itinerary and GST quote on your letterhead.", href: "/features/itinerary-builder" },
-      { title: "Invoices and payments", body: "Advance, balance and GST invoice on the booking.", href: "/features/booking-management" },
+      { title: "Professional quotes", body: "Day-wise itinerary and price on your letterhead.", href: "/features/itinerary-builder" },
+      { title: "Invoices and payments", body: "Advance, balance and invoice on the booking.", href: "/features/booking-management" },
     ],
     plan: "Starter — the full CRM with 3 logins (room for an assistant later), unlimited leads, itineraries, quotes, invoices and 2,000 AI Credits a month.",
     faqs: [
       {
         q: "Do I need a GST number to use EzzySync?",
-        a: "No. You can create itineraries and quotes without one. GST invoices use your GSTIN when you add it in Settings.",
+        a: "No. You can create itineraries and quotes without one. Your GSTIN is printed on invoices once you add it in Settings.",
       },
       {
         q: "Can I upgrade when I hire someone?",
@@ -463,7 +464,7 @@ export const solutionPages = [
     fit: [
       { title: "Lead assignment", body: "Every inquiry has one owner; reassign in a click.", href: "/features/lead-management" },
       { title: "Staff permissions", body: "Give each login access to what they need.", href: "/features/customer-management" },
-      { title: "Dashboard", body: "Bookings, monthly revenue, pending payments and expenses together.", href: "/features/booking-management" },
+      { title: "Dashboard", body: "Bookings, monthly revenue, pending payments and expenses together.", href: "/features/reports" },
     ],
     plan: "Growth — up to 10 team logins on one shared WhatsApp number.",
     faqs: [
@@ -483,25 +484,25 @@ export const solutionPages = [
     label: "International & outbound agencies",
     metaTitle: "CRM for Outbound & International Travel Agencies | EzzySync",
     metaDescription:
-      "Software for Indian agencies selling international packages: flight-inclusive itineraries, GST and TCS on invoices, advance tracking and hotel vouchers.",
+      "Software for Indian agencies selling international packages: flight-inclusive itineraries, long follow-up cycles, instalment tracking and hotel vouchers.",
     h1: "CRM for outbound and international travel agencies",
     intro:
-      "Dubai, Bali, Thailand and Europe packages carry bigger tickets, longer lead times and more paperwork than a weekend in Goa. EzzySync keeps the long sales cycle, the flight-inclusive itinerary and the tax on the invoice in one booking.",
+      "Dubai, Bali, Thailand and Europe packages carry bigger tickets, longer lead times and more paperwork than a weekend in Goa. EzzySync keeps the long sales cycle, the flight-inclusive itinerary and every instalment in one place.",
     pains: [
       { title: "Long cycles, cold leads", body: "A Europe inquiry can take weeks to close, and it goes quiet if nobody follows up on time." },
       { title: "Itineraries without the flights", body: "Flights sit in one email, hotels in another document, and the client gets three attachments." },
-      { title: "Tax on the invoice done by hand", body: "GST and TCS worked out in a calculator for every overseas package." },
+      { title: "Instalments nobody is adding up", body: "An advance, a visa-time payment and a final balance, spread over months and three bank screenshots." },
     ],
     fit: [
       { title: "Flight-inclusive day-wise plans", body: "Add flights, transfers, hotels and sightseeing to one itinerary and share it as a PDF or mobile link.", href: "/features/itinerary-builder" },
-      { title: "GST and TCS on invoices", body: "Invoices support GST and TCS with your own rates, prefix and footer.", href: "/features/booking-management" },
+      { title: "Every instalment on the booking", body: "Each payment has its method, date and reference, and the balance is always worked out.", href: "/features/payment-tracking" },
       { title: "Follow-ups for long cycles", body: "Every open international lead has an owner and a next follow-up date.", href: "/features/follow-up-automation" },
     ],
     plan: "Growth for sales teams of up to 10; Starter for up to 3.",
     faqs: [
       {
         q: "Can EzzySync add TCS to invoices for overseas packages?",
-        a: "Yes. Invoices support TCS alongside GST, using the tax rates you configure. Confirm the rate that applies to each sale with your accountant.",
+        a: "No. EzzySync doesn't calculate GST or TCS. The invoice shows your GSTIN, the package total, the amount paid and the balance; tax on overseas packages is worked out in your accounting software with your accountant.",
       },
       {
         q: "Can I put flights in the itinerary?",
@@ -551,10 +552,10 @@ export const solutionPages = [
     label: "Corporate travel desks",
     metaTitle: "CRM for Agencies Handling Corporate Travel | EzzySync",
     metaDescription:
-      "For travel agencies serving corporate clients: one profile per traveller, GST invoices with your prefix, part payments and vouchers for offsites and trips.",
+      "For travel agencies serving corporate clients: one profile per traveller, invoices with your GSTIN, part payments and vouchers for offsites and trips.",
     h1: "CRM for travel agencies that handle corporate travel",
     intro:
-      "Corporate clients send repeat requests from the same people, expect a proper GST invoice every time and often pay in parts. EzzySync gives the agency behind those trips one record per traveller and a clean paper trail per booking.",
+      "Corporate clients send repeat requests from the same people, expect a proper invoice every time and often pay in parts. EzzySync gives the agency behind those trips one record per traveller and a clean paper trail per booking.",
     pains: [
       { title: "Repeat travellers, retyped every time", body: "The same employees' details are entered again for each trip." },
       { title: "Invoices the accounts team rejects", body: "Missing GST details or inconsistent invoice numbers mean rework." },
@@ -562,14 +563,14 @@ export const solutionPages = [
     ],
     fit: [
       { title: "One profile per traveller", body: "Past trips, quotes, bookings and payments on each traveller's profile.", href: "/features/customer-management" },
-      { title: "GST invoices with your prefix", body: "Invoices with GST, your invoice prefix and footer, downloadable as PDF.", href: "/features/booking-management" },
+      { title: "Invoices with your GSTIN", body: "Your logo, GSTIN, terms and footer on every invoice, downloadable as PDF.", href: "/features/travel-agency-invoicing" },
       { title: "Receipts per booking", body: "Log several part payments against a booking and see the balance.", href: "/features/booking-management" },
     ],
     plan: "Growth for a team of up to 10; Enterprise for multi-branch corporate desks.",
     faqs: [
       {
         q: "Does EzzySync manage employee travel approvals or expense policies?",
-        a: "No. EzzySync is a CRM for the travel agency, not a corporate booking tool. It handles the agency's inquiries, itineraries, quotes, GST invoices, payments and vouchers for those trips.",
+        a: "No. EzzySync is a CRM for the travel agency, not a corporate booking tool. It handles the agency's inquiries, itineraries, quotes, invoices, payments and vouchers for those trips.",
       },
       {
         q: "Can I record several payments against one corporate booking?",
@@ -580,9 +581,22 @@ export const solutionPages = [
   },
 ];
 
+featurePages.push(...moreFeaturePages);
+
+/** How the features are grouped on /features and in the footer. */
+export const featureGroups = [
+  { title: "Leads and WhatsApp", slugs: ["lead-management", "whatsapp-automation", "ai-whatsapp-chatbot", "whatsapp-broadcast", "follow-up-automation", "customer-management"] },
+  { title: "Itineraries and quotes", slugs: ["itinerary-builder", "ai-itinerary-generator", "trip-costing"] },
+  { title: "Bookings and operations", slugs: ["booking-management", "hotel-inventory", "group-tour-management", "travel-vouchers", "b2b-travel-agents"] },
+  { title: "Money", slugs: ["travel-agency-invoicing", "payment-tracking", "reports"] },
+  { title: "Team and automation", slugs: ["team-management", "automation"] },
+];
+
 // Merge the long-form copy from ./pageDepth.js into the pages that have it.
 featurePages.forEach((p, i) => (featurePages[i] = withDepth(`/features/${p.slug}`, p)));
 solutionPages.forEach((p, i) => (solutionPages[i] = withDepth(`/solutions/${p.slug}`, p)));
+
+export const featuresByGroup = featureGroups.map((g) => ({ ...g, pages: g.slugs.map((s) => featurePages.find((p) => p.slug === s)) }));
 
 export const getFeaturePage = (slug) => featurePages.find((p) => p.slug === slug);
 export const getSolutionPage = (slug) => solutionPages.find((p) => p.slug === slug);

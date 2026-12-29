@@ -17,7 +17,7 @@ const num = (v) => v.toLocaleString("en-IN");
 export const faqData = [
   {
     q: "What is EzzySync?",
-    a: "EzzySync is a travel CRM for Indian travel agencies and tour operators. It keeps WhatsApp and Instagram inquiries in one pipeline, builds day-wise itineraries and GST quotes, and tracks every payment and voucher.",
+    a: "EzzySync is a travel CRM for Indian travel agencies and tour operators. It keeps WhatsApp and Instagram inquiries in one pipeline, builds day-wise itineraries and quotes, and tracks every payment and voucher.",
     category: "general",
   },
   {
@@ -37,17 +37,17 @@ export const faqData = [
   },
   {
     q: "How does Meta WhatsApp integration work?",
-    a: "EzzySync uses Meta's official WhatsApp Cloud API with your own credentials. Chats land in a shared team inbox on every plan, and automatic alerts go out for events such as a new inquiry or a payment.",
+    a: "EzzySync uses Meta's official WhatsApp Cloud API with your own credentials. Chats land in a shared team inbox on every plan, and agents can send itineraries, quotes and vouchers from the same screen.",
     category: "feature",
   },
   {
     q: "Can I create quotations and itineraries?",
-    a: "Yes. Build a day-wise itinerary with hotels, sightseeing and transfers, then share it as a PDF or mobile link with GST worked out on the quote.",
+    a: "Yes. Build a day-wise itinerary with hotels, sightseeing and transfers, then share it as a PDF or mobile link with your price on it.",
     category: "feature",
   },
   {
     q: "Can I track payments?",
-    a: "Yes. Log every advance and instalment against the booking and see what is still due. Razorpay payments are matched to the booking automatically.",
+    a: "Yes. Log every advance and instalment against the booking and see what is still due. Switch on automatic reminders and clients with a balance hear from you 7 days and 2 days before departure.",
     category: "feature",
   },
   {

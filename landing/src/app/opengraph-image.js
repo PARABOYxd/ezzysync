@@ -54,7 +54,7 @@ export default async function Image() {
               maxWidth: 440,
             }}
           >
-            WhatsApp leads · Day-wise itineraries · GST quotes · Payment tracking
+            WhatsApp leads · Day-wise itineraries · Quotes · Payment tracking
           </div>
           <div style={{ fontSize: 17, color: "#ea580c", fontWeight: 600 }}>
             ezzysync.com

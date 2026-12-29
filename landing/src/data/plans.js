@@ -146,13 +146,13 @@ export const INCLUDED_FEATURES = [
   "Shared WhatsApp inbox (QR or Cloud API)",
   "WhatsApp AI Auto-Reply (Autopilot)",
   "AI day-wise itineraries & PDF extraction",
-  "Branded quotes, GST invoices & vouchers",
-  "Payments ledger with Razorpay links",
+  "Branded quotes, invoices & vouchers",
+  "Payments ledger with balance reminders",
   `Bulk WhatsApp Broadcasts (${BROADCAST_LIMITS.qrPerDay}/day on QR, ${BROADCAST_LIMITS.cloudApiPerDay.toLocaleString("en-IN")}/day on Cloud API)`,
   "Group Tours, Hotels & Supplier Costing",
   "Meta Lead Ads, Google Sheets & Instagram sync",
   "Roles, lead pool & lead transfer",
-  "Reports, exports & audit logs",
+  "Reports & CSV exports",
   "Follow-up reminders & team dashboard",
 ];
 

@@ -35,7 +35,7 @@ export const articlesData = {
                   "name": "Which is the best CRM software for travel agencies in India?",
                   "acceptedAnswer": {
                     "@type": "Answer",
-                    "text": `It depends on your team size and how much of your sales happens on WhatsApp. EzzySync is built specifically for Indian travel agencies and tour operators, with 1-click WhatsApp Business API, AI day-wise itinerary builder, GST invoice generator, multi-agent chat inbox, and supplier cost management starting at ${PLAN_PRICE_LABEL.STARTER}/mo.`
+                    "text": `It depends on your team size and how much of your sales happens on WhatsApp. EzzySync is built specifically for Indian travel agencies and tour operators, with 1-click WhatsApp Business API, AI day-wise itinerary builder, branded invoices, multi-agent chat inbox, and supplier cost management starting at ${PLAN_PRICE_LABEL.STARTER}/mo.`
                   }
                 },
                 {
@@ -43,7 +43,7 @@ export const articlesData = {
                   "name": "Why do generic CRMs like Zoho or Salesforce fail for travel agents?",
                   "acceptedAnswer": {
                     "@type": "Answer",
-                    "text": "Generic CRMs lack travel-specific workflows such as day-wise sightseeing builders, hotel and flight voucher generation, supplier pricing calculation, and multi-pax GST billing. They require months of expensive custom coding."
+                    "text": "Generic CRMs lack travel-specific workflows such as day-wise sightseeing builders, hotel and flight voucher generation, supplier pricing calculation, and advance-and-balance billing. They require months of expensive custom coding."
                   }
                 },
                 {
@@ -68,7 +68,7 @@ export const articlesData = {
         </p>
 
         <p className="text-[15px] sm:text-[16px] text-slate-600 leading-[1.7] mb-6">
-          In this definitive 2026 guide, we evaluate and rank the <strong>top 7 travel agency CRM software solutions in India</strong> to help you pick the right tool for your agency's scale and workflow.
+          This guide compares <strong>7 CRMs that Indian travel agencies consider</strong>, so you can pick the right tool for your agency's size and workflow. EzzySync is our own product, so check the others yourself before you decide.
         </p>
 
         <h2 className="text-slate-900 font-bold mt-10 mb-4 text-[22px] tracking-tight">Quick Comparison Table: Top Travel CRMs in India (2026)</h2>
@@ -93,50 +93,58 @@ export const articlesData = {
                 <td className="p-3 text-orange-600 font-bold">{PLAN_PRICE_LABEL.STARTER} /mo</td>
               </tr>
               <tr>
-                <td className="p-3 font-semibold">2. TeleCRM</td>
+                <td className="p-3 font-semibold">2. <Link href="/compare/telecrm" className="underline">TeleCRM</Link></td>
                 <td className="p-3">Telesales & Call Heavy Teams</td>
                 <td className="p-3">✓ Basic API</td>
                 <td className="p-3 text-slate-400">✗ No (Generic)</td>
-                <td className="p-3">₹849 /user/mo</td>
+                <td className="p-3">₹799 /user/mo, billed yearly</td>
               </tr>
               <tr>
-                <td className="p-3 font-semibold">3. Zoho CRM</td>
-                <td className="p-3">Large Enterprise Corporations</td>
+                <td className="p-3 font-semibold">3. <Link href="/compare/zoho" className="underline">Zoho CRM</Link></td>
+                <td className="p-3">General Sales Teams of Any Size</td>
                 <td className="p-3">Requires 3rd Party Extension</td>
                 <td className="p-3 text-slate-400">✗ Requires custom dev</td>
-                <td className="p-3">₹1,300 /user/mo</td>
+                <td className="p-3">Standard ₹1,300 /user/mo, billed monthly</td>
               </tr>
               <tr>
                 <td className="p-3 font-semibold">4. Travefy</td>
                 <td className="p-3">Western Itinerary Design</td>
                 <td className="p-3 text-slate-400">✗ Limited WhatsApp</td>
                 <td className="p-3">✓ Visual Builder</td>
-                <td className="p-3">$35 /user (~₹2,900)</td>
+                <td className="p-3">$39 /mo, billed yearly</td>
               </tr>
               <tr>
                 <td className="p-3 font-semibold">5. HelloLeads</td>
                 <td className="p-3">Simple Lead Capture</td>
                 <td className="p-3">Basic Templates</td>
                 <td className="p-3 text-slate-400">✗ No Itineraries</td>
-                <td className="p-3">₹599 /user/mo</td>
+                <td className="p-3">₹400 /user/mo</td>
               </tr>
               <tr>
                 <td className="p-3 font-semibold">6. LeadSquared</td>
                 <td className="p-3">Large Tour Franchises</td>
                 <td className="p-3">✓ Enterprise WhatsApp</td>
                 <td className="p-3 text-slate-400">✗ Custom Module Needed</td>
-                <td className="p-3">Starts ₹1,250 /user/mo</td>
+                <td className="p-3">Ask for a quote</td>
               </tr>
               <tr>
                 <td className="p-3 font-semibold">7. Tutterfly CRM</td>
                 <td className="p-3">Traditional Travel Agencies</td>
                 <td className="p-3">Add-on module</td>
                 <td className="p-3">Manual Templates</td>
-                <td className="p-3">₹1,200 /user/mo</td>
+                <td className="p-3">Ask for a quote</td>
               </tr>
             </tbody>
           </table>
         </div>
+        <p className="text-xs text-slate-500 leading-[1.7] mb-6">
+          Prices are starting prices from public listings, looked up on 29 December 2026, before tax. They change often, so confirm on the vendor&apos;s own page:{" "}
+          <a href="https://telecrm.in/blog/affordable-crm-software-india/" target="_blank" rel="noopener noreferrer nofollow" className="underline">TeleCRM</a>,{" "}
+          <a href="https://www.zoho.com/crm/crm-for-everyone/pricing.html" target="_blank" rel="noopener noreferrer nofollow" className="underline">Zoho CRM</a>,{" "}
+          <a href="https://travefy.com/pricing" target="_blank" rel="noopener noreferrer nofollow" className="underline">Travefy</a>,{" "}
+          <a href="https://www.helloleads.io/en/" target="_blank" rel="noopener noreferrer nofollow" className="underline">HelloLeads</a>,{" "}
+          <a href="https://www.leadsquared.com/sales-crm-plans/" target="_blank" rel="noopener noreferrer nofollow" className="underline">LeadSquared</a>.
+        </p>
 
         <h2 className="text-slate-900 font-bold mt-10 mb-4 text-[22px] tracking-tight">1. EzzySync — Travel CRM Built for Indian Agencies</h2>
         <p className="text-[15px] sm:text-[16px] text-slate-600 leading-[1.7] mb-6">
@@ -168,8 +176,8 @@ export const articlesData = {
 
         <div className="my-10 p-6 rounded-2xl border border-orange-200 bg-orange-50/50 text-center">
           <h3 className="text-lg font-bold text-slate-900 mb-2">Ready to Scale Your Travel Agency?</h3>
-          <p className="text-slate-600 text-xs sm:text-sm mb-4">Start your 30-Day Free Trial with full Pro features unlocked. No credit card required.</p>
-          <a href={`${globalCrmUrl}/register`} className="btn-primary inline-block text-xs font-bold px-6 py-2.5 bg-[#F97316] hover:bg-[#EA580C] text-white rounded-lg transition-colors">Start 30-Day Free Trial</a>
+          <p className="text-slate-600 text-xs sm:text-sm mb-4">Start a 14-day free trial with full Growth access. No credit card required.</p>
+          <a href={`${globalCrmUrl}/register`} className="btn-primary inline-block text-xs font-bold px-6 py-2.5 bg-[#F97316] hover:bg-[#EA580C] text-white rounded-lg transition-colors">Start 14-day free trial</a>
         </div>
       </>
     )
@@ -196,7 +204,7 @@ export const articlesData = {
                   "name": "What is the difference between WhatsApp Business App and WhatsApp Business API?",
                   "acceptedAnswer": {
                     "@type": "Answer",
-                    "text": "The standard WhatsApp Business App is limited to 1 phone and lacks multi-agent routing, automated CRM lead capture, and bulk broadcast capabilities. WhatsApp Business API connects directly to your CRM, supports multiple team agents on one number, and prevents account bans."
+                    "text": "The standard WhatsApp Business App is limited to 1 phone and lacks multi-agent routing, automated CRM lead capture, and bulk broadcast capabilities. WhatsApp Business API connects directly to your CRM, and supports multiple team agents on one number through Meta's official setup."
                   }
                 },
                 {
@@ -204,7 +212,7 @@ export const articlesData = {
                   "name": "Can travel agencies get banned for sending itineraries on personal WhatsApp?",
                   "acceptedAnswer": {
                     "@type": "Answer",
-                    "text": "Yes. Sending bulk promotional messages or frequent PDF quotes from personal WhatsApp numbers violates WhatsApp Terms of Service and triggers automatic number bans. Official WhatsApp Cloud API eliminates this risk."
+                    "text": "Yes. Sending bulk promotional messages or frequent PDF quotes from personal WhatsApp numbers violates WhatsApp Terms of Service and triggers automatic number bans. The official WhatsApp Cloud API with approved templates and customer consent lowers this risk, but Meta can still restrict a number that people report or block."
                   }
                 }
               ]
@@ -221,7 +229,7 @@ export const articlesData = {
         </p>
 
         <ul className="list-disc pl-6 space-y-2 text-slate-600 mb-6 text-[15px]">
-          <li><strong>Single Device Lockout:</strong> Only one agent can handle client chats at a time.</li>
+          <li><strong>No Chat Ownership:</strong> Even with linked devices, nobody can see which agent is handling which client.</li>
           <li><strong>Lead Leaks:</strong> When an employee leaves your agency, your valuable client database walks out the door with them.</li>
           <li><strong>High Risk of Number Bans:</strong> Sending quotes to multiple new inquiries triggers WhatsApp anti-spam filters, getting your business number blocked overnight.</li>
         </ul>
@@ -241,8 +249,8 @@ export const articlesData = {
             <p className="text-xs text-slate-600">Send personalized, high-resolution day-wise itineraries directly inside the traveler's chat with real-time delivery tracking.</p>
           </div>
           <div className="bg-amber-50/50 border border-amber-100 p-4 rounded-xl">
-            <h3 className="font-bold text-amber-900 text-sm mb-1">⏰ Automated 24h & 48h Follow-ups</h3>
-            <p className="text-xs text-slate-600">If a customer doesn't respond after receiving a quote, the CRM sends a polite reminder automatically to recover the lead.</p>
+            <h3 className="font-bold text-amber-900 text-sm mb-1">⏰ Follow-Ups That Don't Get Forgotten</h3>
+            <p className="text-xs text-slate-600">If a customer goes quiet after a quote, the lead comes back on the agent's list on the day you set, with the chat one tap away.</p>
           </div>
           <div className="bg-purple-50/50 border border-purple-100 p-4 rounded-xl">
             <h3 className="font-bold text-purple-900 text-sm mb-1">🔒 Official, Meta-approved setup</h3>
@@ -256,7 +264,7 @@ export const articlesData = {
         </p>
 
         <ol className="list-decimal pl-6 space-y-3 text-slate-600 mb-8 text-[15px]">
-          <li><strong>Sign Up for EzzySync:</strong> Start a 30-Day Free Trial.</li>
+          <li><strong>Sign Up for EzzySync:</strong> Start a 14-day free trial, no card needed.</li>
           <li><strong>Navigate to Settings ➔ WhatsApp Setup:</strong> Request your agency WhatsApp number connection.</li>
           <li><strong>Verify Business Profile:</strong> Provide your Meta Business Manager ID and registered phone number.</li>
           <li><strong>Start Chatting & Converting:</strong> Assign inquiries to team agents, send day-wise quotes, and close trips faster than your competitors.</li>
@@ -359,13 +367,13 @@ export const articlesData = {
 
         <h2 className="text-slate-900 font-bold mt-10 mb-4 text-[22px] tracking-tight">Why Automation beats Manual Reminders</h2>
         <p className="text-[15px] sm:text-[16px] text-slate-600 leading-[1.7] mb-6">
-          Trying to track these timings for 50 leads at once is impossible. A travel CRM handles the queue for you. EzzySync logs every client’s status, schedules the follow-ups automatically, and allows you to send the WhatsApp template in a single click, saving hours of manual drafting.
+          Trying to track these timings for 50 leads at once is impossible. A travel CRM handles the queue for you. In EzzySync you set the next follow-up date after each conversation; on that day the lead is on the agent's list and one tap opens the WhatsApp chat. The agent writes the message, so it still sounds like a person.
         </p>
 
         <div className="my-10 p-6 rounded-2xl border border-orange-200 bg-orange-50/50 dark:bg-zinc-900 text-center">
           <h3 className="text-lg font-bold text-slate-900 dark:text-zinc-100 mb-2">Start Automating Your Booking Pipeline</h3>
           <p className="text-slate-600 dark:text-zinc-400 text-xs sm:text-sm mb-4">Never let another lead go cold. Centralize your follow-ups and scale your travel business.</p>
-          <a href="https://www.ezzysync.com/app" className="btn-primary inline-block text-xs font-bold px-6 py-2.5">Try EzzySync for Free</a>
+          <a href="https://www.ezzysync.com/app/register" className="btn-primary inline-block text-xs font-bold px-6 py-2.5">Try EzzySync for Free</a>
         </div>
       </>
     )
@@ -512,7 +520,7 @@ export const articlesData = {
 
         <ol className="list-decimal pl-6 space-y-4 text-slate-600 mb-8 text-[15px]">
           <li>
-            <strong>Capture Instantly:</strong> The moment a DM arrives, log it into your CRM. Do not leave it in the Instagram App. Move it to a centralized board. (Learn more about database security in our guide on <Link href="/blog/streamline-travel-agency-billing" className="text-brand-600 hover:underline">Secure Travel Invoicing and Database Isolation</Link>).
+            <strong>Capture Instantly:</strong> The moment a DM arrives, log it into your CRM. Do not leave it in the Instagram App. Move it to a centralized board. (For what happens after the booking, see our guide to <Link href="/blog/streamline-travel-agency-billing" className="text-brand-600 hover:underline">GST invoicing for travel agencies</Link>).
           </li>
           <li>
             <strong>Respond in 15 Minutes:</strong> Acknowledge and direct them to WhatsApp where detailed documents can be shared.
@@ -521,7 +529,7 @@ export const articlesData = {
             <strong>Share Interactive Itinerary & Quote:</strong> Send a visually appealing, responsive itinerary link rather than generic PDF files. (See details in <Link href="/blog/chatgpt-itinerary-travel-agents" className="text-brand-600 hover:underline">AI itineraries for travel agents</Link>).
           </li>
           <li>
-            <strong>Schedule Reminders:</strong> Set auto-reminders so agents follow up at 24 hours, 3 days, and 5 days.
+            <strong>Schedule Reminders:</strong> Set follow-up dates so agents get back to the lead after 24 hours, 3 days and 5 days.
           </li>
           <li>
             <strong>Secure Booking Deposit:</strong> Send a clean payment link to capture the advance token.
@@ -645,17 +653,17 @@ export const articlesData = {
               <tr>
                 <td className="p-4 font-semibold text-slate-800">Itinerary Design</td>
                 <td className="p-4 border-l border-slate-200">Gives a simple list of sights</td>
-                <td className="p-4 border-l border-slate-200 font-medium text-brand-700">Builds interactive, day-wise itineraries with maps and hotel cards</td>
+                <td className="p-4 border-l border-slate-200 font-medium text-brand-700">Builds day-wise itineraries with hotels, meals and photos, shared as a link or PDF</td>
               </tr>
               <tr>
                 <td className="p-4 font-semibold text-slate-800">Billing & Ledgers</td>
                 <td className="p-4 border-l border-slate-200">None (Manual invoicing)</td>
-                <td className="p-4 border-l border-slate-200 font-medium text-brand-700">Auto-calculates GST, margins, and sends secure checkout links</td>
+                <td className="p-4 border-l border-slate-200 font-medium text-brand-700">Tracks advances, balances and margins, and sends a branded invoice</td>
               </tr>
               <tr>
                 <td className="p-4 font-semibold text-slate-800">Customer Follow-ups</td>
                 <td className="p-4 border-l border-slate-200">Requires agent to manually text</td>
-                <td className="p-4 border-l border-slate-200 font-medium text-brand-700">Sends one-click WhatsApp follow-ups based on client activity logs</td>
+                <td className="p-4 border-l border-slate-200 font-medium text-brand-700">Lists who is due today and opens the WhatsApp chat in one tap</td>
               </tr>
             </tbody>
           </table>

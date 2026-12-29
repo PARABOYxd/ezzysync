@@ -100,9 +100,9 @@ That review is what makes next year's preparation faster.
 
 ## How EzzySync helps during the festive season
 
-EzzySync is a travel CRM built for this kind of season. Inquiries from WhatsApp, Instagram DMs and your website form become leads with an owner, and other inquiries are added in seconds. Ready packages live in the [itinerary builder](/features/itinerary-builder): duplicate one, change the dates and hotels, and GST and the per-person price are calculated. Every open lead has a follow-up date and appears on the agent's list on the day.
+EzzySync is a travel CRM built for this kind of season. Inquiries from WhatsApp, Instagram DMs and your website form become leads with an owner, and other inquiries are added in seconds. Ready packages live in the [itinerary builder](/features/itinerary-builder): duplicate one, change the hotels and the price, and send it as a link or PDF. Every open lead has a follow-up date and appears on the agent's list on the day.
 
-Accepted quotes become bookings with the advance, instalments and balance on them, hotel confirmations and voucher numbers per stay, and a GST invoice with your own prefix. EzzySync reminds your team and opens the chat; your agents write the messages. Compare plans on the [pricing](/pricing) page.
+Won leads become bookings with the advance, instalments and balance on them, hotel confirmations and voucher numbers per stay, and an invoice with your GSTIN on it. EzzySync reminds your team and opens the chat; your agents write the messages. Compare plans on the [pricing](/pricing) page.
 
 ## Frequently asked questions
 

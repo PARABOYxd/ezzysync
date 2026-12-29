@@ -22,7 +22,7 @@ import { readFile } from "node:fs/promises";
 
 const BASE = (process.env.BASE_URL || "http://localhost:3000").replace(/\/$/, "");
 const SITE = "https://www.ezzysync.com";
-const SKIP = [/^\/app(\/|$)/, /^\/api\//, /^\/_next\//, /\.(png|jpe?g|webp|avif|svg|ico|pdf|xml|txt)$/i];
+const SKIP = [/^\/app(\/|$)/, /^\/api\//, /^\/_next\//, /\.(png|jpe?g|webp|avif|svg|ico|pdf|xlsx|docx|xml|txt)$/i];
 
 const toPath = (href, from = "/") => {
   try {

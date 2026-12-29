@@ -15,7 +15,7 @@ function validateIndianPhone(raw) {
 
 const agenda = [
   "How leads land in the shared WhatsApp inbox",
-  "Building the itinerary and GST quote for that inquiry",
+  "Building the itinerary and quote for that inquiry",
   "Moving your existing Excel leads across",
 ];
 

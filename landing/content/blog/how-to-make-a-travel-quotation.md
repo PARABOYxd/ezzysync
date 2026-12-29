@@ -163,7 +163,7 @@ Write it in plain words with dates: what is refundable if the client cancels 30 
 
 End with one clear action: "Reply YES on WhatsApp to hold these hotels. We will send the payment link and confirmation."
 
-In EzzySync, the [itinerary builder](/features/itinerary-builder) puts the day-wise plan, hotels, inclusions, exclusions and GST-calculated price into one quote, shared as a mobile link or a PDF on your letterhead.
+In EzzySync, the [itinerary builder](/features/itinerary-builder) puts the day-wise plan, hotels, inclusions, exclusions and your final price into one quote, shared as a mobile link or a PDF on your letterhead.
 
 ## Step 4: GST on travel quotations, the basics
 
@@ -243,4 +243,4 @@ The same day if you can. A clear quote sent within a few hours, with one recomme
 
 ### Can I make travel quotations in Excel or Word?
 
-Yes, many agencies start that way. It gets hard when several staff send quotes, when you need GST worked out the same way every time, or when you want to know which quotes were accepted. A travel CRM keeps quotes, follow-ups and bookings linked to the same lead. See [what a travel CRM is](/blog/what-is-travel-crm) for when it makes sense to switch.
+Yes, many agencies start that way. It gets hard when several staff send quotes, when each of them prices a trip differently, or when you want to know which quotes turned into bookings. A travel CRM keeps quotes, follow-ups and bookings linked to the same lead. See [what a travel CRM is](/blog/what-is-travel-crm) for when it makes sense to switch.

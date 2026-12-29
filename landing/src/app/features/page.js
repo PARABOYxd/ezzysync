@@ -8,7 +8,7 @@ import WhyEzzySync from "../../components/sections/WhyEzzySync";
 import FAQ from "../../components/sections/FAQ";
 import { faqData } from "../../data/landingData";
 import { getCrmUrl, getTrialUrl } from "@/lib/crmUrl";
-import { featurePages } from "@/content/seoPages";
+import { featuresByGroup } from "@/content/seoPages";
 import { waLink, WA_FEATURES_WALKTHROUGH_TEXT, WA_FEATURES_DEMO_TEXT } from "@/lib/contact";
 import {
   ArrowRight,
@@ -25,7 +25,7 @@ import { withSeo } from "@/lib/seoOverrides";
 
 export const metadata = withSeo("/features", {
   title: "Travel CRM Features: Leads, Itineraries, Invoices | EzzySync",
-  description: "Every EzzySync feature: lead pipeline, shared WhatsApp inbox, day-wise itinerary builder, GST quotes and invoices, vouchers and payment tracking.",
+  description: "Every EzzySync feature: lead pipeline, shared WhatsApp inbox, day-wise itinerary builder, quotes and invoices, vouchers and payment tracking.",
   alternates: {
     canonical: "/features",
   },
@@ -35,7 +35,7 @@ export const metadata = withSeo("/features", {
   },
   openGraph: {
     title: "Travel CRM Features: Leads, Itineraries, Invoices | EzzySync",
-    description: "Every EzzySync feature: lead pipeline, shared WhatsApp inbox, day-wise itinerary builder, GST quotes and invoices, vouchers and payment tracking.",
+    description: "Every EzzySync feature: lead pipeline, shared WhatsApp inbox, day-wise itinerary builder, quotes and invoices, vouchers and payment tracking.",
     url: "https://www.ezzysync.com/features",
     siteName: "EzzySync Travel CRM",
     locale: "en_IN",
@@ -44,7 +44,7 @@ export const metadata = withSeo("/features", {
   twitter: {
     card: "summary_large_image",
     title: "Travel CRM Features: Leads, Itineraries, Invoices | EzzySync",
-    description: "Every EzzySync feature: lead pipeline, shared WhatsApp inbox, day-wise itinerary builder, GST quotes and invoices, vouchers and payment tracking.",
+    description: "Every EzzySync feature: lead pipeline, shared WhatsApp inbox, day-wise itinerary builder, quotes and invoices, vouchers and payment tracking.",
   },
 });
 
@@ -80,9 +80,9 @@ export default function FeaturesPage() {
     { name: "Inquiry Pipeline", href: "#pipeline", icon: Kanban },
     { name: "WhatsApp Team Inbox", href: "#whatsapp", icon: MessageSquare },
     { name: "Itinerary Builder", href: "#itinerary", icon: Compass },
-    { name: "GST Invoicing", href: "#quotations", icon: FileCheck },
+    { name: "Quotes and invoices", href: "#quotations", icon: FileCheck },
     { name: "Tour Operations", href: "#operations", icon: Car },
-    { name: "Milestone Payments", href: "#payments", icon: CreditCard },
+    { name: "Payment Tracking", href: "#payments", icon: CreditCard },
     { name: "Agency Security", href: "#security", icon: ShieldCheck },
   ];
 
@@ -136,19 +136,27 @@ export default function FeaturesPage() {
           </div>
         </nav>
 
-        <nav aria-label="Feature pages" className="border-b border-slate-200 bg-white">
-          <ul className="max-w-[1240px] mx-auto px-5 sm:px-6 py-6 flex flex-wrap justify-center gap-2.5">
-            {featurePages.map((p) => (
-              <li key={p.slug}>
-                <Link
-                  href={`/features/${p.slug}`}
-                  className="inline-flex items-center min-h-11 px-4 py-2 rounded-lg border border-slate-200 text-sm font-medium text-slate-700 hover:border-brand-400 hover:text-brand-700"
-                >
-                  {p.label}
-                </Link>
-              </li>
-            ))}
-          </ul>
+        <nav aria-labelledby="all-features" className="section-y border-b border-line">
+          <div className="wrap">
+            <h2 id="all-features" className="t-h2 text-ink-900">Every feature, by the job it does</h2>
+            <div className="mt-[clamp(40px,5vw,72px)] space-y-12">
+              {featuresByGroup.map((g) => (
+                <div key={g.title} className="grid-12 gap-y-4 border-t border-line pt-6">
+                  <h3 className="col-span-12 lg:col-span-3 text-[17px] font-medium text-ink-900">{g.title}</h3>
+                  <ul className="col-span-12 lg:col-span-9 grid grid-cols-1 sm:grid-cols-2 gap-x-10 gap-y-6">
+                    {g.pages.map((p) => (
+                      <li key={p.slug}>
+                        <Link href={`/features/${p.slug}`} className="group block py-1">
+                          <span className="inline-flex items-center min-h-11 text-[19px] text-ink-900"><span className="link-line">{p.label}</span></span>
+                          <span className="block text-[15px] leading-relaxed text-ink-600">{p.metaDescription}</span>
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          </div>
         </nav>
 
         {/* ========================================================================= */}

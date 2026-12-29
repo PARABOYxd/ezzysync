@@ -8,7 +8,7 @@ import SectionHeading from "../common/SectionHeading";
 const rows = [
   { name: "Day-wise itinerary builder", ezzysync: "yes", manual: "no", generic: "no" },
   { name: "Shared WhatsApp inbox for the team", ezzysync: "yes", manual: "no", generic: "partial" },
-  { name: "GST quotes with tour operator SAC", ezzysync: "yes", manual: "manual", generic: "partial" },
+  { name: "Trip quotes with pickup-wise prices", ezzysync: "yes", manual: "manual", generic: "partial" },
   { name: "Advance & balance tracking per trip", ezzysync: "yes", manual: "manual", generic: "partial" },
   { name: "Hotel vouchers & driver duty slips", ezzysync: "yes", manual: "no", generic: "no" },
 ];

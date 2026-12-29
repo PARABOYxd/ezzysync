@@ -2,8 +2,9 @@ import React from "react";
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import { getLoginUrl } from "@/lib/crmUrl";
-import { featurePages, solutionPages } from "@/content/seoPages";
+import { featuresByGroup, solutionPages } from "@/content/seoPages";
 import { comparePages } from "@/content/comparePages";
+import { templates } from "@/content/templates";
 import { waLink, DISPLAY_PHONE, TEL_PHONE, SUPPORT_EMAIL, SUPPORT_HOURS } from "@/lib/contact";
 
 const SOCIALS = [
@@ -75,10 +76,20 @@ export default function Footer({ crmUrl }) {
 
           <div className="lg:col-span-3">
             <Column title="Features">
-              {featurePages.map((p) => (
+              <li><Link href="/features" className={linkCls}><span className="link-line">All features</span></Link></li>
+              {/* The main page of each group; /features lists every one. */}
+              {featuresByGroup.map(({ pages: [p] }) => (
                 <li key={p.slug}><Link href={`/features/${p.slug}`} className={linkCls}><span className="link-line">{p.label}</span></Link></li>
               ))}
+              <li><Link href="/integrations" className={linkCls}><span className="link-line">Integrations</span></Link></li>
+            </Column>
+            <div className="mt-10" />
+            <Column title="Free tools">
               <li><Link href="/free-itinerary-builder" className={linkCls}><span className="link-line">Free itinerary builder</span></Link></li>
+              {templates.map((t) => (
+                <li key={t.slug}><Link href={`/templates/${t.slug}`} className={linkCls}><span className="link-line">{t.label}</span></Link></li>
+              ))}
+              <li><Link href="/templates" className={linkCls}><span className="link-line">All free templates</span></Link></li>
             </Column>
           </div>
 

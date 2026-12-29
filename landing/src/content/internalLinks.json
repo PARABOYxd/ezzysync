@@ -33,11 +33,11 @@
   },
   {
     "phrase": "billing",
-    "href": "/features/booking-management"
+    "href": "/features/travel-agency-invoicing"
   },
   {
     "phrase": "invoice",
-    "href": "/features/booking-management"
+    "href": "/features/travel-agency-invoicing"
   },
   {
     "phrase": "booking",
@@ -45,7 +45,7 @@
   },
   {
     "phrase": "gst",
-    "href": "/features/booking-management"
+    "href": "/blog/streamline-travel-agency-billing"
   },
   {
     "phrase": "crm",
@@ -110,5 +110,293 @@
     "href": "/blog/whatsapp-api-pricing-travel-agencies",
     "added": "2026-12-17",
     "reason": "new post"
+  },
+  {
+    "phrase": "google sheet",
+    "href": "/integrations",
+    "added": "2026-12-29",
+    "reason": "new page"
+  },
+  {
+    "phrase": "lead ads",
+    "href": "/integrations",
+    "added": "2026-12-29",
+    "reason": "new page"
+  },
+  {
+    "phrase": "integration",
+    "href": "/integrations",
+    "added": "2026-12-29",
+    "reason": "new page"
+  },
+  {
+    "phrase": "travel agency leads",
+    "href": "/blog/how-to-manage-travel-agency-leads",
+    "added": "2026-12-29",
+    "reason": "pillar post"
+  },
+  {
+    "phrase": "lead tracker",
+    "href": "/blog/how-to-manage-travel-agency-leads",
+    "added": "2026-12-29",
+    "reason": "pillar post"
+  },
+  {
+    "phrase": "message template",
+    "href": "/blog/whatsapp-message-templates-travel-agents",
+    "added": "2026-12-29",
+    "reason": "new post"
+  },
+  {
+    "phrase": "24-hour window",
+    "href": "/blog/whatsapp-message-templates-travel-agents",
+    "added": "2026-12-29",
+    "reason": "new post"
+  },
+  {
+    "phrase": "chatbot",
+    "href": "/features/ai-whatsapp-chatbot",
+    "added": "2026-12-29",
+    "reason": "new page"
+  },
+  {
+    "phrase": "autopilot",
+    "href": "/features/ai-whatsapp-chatbot",
+    "added": "2026-12-29",
+    "reason": "new page"
+  },
+  {
+    "phrase": "ai reply",
+    "href": "/features/ai-whatsapp-chatbot",
+    "added": "2026-12-29",
+    "reason": "new page"
+  },
+  {
+    "phrase": "ai itinerary",
+    "href": "/features/ai-itinerary-generator",
+    "added": "2026-12-29",
+    "reason": "new page"
+  },
+  {
+    "phrase": "itinerary generator",
+    "href": "/features/ai-itinerary-generator",
+    "added": "2026-12-29",
+    "reason": "new page"
+  },
+  {
+    "phrase": "broadcast",
+    "href": "/features/whatsapp-broadcast",
+    "added": "2026-12-29",
+    "reason": "new page"
+  },
+  {
+    "phrase": "bulk message",
+    "href": "/features/whatsapp-broadcast",
+    "added": "2026-12-29",
+    "reason": "new page"
+  },
+  {
+    "phrase": "hotel rates",
+    "href": "/features/hotel-inventory",
+    "added": "2026-12-29",
+    "reason": "new page"
+  },
+  {
+    "phrase": "room categor",
+    "href": "/features/hotel-inventory",
+    "added": "2026-12-29",
+    "reason": "new page"
+  },
+  {
+    "phrase": "contracted rate",
+    "href": "/features/hotel-inventory",
+    "added": "2026-12-29",
+    "reason": "new page"
+  },
+  {
+    "phrase": "hotel inventory",
+    "href": "/features/hotel-inventory",
+    "added": "2026-12-29",
+    "reason": "new page"
+  },
+  {
+    "phrase": "group tour",
+    "href": "/features/group-tour-management",
+    "added": "2026-12-29",
+    "reason": "new page"
+  },
+  {
+    "phrase": "fixed departure",
+    "href": "/features/group-tour-management",
+    "added": "2026-12-29",
+    "reason": "new page"
+  },
+  {
+    "phrase": "group departure",
+    "href": "/features/group-tour-management",
+    "added": "2026-12-29",
+    "reason": "new page"
+  },
+  {
+    "phrase": "b2b",
+    "href": "/features/b2b-travel-agents",
+    "added": "2026-12-29",
+    "reason": "new page"
+  },
+  {
+    "phrase": "partner agenc",
+    "href": "/features/b2b-travel-agents",
+    "added": "2026-12-29",
+    "reason": "new page"
+  },
+  {
+    "phrase": "sub-agent",
+    "href": "/features/b2b-travel-agents",
+    "added": "2026-12-29",
+    "reason": "new page"
+  },
+  {
+    "phrase": "balance due",
+    "href": "/features/payment-tracking",
+    "added": "2026-12-29",
+    "reason": "new page"
+  },
+  {
+    "phrase": "instalment",
+    "href": "/features/payment-tracking",
+    "added": "2026-12-29",
+    "reason": "new page"
+  },
+  {
+    "phrase": "advance payment",
+    "href": "/features/payment-tracking",
+    "added": "2026-12-29",
+    "reason": "new page"
+  },
+  {
+    "phrase": "voucher",
+    "href": "/features/travel-vouchers",
+    "added": "2026-12-29",
+    "reason": "new page"
+  },
+  {
+    "phrase": "duty slip",
+    "href": "/features/travel-vouchers",
+    "added": "2026-12-29",
+    "reason": "new page"
+  },
+  {
+    "phrase": "trip cost",
+    "href": "/features/trip-costing",
+    "added": "2026-12-29",
+    "reason": "new page"
+  },
+  {
+    "phrase": "margin",
+    "href": "/features/trip-costing",
+    "added": "2026-12-29",
+    "reason": "new page"
+  },
+  {
+    "phrase": "expenses",
+    "href": "/features/trip-costing",
+    "added": "2026-12-29",
+    "reason": "new page"
+  },
+  {
+    "phrase": "permissions",
+    "href": "/features/team-management",
+    "added": "2026-12-29",
+    "reason": "new page"
+  },
+  {
+    "phrase": "lead pool",
+    "href": "/features/team-management",
+    "added": "2026-12-29",
+    "reason": "new page"
+  },
+  {
+    "phrase": "staff login",
+    "href": "/features/team-management",
+    "added": "2026-12-29",
+    "reason": "new page"
+  },
+  {
+    "phrase": "dashboard",
+    "href": "/features/reports",
+    "added": "2026-12-29",
+    "reason": "new page"
+  },
+  {
+    "phrase": "sales report",
+    "href": "/features/reports",
+    "added": "2026-12-29",
+    "reason": "new page"
+  },
+  {
+    "phrase": "cost calculator",
+    "href": "/templates/tour-package-cost-calculator",
+    "added": "2026-12-29",
+    "reason": "new page"
+  },
+  {
+    "phrase": "price a package",
+    "href": "/templates/tour-package-cost-calculator",
+    "added": "2026-12-29",
+    "reason": "new page"
+  },
+  {
+    "phrase": "package cost",
+    "href": "/templates/tour-package-cost-calculator",
+    "added": "2026-12-29",
+    "reason": "new page"
+  },
+  {
+    "phrase": "hotel voucher format",
+    "href": "/templates/hotel-voucher-format",
+    "added": "2026-12-29",
+    "reason": "new page"
+  },
+  {
+    "phrase": "voucher format",
+    "href": "/templates/hotel-voucher-format",
+    "added": "2026-12-29",
+    "reason": "new page"
+  },
+  {
+    "phrase": "invoice format",
+    "href": "/templates/travel-invoice-format",
+    "added": "2026-12-29",
+    "reason": "new page"
+  },
+  {
+    "phrase": "gst invoice",
+    "href": "/templates/travel-invoice-format",
+    "added": "2026-12-29",
+    "reason": "new page"
+  },
+  {
+    "phrase": "proforma",
+    "href": "/templates/travel-invoice-format",
+    "added": "2026-12-29",
+    "reason": "new page"
+  },
+  {
+    "phrase": "rate sheet",
+    "href": "/templates/hotel-rate-sheet",
+    "added": "2026-12-29",
+    "reason": "new page"
+  },
+  {
+    "phrase": "tariff sheet",
+    "href": "/templates/hotel-rate-sheet",
+    "added": "2026-12-29",
+    "reason": "new page"
+  },
+  {
+    "phrase": "net rate",
+    "href": "/templates/hotel-rate-sheet",
+    "added": "2026-12-29",
+    "reason": "new page"
   }
 ]

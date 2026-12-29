@@ -33,17 +33,18 @@ must not claim it. Update this file when the product changes.
 
 ## Leads and pipeline
 - Captured automatically: WhatsApp messages (including from click-to-WhatsApp ads), Instagram DMs, Meta (Facebook/Instagram) Lead Ads forms, Google Sheets rows, and the agency's website form.
+- Meta Lead Ads and Google Sheets leads can be shared evenly across the team, given to one agent, or left unassigned. Google Sheets are read-only for EzzySync and checked every 5 to 60 minutes (you choose).
 - Added manually or by Excel/CSV import: everything else (walk-ins, phone calls, referrals, Google Ads). The lead's source can be tagged.
 - There is NO direct integration with Google Ads lead forms.
 - Each lead has source, destination, budget and an assigned agent.
-- Kanban pipeline with drag-and-drop stages (e.g. New, Contacted, Requirements gathered, Won, Lost) and total value per stage.
-- Filter by agent, customer, phone, package or source. Reassign leads.
+- Kanban pipeline with drag-and-drop stages (New, Contacted, Qualified, Negotiating, Future Plan, Won, Lost) and total value per stage.
+- Search by name, phone or email; filter by trip, departure date, created date, priority and agent. There is no source filter: source is a column in the CSV export. Reassign leads.
 
 ## Follow-ups
 - Set a follow-up date on any lead; on the due day it appears in the follow-up list.
 - Buckets: priority today, new leads, pending leads, no action taken.
 - One-tap call, WhatsApp (without saving the number) and email shortcuts. Mark done.
-- The agent sends follow-up messages; EzzySync reminds and opens the chat. It does not auto-send follow-ups.
+- The agent sends follow-up messages; EzzySync reminds and opens the chat. It does not auto-send sales follow-ups. A daily email lists each agent's due and overdue follow-ups.
 
 ## WhatsApp
 - Official Meta WhatsApp Cloud API with your own business number, or link WhatsApp by QR code; shared team inbox on every plan, chats linked to leads.
@@ -54,25 +55,28 @@ must not claim it. Update this file when the product changes.
 ## Itineraries and quotations
 - Day-wise itinerary builder: sightseeing, hotel stays, transfers and flights per day; inclusions and exclusions.
 - Duplicate any itinerary to reuse it.
-- Quotes calculate GST (tour operator SAC 998555) and totals; per-person price for groups.
-- Share as a mobile web link or a PDF on your letterhead; track whether the client accepted.
+- A quote shows the price the agency enters: one package price, or one price per pickup point. EzzySync does NOT calculate GST on quotes or invoices.
+- Saved costing templates (hotel, flight, transport, other cost per person) show the margin to the agency; the client never sees cost.
+- Share as a mobile web link or a PDF on your letterhead. The same link shows later edits. There is no accept button on the quote; the agent moves the lead to Won.
 - AI itinerary generator (every plan, 5 AI Credits): destination, days and travel style in, editable day-wise draft out.
 - A free itinerary builder on the website needs no login: https://www.ezzysync.com/free-itinerary-builder
 
 ## Hotels, bookings, operations
 - Hotel inventory: properties, room categories, cost vs selling rates, multiple contacts (sales, reservations).
-- Bookings created from an accepted itinerary; hotel and room per stay; pending/confirmed status and voucher number per hotel; driver duty slips.
+- Bookings created by converting a lead (customer, trip and price pre-filled) or by hand; hotel and room per stay; pending/confirmed status and voucher number per hotel; driver duty slips.
 - Upcoming trips view by departure date.
 - Tour batches for fixed group departures: seat capacity, seats filled, linked bookings.
 - Expenses per trip or general, by category; trip costing templates.
 
 ## Payments and invoices
 - Record advance and instalments per booking; see balance due.
-- GST invoices with custom invoice prefix and footer terms; download PDF, send by email or WhatsApp.
-- Razorpay payment links; payments matched to bookings.
+- Invoice per booking: logo, GSTIN, travellers × price, amount paid, balance, terms, footer; three layouts and a brand colour. Number is INV-<booking ID>; there is no custom prefix or number series, and no CGST/SGST/IGST split. Download PDF, send by email or WhatsApp; can be sent automatically when switched on.
+- Agency's own UPI ID and payment QR code printed on invoices.
+- Automatic reminders on confirmed bookings (OFF until switched on in Settings), by WhatsApp and email: balance due 7 days and 2 days before departure, departure 3 days and 1 day before. On a Cloud API number WhatsApp only delivers them inside the 24-hour window.
+- Cost fields per booking (hotel, flight, transport, other) with profit shown to the account admin.
 
 ## Team and data
-- Staff logins with roles and per-login permissions, a shared lead pool, lead transfer and audit logs. Reassign a staff member's leads before removing them.
+- Staff logins with roles and per-login permissions, a shared lead pool, and lead transfer with a handover note. Reassign a staff member's leads before removing them.
 - Each agency's data is isolated from other accounts.
 - Bookings export to CSV.
 - Dashboard: bookings, monthly revenue, pending payments.
@@ -80,4 +84,4 @@ must not claim it. Update this file when the product changes.
 ## Do NOT claim
 - Any ranking or award ("#1", "best rated", "top rated"), customer counts, reviews or testimonials.
 - Statistics or percentages (market size, conversion lift, time saved) — none are verified.
-- TCS calculation, customer-list export, automatic follow-up messages, a mobile app from an app store, integrations not listed above (Tally, Zoho, Salesforce, flight/hotel booking APIs, GDS).
+- GST calculation or a GST split on quotes and invoices, TCS calculation, custom invoice prefix or number series, quote acceptance tracking, customer-list export, automatic sales follow-up messages, Razorpay or any payment gateway for collecting money from travellers (Razorpay is used only to pay for EzzySync itself), Standard/Deluxe options inside one quote, a mobile app from an app store, integrations not listed above (Tally, Zoho, Salesforce, flight/hotel booking APIs, GDS).

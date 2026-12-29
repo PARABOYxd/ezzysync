@@ -58,7 +58,7 @@ const steps = [
     icon: FileCheck,
     label: "Quote",
     title: "Branded quote on WhatsApp",
-    body: "Package totals and per-person pricing on your agency letterhead (with logo & GSTIN), sent to the client in one click.",
+    body: "Your per-person price and day-wise plan with your logo and contact details, sent to the client in one click.",
     card: {
       heading: "Quote QT-089",
       rows: [
