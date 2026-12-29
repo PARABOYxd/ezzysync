@@ -1,5 +1,5 @@
 import React from 'react';
-import { AlertTriangle, CheckCircle2, ChevronRight, Inbox, MessageCircle, Smartphone } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ChevronRight, Clock, Inbox, Mail, MessageCircle, Smartphone } from 'lucide-react';
 import { Card, ErrorNote, Loading, Stat } from './monitoring/shared';
 
 const people = (n, one, many) => `${n.toLocaleString('en-IN')} ${n === 1 ? one : many}`;
@@ -9,10 +9,12 @@ export default function HomePage({ stats, leads, error }) {
   if (!stats && !leads) return error ? <ErrorNote message={error} /> : <Loading />;
   const counts = leads?.counts;
   const todo = [
-    counts?.needsHuman > 0 && { href: '#leads', icon: AlertTriangle, title: people(counts.needsHuman, 'lead needs your own answer', 'leads need your own answer'), note: 'AI was not sure about these.' },
-    counts?.waiting > 0 && { href: '#leads', icon: MessageCircle, title: people(counts.waiting, 'lead is waiting for a reply', 'leads are waiting for a reply'), note: 'They wrote last.' },
+    counts?.needs > 0 && { href: '#leads//needs', icon: AlertTriangle, title: people(counts.needs, 'lead needs your own answer', 'leads need your own answer'), note: 'AI was not sure about these.' },
+    counts?.waiting > 0 && { href: '#leads//waiting', icon: MessageCircle, title: people(counts.waiting, 'lead is waiting for a reply', 'leads are waiting for a reply'), note: 'They wrote last.' },
+    counts?.followup > 0 && { href: '#leads//followup', icon: Clock, title: people(counts.followup, 'lead has not answered for 2 days', 'leads have not answered for 2 days'), note: 'Send a short reminder.' },
     stats?.pendingRequests > 0 && { href: '#requests', icon: Inbox, title: people(stats.pendingRequests, 'access request to check', 'access requests to check'), note: 'Check the details, then open the account.' },
     leads && leads.whatsapp !== 'connected' && { href: '#leads', icon: Smartphone, title: 'Your WhatsApp is not connected', note: 'Connect it on the Leads page to receive and answer messages.' },
+    leads?.email === 'error' && { href: '#leads', icon: Mail, title: 'Gmail is not working', note: 'New emails from leads do not arrive. See why on the Leads page.' },
   ].filter(Boolean);
 
   return (

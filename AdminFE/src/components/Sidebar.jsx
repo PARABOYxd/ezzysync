@@ -3,7 +3,7 @@ import { Activity, Building2, Compass, Home, Inbox, LogOut, MessageCircle, Moon,
 
 export const PAGES = {
   home: { label: 'Home', title: 'Home', note: 'What needs you today, and how the business is doing.', icon: Home },
-  leads: { label: 'Leads', title: 'Leads', note: 'People who may buy EzzySync. AI writes a reply, you check it and send.', icon: MessageCircle },
+  leads: { label: 'Leads', title: 'Leads', note: 'People who may buy EzzySync, from the website form, WhatsApp and email.', icon: MessageCircle },
   requests: { label: 'Access requests', title: 'Access requests', note: 'Check who filled the form, then open or refuse their account.', icon: Inbox },
   agencies: { label: 'Agencies', title: 'Agencies', note: 'Every agency with an account: plan, wallet, login and status.', icon: Building2 },
   monitoring: { label: 'Monitoring', title: 'Monitoring', note: 'Servers, logs, storage, files and AI usage.', icon: Activity },

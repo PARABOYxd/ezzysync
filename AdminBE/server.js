@@ -10,6 +10,7 @@ const { startAiSnapshots } = require('./monitor/aiSnapshots');
 const leadsRoutes = require('./leads/routes');
 const { initLeadsSchema } = require('./leads/schema');
 const whatsapp = require('./leads/whatsapp');
+const leads = require('./leads/service');
 
 const app = express();
 const PORT = process.env.PORT || 5005;
@@ -61,6 +62,7 @@ async function startServer() {
   // The leads inbox must never keep the rest of the admin panel from working.
   try {
     await initLeadsSchema();
+    leads.startAutomation();
     await whatsapp.resume();
   } catch (err) {
     console.error('❌ [Leads] Could not start the leads inbox:', err);
@@ -71,7 +73,7 @@ async function startServer() {
 for (const signal of ['SIGTERM', 'SIGINT']) {
   process.once(signal, () => {
     setTimeout(() => process.exit(0), 5000).unref();
-    whatsapp.shutdown().catch(() => {}).finally(() => process.exit(0));
+    Promise.allSettled([whatsapp.shutdown(), leads.stopAutomation()]).finally(() => process.exit(0));
   });
 }
 

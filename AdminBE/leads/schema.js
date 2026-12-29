@@ -73,6 +73,42 @@ async function initLeadsSchema() {
       phone_key TEXT PRIMARY KEY,
       name TEXT NOT NULL
     );
+
+    -- Email as a second way in and out, and replies that go out by themselves.
+    ALTER TABLE admin_leads DROP CONSTRAINT IF EXISTS admin_leads_source_check;
+    ALTER TABLE admin_leads ADD CONSTRAINT admin_leads_source_check CHECK (source IN ('walkthrough', 'whatsapp', 'email'));
+    ALTER TABLE admin_leads ADD COLUMN IF NOT EXISTS last_channel TEXT NOT NULL DEFAULT '';
+    ALTER TABLE admin_leads ADD COLUMN IF NOT EXISTS draft_channel TEXT NOT NULL DEFAULT '';
+    CREATE INDEX IF NOT EXISTS idx_admin_leads_email ON admin_leads (LOWER(email)) WHERE email <> '';
+
+    ALTER TABLE admin_lead_messages DROP CONSTRAINT IF EXISTS admin_lead_messages_sent_from_check;
+    ALTER TABLE admin_lead_messages ADD CONSTRAINT admin_lead_messages_sent_from_check CHECK (sent_from IN ('lead', 'admin', 'phone', 'auto'));
+    ALTER TABLE admin_lead_messages ADD COLUMN IF NOT EXISTS channel TEXT NOT NULL DEFAULT 'whatsapp';
+    ALTER TABLE admin_lead_messages ADD COLUMN IF NOT EXISTS subject TEXT NOT NULL DEFAULT '';
+
+    -- When each kind of automatic reply was switched on; empty is off. Older messages are never answered by it.
+    ALTER TABLE admin_whatsapp_session ADD COLUMN IF NOT EXISTS auto_whatsapp_since TIMESTAMPTZ;
+    ALTER TABLE admin_whatsapp_session ADD COLUMN IF NOT EXISTS auto_email_since TIMESTAMPTZ;
+    ALTER TABLE admin_whatsapp_session ADD COLUMN IF NOT EXISTS auto_form_since TIMESTAMPTZ;
+
+    CREATE TABLE IF NOT EXISTS admin_email_state (
+      id INT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+      account TEXT NOT NULL DEFAULT '',
+      uid_validity TEXT NOT NULL DEFAULT '',
+      last_uid BIGINT NOT NULL DEFAULT 0
+    );
+    INSERT INTO admin_email_state (id) VALUES (1) ON CONFLICT DO NOTHING;
+
+    -- Emails taken for "not a lead", without their text, so a wrong choice can be seen and undone.
+    CREATE TABLE IF NOT EXISTS admin_email_skipped (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      mail_key TEXT NOT NULL UNIQUE,
+      from_email TEXT NOT NULL,
+      from_name TEXT NOT NULL DEFAULT '',
+      subject TEXT NOT NULL DEFAULT '',
+      reason TEXT NOT NULL DEFAULT '',
+      received_at TIMESTAMPTZ NOT NULL
+    );
   `);
 }
 

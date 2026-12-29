@@ -1,23 +1,27 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, MessageCircle, Search } from 'lucide-react';
+import { AlertTriangle, FileText, Mail, MessageCircle, Search, Smartphone } from 'lucide-react';
 import api from '../../api';
 import { goTo } from '../../utils/useRoute';
 import { usePolling } from '../../utils/usePolling';
 import { Badge, buttonClass, ErrorNote, inputClass, Loading } from '../monitoring/shared';
 import { errorText, leadTitle, shortTime, statusOf } from './shared';
-import WhatsappPanel from './WhatsappPanel';
+import ChannelsPanel from './ChannelsPanel';
 import LeadChat from './LeadChat';
 
 const FILTERS = [
-  ['open', 'Open'], ['waiting', 'Waiting for you'], ['new', 'New'], ['talking', 'Talking'], ['demo', 'Demo'],
+  ['open', 'Open'], ['waiting', 'Waiting for a reply'], ['needs', 'Needs your answer'], ['followup', 'No answer for 2 days'], ['new', 'New'], ['talking', 'Talking'], ['demo', 'Demo'],
   ['customer', 'Customers'], ['closed', 'Closed'], ['ignored', 'Not leads'],
 ];
 const EMPTY = {
-  open: 'No open leads. New form requests and WhatsApp messages show up here.',
+  open: 'No open leads. Website forms, WhatsApp messages and emails show up here.',
+  followup: 'Nobody to remind. Leads who do not answer for 2 days show up here.',
   waiting: 'Nobody is waiting for a reply.',
 };
 
+const CHANNEL_ICONS = { whatsapp: [Smartphone, 'WhatsApp'], email: [Mail, 'Email'], '': [FileText, 'Website form'] };
+
 function LeadRow({ lead, active }) {
+  const [Icon, channel] = CHANNEL_ICONS[lead.lastChannel] || CHANNEL_ICONS[''];
   const [, label, tone] = statusOf(lead.status);
   return (
     <li>
@@ -26,7 +30,8 @@ function LeadRow({ lead, active }) {
         aria-current={active ? 'true' : undefined}
         className={`block px-4 py-3 border-l-4 ${active ? 'border-amber-600 bg-amber-50 dark:bg-amber-500/10' : 'border-transparent hover:bg-slate-50 dark:hover:bg-zinc-800/50'}`}
       >
-        <div className="flex items-baseline gap-2">
+        <div className="flex items-center gap-2">
+          <Icon size={13} aria-label={channel} className="shrink-0 text-slate-400" />
           <span className={`truncate text-sm ${lead.unread ? 'font-black' : 'font-semibold'}`}>{leadTitle(lead)}</span>
           <span className="ml-auto shrink-0 text-[11px] text-slate-500 dark:text-zinc-400">{shortTime(lead.lastMessageAt || lead.createdAt)}</span>
         </div>
@@ -44,9 +49,9 @@ function LeadRow({ lead, active }) {
   );
 }
 
-/** The admin's own leads: from the walkthrough form and the admin's WhatsApp. */
-export default function LeadsPage({ leadId, onChanged }) {
-  const [filter, setFilter] = useState('open');
+/** The admin's own leads: from the website form, the admin's WhatsApp and Gmail. */
+export default function LeadsPage({ leadId, firstFilter, onChanged }) {
+  const [filter, setFilter] = useState(FILTERS.some(([id]) => id === firstFilter) ? firstFilter : 'open');
   const [typed, setTyped] = useState('');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
@@ -83,7 +88,7 @@ export default function LeadsPage({ leadId, onChanged }) {
   return (
     <div className="space-y-4">
       {/* On a phone an open chat gets the whole screen. */}
-      <div className={leadId ? 'hidden lg:block' : ''}><WhatsappPanel /></div>
+      <div className={leadId ? 'hidden lg:block' : ''}><ChannelsPanel onChanged={changed} /></div>
       <div className="lg:grid lg:grid-cols-[340px_minmax(0,1fr)] bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 rounded-2xl overflow-hidden h-[calc(100dvh-9rem)] lg:h-[calc(100dvh-12.5rem)] min-h-[480px]">
         {/* On a phone: the list, or the open chat. */}
         <section aria-label="Lead list" className={`${leadId ? 'hidden lg:flex' : 'flex'} flex-col h-full min-h-0 lg:border-r border-slate-200 dark:border-zinc-800`}>

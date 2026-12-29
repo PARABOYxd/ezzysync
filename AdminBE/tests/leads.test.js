@@ -13,7 +13,7 @@ assert.ok(['localhost', '127.0.0.1'].includes(new URL(ADMIN_URL).hostname), 'Tes
 const DB_NAME = `ezzysync_admin_leads_test_${process.pid}`;
 Object.assign(process.env, {
   DATABASE_URL: Object.assign(new URL(ADMIN_URL), { pathname: `/${DB_NAME}` }).toString(), PGSSL: 'false',
-  JWT_SECRET: 'test-jwt-secret-value', GEMINI_API_KEY: 'gemini-secret-key-123', GEMINI_MODEL: '', LEADS_DRAFT_DELAY_MS: '30', LEADS_SEND_GAP_MS: '1',
+  JWT_SECRET: 'test-jwt-secret-value', GEMINI_API_KEY: 'gemini-secret-key-123', GEMINI_MODEL: '', GMAIL_USER: '', GMAIL_APP_PASSWORD: '', RESEND_API_KEY: '', EMAIL_FROM: '', LEADS_DRAFT_DELAY_MS: '30', LEADS_SEND_GAP_MS: '1',
 });
 
 const express = require('express');
@@ -22,6 +22,9 @@ const { pool, query, initDb } = require('../db');
 const { initLeadsSchema } = require('../leads/schema');
 const whatsapp = require('../leads/whatsapp');
 const repository = require('../leads/repository');
+const service = require('../leads/service');
+const mailbox = require('../leads/mailbox');
+const { readMail, withoutQuotes } = require('../leads/mailFilter');
 const { findProblem } = require('../leads/ai');
 const knowledge = require('../leads/knowledge');
 const { normalizePhone, phoneKey } = require('../leads/phone');
@@ -38,6 +41,43 @@ let sendResult = async () => {};
 let notOnWhatsapp = new Set();
 let gemini; // (body, url) => reply object, or { status }
 let geminiCalls = [];
+
+// ---- a fake Gmail
+const ME = 'sales@test.local';
+let inbox = []; // { uid, raw, labels }
+let mailsSent = [];
+let resendCalls = [];
+let mailResult = async () => {};
+let sorter = () => ({ is_lead: true, reason: 'Asks for the price' });
+let downloads = 0;
+class FakeGmail extends EventEmitter {
+  constructor() { super(); this.usable = true; this.mailbox = { uidValidity: 7n, uidNext: 1 }; }
+  async connect() { if (process.env.GMAIL_APP_PASSWORD === 'wrong') throw Object.assign(new Error('no'), { authenticationFailed: true }); }
+  async list() { return [{ path: 'INBOX' }, { path: '[Gmail]/All Mail', specialUse: '\\All' }]; }
+  async mailboxOpen(path, options) { assert.equal(path, '[Gmail]/All Mail'); assert.equal(options.readOnly, true); }
+  async noop() {}
+  close() { this.usable = false; }
+  async search(q) {
+    if (q.header) return inbox.filter((m) => m.raw.includes(`In-Reply-To: ${q.header['In-Reply-To']}`) && m.raw.startsWith(`From: ${q.from}`)).map((m) => m.uid);
+    if (q.uid) { const from = Number(q.uid.split(':')[0]); const hit = inbox.filter((m) => m.uid >= from).map((m) => m.uid); return hit.length ? hit : inbox.slice(-1).map((m) => m.uid); }
+    return inbox.map((m) => m.uid);
+  }
+  async* fetch(uids) { for (const m of [...inbox].reverse()) if (uids.includes(m.uid)) yield { uid: m.uid, internalDate: m.at, labels: new Set(m.labels), headers: Buffer.from(`${m.raw.split('\r\n\r\n')[0]}\r\n\r\n`) }; }
+  async fetchOne(uid) { downloads += 1; const m = inbox.find((x) => String(x.uid) === uid); return m && { source: Buffer.from(m.raw), internalDate: m.at }; }
+}
+let uid = 0;
+function mail(from, subject, text, { headers = {}, to = ME, labels = ['\\Inbox'], id } = {}) {
+  uid += 1;
+  const all = { From: from, To: to, Subject: subject, Date: new Date().toUTCString(), 'Message-ID': id || `<m${uid}@mail.gmail.com>`, ...headers };
+  inbox.push({ uid, labels, at: new Date(), raw: `${Object.entries(all).map(([k, v]) => `${k}: ${v}`).join('\r\n')}\r\n\r\n${text}` });
+  return all['Message-ID'];
+}
+const useGmail = () => {
+  Object.assign(process.env, { GMAIL_USER: ME, GMAIL_APP_PASSWORD: 'app pass word' });
+  mailbox.setGmail({ makeClient: () => new FakeGmail(), makeTransport: (auth) => ({ sendMail: async (m) => { assert.equal(auth.pass, 'apppassword'); await mailResult(m); mailsSent.push(m); } }) });
+};
+const leadOf = (email) => repository.findLeadByEmail(email);
+const waitMail = (email, check = () => true) => until(async () => { const l = await leadOf(email); return l && check(l) ? l : null; }, `email lead ${email}`);
 
 const answer = (reply, more = {}) => ({ reply, needs_human: false, reason: '', wants_demo: false, ...more });
 const tokenFor = (userId) => jwt.sign({ userId, isSuperAdmin: true }, process.env.JWT_SECRET);
@@ -124,11 +164,16 @@ before(async () => {
   await initLeadsSchema(); // every server start runs it again
   await query(`INSERT INTO users (id, email, name, is_super_admin) VALUES ('${ADMIN}', 'boss@test.local', 'Boss', true), ('${NORMAL}', 'agent@test.local', 'Agent', false)`);
   globalThis.fetch = async (url, options) => {
+    if (String(url).startsWith('https://api.resend.com/')) {
+      resendCalls.push(JSON.parse(options.body));
+      return new Response('{}');
+    }
     assert.ok(String(url).startsWith('https://generativelanguage.googleapis.com/'), `unexpected request to ${url}`);
     assert.ok(!String(url).includes(process.env.GEMINI_API_KEY));
     const body = JSON.parse(options.body);
     geminiCalls.push({ url: String(url), body, prompt: body.contents[0].parts[0].text });
-    const out = await gemini(body, String(url));
+    const sorting = body.systemInstruction.parts[0].text.startsWith('You sort the inbox');
+    const out = await (sorting ? sorter(body.contents[0].parts[0].text) : gemini(body, String(url)));
     if (out.status) return new Response('{}', { status: out.status });
     return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(out) }] } }] }));
   };
@@ -153,9 +198,17 @@ after(async () => {
 });
 
 beforeEach(async () => {
+  await settle(); // work of the test before
   await whatsapp.disconnect();
   await query('TRUNCATE admin_leads, admin_lead_requests, admin_lead_messages, walkthrough_requests, tenants, whatsapp_sessions CASCADE');
-  await repository.setSettings({ autoDraft: true, skipSavedContacts: true });
+  await query('TRUNCATE admin_email_skipped');
+  await query(`UPDATE admin_email_state SET account = '', last_uid = 0`);
+  await repository.setSettings({ autoDraft: true, skipSavedContacts: true, autoWhatsapp: false, autoEmail: false, autoForm: false });
+  Object.assign(process.env, { GMAIL_USER: '', GMAIL_APP_PASSWORD: '', RESEND_API_KEY: '', EMAIL_FROM: '' });
+  inbox = [];
+  mailsSent = [];
+  mailResult = async () => {};
+  resendCalls = [];
   sent = [];
   geminiCalls = [];
   sendResult = async () => {};
@@ -505,4 +558,226 @@ test('editing a lead, and what the CRM knows about them', async () => {
   assert.equal((await get('/whatsapp')).body.alsoInCrm, null);
   await query(`INSERT INTO whatsapp_sessions SELECT id, 'connected', '918888888888' FROM tenants`);
   assert.equal((await get('/whatsapp')).body.alsoInCrm, 'Ravi Tours CRM');
+});
+
+// -------------------------------------------------------------------- email
+
+test('reading an email: quotes, files, machines and people', async () => {
+  assert.equal(withoutQuotes('Yes please\r\n\r\nOn Mon, 1 Dec 2026 at 10:00, EzzySync <sales@test.local>\r\nwrote:\r\n> Hello'), 'Yes please');
+  assert.equal(withoutQuotes('Thanks\n\nFrom: Sales\nSent: Monday\nTo: me\nSubject: Hi\n\nold'), 'Thanks');
+  assert.equal(withoutQuotes('On monday I need a demo'), 'On monday I need a demo');
+  assert.equal(withoutQuotes('> all quoted'), '> all quoted');
+  const read = (headers, body = 'Hi') => readMail(Buffer.from(`${headers.join('\r\n')}\r\n\r\n${body}`), ME);
+  const person = ['From: Asha <Asha@Trips.in>', 'Message-ID: <a@b>'];
+  assert.equal((await read(person)).automatic, '');
+  assert.equal((await read(person)).from.email, 'asha@trips.in');
+  assert.match((await read(['From: no-reply@x.com'])).automatic, /Automatic/);
+  assert.match((await read(['From: updates-noreply@linkedin.com'])).automatic, /Automatic/);
+  assert.match((await read([...person, 'List-Unsubscribe: <https://x.com/u>'])).automatic, /Newsletter/);
+  assert.equal((await read([...person, 'Auto-Submitted: auto-replied'])).autoReply, true);
+  assert.equal((await read([...person, 'Auto-Submitted: no'])).autoReply, false);
+  assert.equal((await read(['From: mailer-daemon@googlemail.com', 'Auto-Submitted: auto-replied'])).bounced, true);
+  const file = await read([...person, 'Content-Type: multipart/mixed; boundary=x'], '--x\r\nContent-Type: text/html\r\n\r\n<p>See <b>file</b></p>\r\n--x\r\nContent-Type: application/pdf\r\nContent-Disposition: attachment; filename="tour.pdf"\r\n\r\nabc\r\n--x--');
+  assert.equal(file.text, 'See file\n📎 tour.pdf');
+});
+
+test('Gmail: people become leads, the rest is listed as skipped, nothing is sent', async () => {
+  useGmail();
+  sorter = (text) => (/SEO/.test(text) ? { is_lead: false, reason: 'Sells SEO services' } : { is_lead: true, reason: '' });
+  downloads = 0;
+  mail('Asha <asha@trips.in>', 'Price?', 'What does it cost for 3 people?');
+  mail('News <hello@news.com>', 'Weekly', 'x', { headers: { 'List-Unsubscribe': '<https://x.com>' } });
+  mail('no-reply@bank.com', 'OTP', 'Your code is 1234');
+  mail('Max <max@seo.com>', 'Rank #1', 'We do SEO');
+  mail('noreply@ezzysync.com', 'Alert', 'server');
+  mail(`EzzySync <${ME}>`, 'Your login', 'Password: secret', { to: 'asha@trips.in', id: '<0a1b@gmail.com>', labels: ['\\Sent'] });
+  mail('Draft <d@d.com>', 'unfinished', 'x', { labels: ['\\Draft'] });
+  await service.tick();
+  const lead = await waitMail('asha@trips.in', (l) => l.ai_draft);
+  assert.deepEqual([lead.name, lead.source, lead.last_channel, lead.draft_channel, lead.unread], ['Asha', 'email', 'email', 'email', 1]);
+  assert.match(geminiCalls.at(-1).body.systemInstruction.parts[0].text, /email replies/);
+  assert.match(geminiCalls.at(-1).prompt, /subject "Price\?"\): What does it cost/);
+  assert.ok(!geminiCalls.some((c) => /1234|secret/.test(c.prompt)), 'codes and passwords stay out of the AI');
+  assert.equal(downloads, 2, 'only the two emails from people are downloaded');
+  const { emails } = (await get('/skipped')).body;
+  assert.deepEqual(emails.map((e) => e.reason).sort(), ['Automatic sender', 'Newsletter or mailing list', 'Sells SEO services']);
+  assert.equal((await query('SELECT COUNT(*)::int AS n FROM admin_leads')).rows[0].n, 1);
+  assert.equal((await get('/whatsapp')).body.email.status, 'connected');
+
+  // Reading again finds nothing new; a wrongly skipped one can be kept.
+  downloads = 0;
+  await service.tick();
+  assert.equal(downloads, 0);
+  const kept = await call('POST', `/skipped/${emails.find((e) => /SEO/.test(e.reason)).id}/keep`);
+  assert.equal((await get(`/${kept.body.leadId}`)).body.lead.email, 'max@seo.com');
+  assert.equal((await get('/skipped')).body.emails.length, 2);
+  assert.equal((await call('POST', `/skipped/${ADMIN}/keep`)).status, 404);
+  await settle();
+  assert.equal(mailsSent.length, 0);
+});
+
+test('email answers stay in the same conversation, both ways', async () => {
+  useGmail();
+  const id = mail('Asha <asha@trips.in>', 'Price?', 'Cost?');
+  await service.tick();
+  const lead = await waitMail('asha@trips.in', (l) => l.ai_draft);
+  const res = await call('POST', `/${lead.id}/send`, { text: 'It is ₹1,999.' });
+  assert.equal(res.status, 200);
+  assert.deepEqual([mailsSent[0].to, mailsSent[0].subject, mailsSent[0].inReplyTo], ['asha@trips.in', 'Re: Price?', id]);
+  assert.equal(res.body.lead.status, 'talking');
+  assert.equal(sent.length, 0);
+  // Gmail shows our own email back; then they answer from another address, then a person answers in Gmail.
+  mail(`EzzySync <${ME}>`, 'Re: Price?', 'It is', { to: 'asha@trips.in', id: mailsSent[0].messageId, labels: ['\\Sent'] });
+  mail('Asha <asha@home.in>', 'Re: Price?', 'Good, thanks', { headers: { 'In-Reply-To': mailsSent[0].messageId } });
+  await service.tick();
+  await waitMail('asha@home.in', (l) => l.id === lead.id && l.last_message === 'Good, thanks');
+  mail(`Me <${ME}>`, 'Re: Price?', 'Call you today', { to: 'asha@home.in', labels: ['\\Sent'] });
+  await service.tick();
+  const { messages } = (await get(`/${lead.id}`)).body;
+  assert.deepEqual(messages.map((m) => [m.sentFrom, m.text]), [['lead', 'Cost?'], ['admin', 'It is ₹1,999.'], ['lead', 'Good, thanks'], ['phone', 'Call you today']]);
+  // An unknown address, and an "I am away" answer.
+  mail('Asha <asha@home.in>', 'Away', 'On holiday', { headers: { 'Auto-Submitted': 'auto-replied' } });
+  await service.tick();
+  assert.equal((await get(`/${lead.id}`)).body.messages.length, 4);
+});
+
+test('email problems: wrong password, refused, unsure, blocked port, bounce', async () => {
+  useGmail();
+  process.env.GMAIL_APP_PASSWORD = 'wrong';
+  await service.tick();
+  assert.match((await get('/whatsapp')).body.email.error, /refused the password/);
+  useGmail();
+  const id = mail('Asha <asha@trips.in>', 'Hi', 'Hello');
+  await service.tick();
+  const lead = await waitMail('asha@trips.in', (l) => l.ai_draft);
+  const trySend = (text) => call('POST', `/${lead.id}/send`, { text });
+  const last = async () => (await get(`/${lead.id}`)).body.messages.at(-1).status;
+  mailResult = async () => { throw Object.assign(new Error('x'), { code: 'EENVELOPE' }); };
+  assert.equal((await trySend('one')).status, 502);
+  assert.equal(await last(), 'failed');
+  mailResult = async () => { throw Object.assign(new Error('x'), { code: 'ETIMEDOUT', command: 'DATA' }); };
+  assert.match((await trySend('two')).body.error, /did not confirm/);
+  assert.equal(await last(), 'unknown');
+  mailResult = async () => { throw Object.assign(new Error('x'), { code: 'ETIMEDOUT', command: 'CONN' }); };
+  assert.match((await trySend('three')).body.error, /RESEND_API_KEY/);
+  Object.assign(process.env, { RESEND_API_KEY: 'k', EMAIL_FROM: 'hi@ezzysync.com' });
+  assert.equal((await trySend('four')).status, 200);
+  assert.deepEqual([resendCalls[0].to, resendCalls[0].reply_to, resendCalls[0].headers['In-Reply-To']], ['asha@trips.in', ME, id]);
+  mail('Mail Delivery Subsystem <mailer-daemon@googlemail.com>', 'Delivery failed', 'x', { headers: { 'In-Reply-To': resendCalls[0].headers['Message-ID'], 'Auto-Submitted': 'auto-replied' } });
+  await service.tick();
+  assert.equal(await last(), 'failed');
+  assert.match((await leadOf('asha@trips.in')).ai_note, /could not be delivered/);
+});
+
+test('the AI cannot sort an email: it is kept for a person', async () => {
+  useGmail();
+  sorter = () => ({ status: 500 });
+  gemini = () => ({ status: 500 });
+  mail('Ravi <ravi@x.in>', 'Hello', 'About your software');
+  await service.tick();
+  const lead = await waitMail('ravi@x.in', (l) => l.needs_human);
+  assert.match(lead.ai_note, /could not check/);
+  sorter = () => ({ is_lead: true, reason: '' });
+});
+
+// --------------------------------------------------------- automatic replies
+
+test('automatic replies: off by default, only for new messages, on each channel', async () => {
+  useGmail();
+  await connect();
+  gemini = () => answer('Happy to help!');
+  incoming('919812345678', 'Before it was on');
+  await waitLead('9812345678', (l) => l.ai_draft);
+  await settle();
+  assert.equal(sent.length, 0);
+
+  const on = (await call('PATCH', '/whatsapp/settings', { autoWhatsapp: true, autoEmail: true, autoForm: true })).body;
+  assert.deepEqual([on.autoWhatsapp, on.autoEmail, on.autoForm], [true, true, true]);
+  await service.tick();
+  await settle();
+  assert.equal(sent.length, 0, 'the old message gets no surprise reply');
+
+  incoming('919812345679', 'New question');
+  await until(() => sent.length === 1, 'WhatsApp reply');
+  mail('Asha <asha@trips.in>', 'Hi', 'Hello');
+  await addRequest({ name: 'Form', phone: '9855555555', email: 'form@test.local' });
+  await service.tick();
+  await until(() => mailsSent.length === 2, 'two emails');
+  assert.deepEqual(mailsSent.map((m) => [m.to, m.subject]).sort(), [['asha@trips.in', 'Re: Hi'], ['form@test.local', 'Your EzzySync request']]);
+  await settle();
+  const lead = await leadOf('form@test.local');
+  const first = (await get(`/${lead.id}`)).body.messages;
+  assert.deepEqual(first.map((m) => [m.sentFrom, m.channel, m.status, m.aiWritten]), [['auto', 'email', 'sent', true]]);
+  await service.tick();
+  await settle();
+  assert.equal(sent.length + mailsSent.length, 3, 'nobody is written to twice');
+
+  // Switching drafts off switches everything off.
+  const off = (await call('PATCH', '/whatsapp/settings', { autoDraft: false })).body;
+  assert.deepEqual([off.autoWhatsapp, off.autoEmail, off.autoForm], [false, false, false]);
+});
+
+test('automatic replies: a person is asked, answered emails are left, and loops stop', async () => {
+  useGmail();
+  await connect();
+  await call('PATCH', '/whatsapp/settings', { autoWhatsapp: true, autoEmail: true });
+  gemini = () => answer('Let me check with the team.', { needs_human: true, reason: 'Asked for a discount' });
+  incoming('919812345678', 'Discount?');
+  await until(() => mailsSent.length === 1, 'alert email');
+  assert.equal(mailsSent[0].to, ME);
+  assert.match(mailsSent[0].text, /Asked for a discount/);
+  assert.equal(sent.length, 0);
+
+  gemini = () => answer('Special price ₹500!');
+  incoming('919812345677', 'Price?');
+  await waitLead('9812345677', (l) => l.needs_human);
+  assert.equal(sent.length, 0);
+
+  gemini = () => answer('Hello!');
+  const id = mail('Asha <asha@trips.in>', 'Hi', 'Hello');
+  await repository.setMailState({ account: ME, uidValidity: '7', lastUid: uid - 1 });
+  mail(ME, 'Re: Hi', 'done', { headers: { 'In-Reply-To': id }, to: 'someone@else.in', labels: ['\\Sent'] }); // answered by another server
+  mailsSent = [];
+  await service.tick();
+  await waitMail('asha@trips.in', (l) => l.ai_draft);
+  await settle();
+  assert.equal(mailsSent.length, 0);
+
+  let turn = 0;
+  gemini = () => answer(`Hello ${turn += 1}!`);
+  for (let i = 0; i < 12; i += 1) {
+    incoming('919812345676', `robot ${i}`);
+    await until(async () => sent.length > i || (await leadBy('9812345676'))?.needs_human, `answer ${i}`);
+  }
+  assert.equal(sent.length, 10);
+});
+
+test('the AI keeps failing: tried again, then given to a person', async () => {
+  await connect();
+  gemini = () => ({ status: 500 });
+  incoming('919812345678', 'Anyone?');
+  await waitLead('9812345678');
+  for (let i = 0; i < 4; i += 1) { await settle(); await service.tick(); }
+  const lead = await waitLead('9812345678', (l) => l.needs_human);
+  assert.match(lead.ai_note, /could not write/);
+});
+
+test('one person on email, form and WhatsApp is one lead; the reply way can be chosen', async () => {
+  useGmail();
+  await connect();
+  mail('Asha <asha@trips.in>', 'Hi', 'Hello');
+  await service.tick();
+  const { id } = await waitMail('asha@trips.in', (l) => l.ai_draft);
+  await addRequest({ name: 'Asha V', phone: '9812345678', email: 'asha@trips.in' });
+  await service.tick();
+  incoming('919812345678', 'Also here');
+  const lead = await waitLead('9812345678', (l) => l.last_channel === 'whatsapp' && l.ai_draft);
+  assert.equal(lead.id, id);
+  assert.deepEqual((await get(`/${id}`)).body.lead.channels, ['whatsapp', 'email']);
+  assert.equal((await call('POST', `/${id}/draft`, { channel: 'email' })).body.lead.draftChannel, 'email');
+  assert.equal((await call('POST', `/${id}/send`, { text: 'By email', channel: 'email' })).status, 200);
+  assert.equal(mailsSent.at(-1).to, 'asha@trips.in');
+  assert.equal((await call('POST', `/${id}/send`, { text: 'x', channel: 'sms' })).status, 400);
+  await query(`UPDATE admin_leads SET last_message_at = now() - interval '3 days'`);
+  assert.equal((await get('/?filter=followup')).body.leads.length, 1);
 });

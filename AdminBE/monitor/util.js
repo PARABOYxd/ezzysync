@@ -13,6 +13,7 @@ const SECRET_ENV_NAMES = [
   'SMTP_PASS',
   'RESEND_API_KEY',
   'GEMINI_API_KEY',
+  'GMAIL_APP_PASSWORD',
 ];
 
 /**

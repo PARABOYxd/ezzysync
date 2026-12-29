@@ -36,11 +36,14 @@ router.post('/whatsapp/disconnect', handle(async () => {
 }));
 router.patch('/whatsapp/settings', handle((req) => service.updateSettings(req.body)));
 
+router.get('/skipped', handle(() => service.listSkipped()));
+router.post('/skipped/:id/keep', handle((req) => service.keepSkipped(req.params.id)));
+
 router.get('/:id', handle((req) => service.get(req.params.id)));
 router.patch('/:id', handle((req) => service.update(req.params.id, req.body)));
 router.post('/:id/read', handle((req) => service.markRead(req.params.id)));
 router.post('/:id/draft', handle(async (req) => {
-  await service.draft(req.params.id, req.body?.instruction);
+  await service.draft(req.params.id, req.body);
   return service.get(req.params.id);
 }));
 router.post('/:id/send', handle((req) => service.send(req.params.id, req.body)));
