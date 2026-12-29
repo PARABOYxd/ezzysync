@@ -298,13 +298,13 @@ export function ItineraryVisual() {
 
 export function QuoteVisual() {
   const rows = [
-    ["Package per adult × 2", "₹45,000"],
-    ["Child with bed × 1", "₹9,000"],
-    ["GST @ 5% (SAC 998555)", "₹2,700"],
+    ["Pickup Mumbai, per person", "₹18,900"],
+    ["Pickup Pune, per person", "₹17,400"],
+    ["Join in Goa, per person", "₹14,200"],
   ];
   return (
     <AppWindow
-      label="Branded travel quotation with agency logo, GSTIN and totals, sent on WhatsApp"
+      label="Branded travel quotation with agency logo and a price per pickup point, sent on WhatsApp"
       active="quotes"
       title={["Quotes", "QT-089"]}
       actions={
@@ -326,7 +326,7 @@ export function QuoteVisual() {
               <span className="w-8 h-8 rounded bg-slate-900 text-white flex items-center justify-center text-[12px] font-bold">SH</span>
               <div>
                 <p className="text-[12.5px] font-bold text-slate-900 leading-tight">Sunrise Holidays</p>
-                <p className="text-[9.5px] text-slate-500">GSTIN 27ABCDE1234F1Z5</p>
+                <p className="text-[9.5px] text-slate-500">Mumbai · +91 98200 00000</p>
               </div>
             </div>
             <div className="text-right">
@@ -345,13 +345,13 @@ export function QuoteVisual() {
                 </tr>
               ))}
               <tr>
-                <td className="pt-2.5 font-semibold text-slate-900">Total payable</td>
+                <td className="pt-2.5 font-semibold text-slate-900">3 travellers from Mumbai</td>
                 <td className="pt-2.5 text-right text-[14px] font-bold text-slate-900 tabular-nums">₹56,700</td>
               </tr>
             </tbody>
           </table>
           <div className="mt-3 flex items-center justify-between gap-2 rounded bg-slate-50 px-2.5 py-1.5 text-[10px] text-slate-500">
-            <span className="truncate">UPI · sunrise@okhdfc</span>
+            <span className="truncate">Terms: balance 7 days before travel</span>
             <span className="shrink-0 font-medium text-slate-700">30% advance</span>
           </div>
         </div>

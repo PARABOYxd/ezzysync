@@ -15,7 +15,7 @@ That gap is what a travel CRM is built to close. This guide explains **what a tr
 
 ## What is a travel CRM, in one paragraph
 
-CRM stands for customer relationship management. A travel CRM is software that keeps every enquiry, customer, quotation, booking and payment of a travel business in one place, and reminds your team what to do next. A generic CRM tracks "deals" and "contacts". A travel CRM understands trips: a destination, travel dates, number of travellers, a day-wise itinerary, hotels, a quote with GST, an advance and a balance.
+CRM stands for customer relationship management. A travel CRM is software that keeps every enquiry, customer, quotation, booking and payment of a travel business in one place, and reminds your team what to do next. A generic CRM tracks "deals" and "contacts". A travel CRM understands trips: a destination, travel dates, number of travellers, a day-wise itinerary, hotels, a quote, an advance and a balance.
 
 The simplest way to think about it: your WhatsApp inbox is where customers talk to you, and the CRM is where you remember what they asked, what you promised and what happens next.
 
@@ -41,7 +41,7 @@ Strip away the marketing and a travel CRM does six jobs. If a tool does not do t
 
 Leads come from WhatsApp, Instagram messages, your website form, phone calls, walk-ins and referrals. A good travel CRM brings the digital ones in automatically and lets you add the others by hand or by importing an Excel or CSV file. Each lead carries the basics: who they are, where they want to go, their budget, where they came from and which team member owns them.
 
-A dedicated [lead management](/features/lead-management) view shows these as a pipeline you can drag from stage to stage, for example New, Contacted, Requirements gathered, Won and Lost, with the total value sitting in each stage.
+A dedicated [lead management](/features/lead-management) view shows these as a pipeline you can drag from stage to stage, for example New, Contacted, Qualified, Won and Lost, with the total value sitting in each stage.
 
 ### Tells you who to call today
 
@@ -59,9 +59,9 @@ If you want to understand the technical side of the official route, the [WhatsAp
 
 A travel business sells a plan, not a product off a shelf. So a travel CRM includes a [day-wise itinerary builder](/features/itinerary-builder): sightseeing, hotel stays, transfers and flights for each day, with inclusions and exclusions listed. You can duplicate an old itinerary for a similar trip instead of retyping it.
 
-From the itinerary you build a quotation that adds up the cost, applies GST and shows the total and the per-person price for groups. You share it as a mobile link or a PDF on your own letterhead, and you can see whether the client has accepted it. If you want to try the itinerary side before anything else, the [free itinerary builder](/free-itinerary-builder) works without a login.
+From the itinerary you build a quotation with the package price, and a separate price per pickup point if you need one. You share it as a mobile link or a PDF on your own letterhead. If you want to try the itinerary side before anything else, the [free itinerary builder](/free-itinerary-builder) works without a login.
 
-### Turns accepted quotes into bookings
+### Turns won leads into bookings
 
 Once a client says yes, the same record becomes a booking. You note the hotel and room for each stay, mark each hotel confirmed or pending with its voucher number, assign drivers and keep an upcoming trips view sorted by departure date. For group departures, you track seats filled against capacity.
 
@@ -69,7 +69,7 @@ This matters because the most expensive mistakes in travel operations happen in 
 
 ### Tracks money
 
-You record an advance and each instalment per booking and always see the balance due. You raise GST invoices with your own prefix and terms, download them as PDF and send them over WhatsApp or email. At the end of a trip you can compare what you collected against what you spent on hotels, transport and other costs.
+You record an advance and each instalment per booking and always see the balance due. You send invoices with your logo, GSTIN and terms, download them as PDF and send them over WhatsApp or email. At the end of a trip you can compare what you collected against what you spent on hotels, transport and other costs.
 
 ## Travel CRM vs Excel: where Excel stops working
 
@@ -81,7 +81,7 @@ Almost every agency starts with Excel, and for the first month or two it is fine
 | Reminder for tomorrow's call | You must remember to look | A due list opens each morning |
 | WhatsApp chat history | Lives on someone's phone | Linked to the lead for everyone |
 | Staff leaves | Their sheet leaves with them | Leads are reassigned in a click |
-| Quote with GST and instalments | Manual formula, easy to break | Calculated and saved with the booking |
+| Instalments and balance due | Manual formula, easy to break | Calculated and saved with the booking |
 | "How many Goa leads did we win this month?" | Filter, count, hope | A report from live data |
 
 There is a full comparison on the [travel CRM vs Excel](/compare/excel) page. The short version: Excel is a good notebook and a poor system. The day you need two people to work from the same data, or a reminder you cannot forget, it has reached its limit.
@@ -91,7 +91,7 @@ There is a full comparison on the [travel CRM vs Excel](/compare/excel) page. Th
 Zoho, HubSpot and similar tools are excellent CRMs. They are built for a salesperson moving a deal through stages. A travel agency needs that, and also needs things a generic CRM does not have out of the box.
 
 - **A trip is not a deal.** You need destination, dates, travellers, a day-wise plan and a package price, not just "amount" and "close date".
-- **Quotes need GST logic** for tour operators, with per-person pricing for groups.
+- **Quotes change by pickup city** and group size, so the price needs more than one "amount" field.
 - **Hotels and vouchers** need their own records: properties, room categories, cost versus selling rates, confirmation status.
 - **Payments come in parts**: an advance, then instalments, then a balance before departure.
 - **Your customer lives on WhatsApp**, and the chat has to sit next to the lead.
@@ -144,7 +144,7 @@ Here is how a single enquiry moves through a travel CRM.
 
 **Monday, 11 am.** The reminder surfaces. Priya has the answers, builds a five-night itinerary from a saved Kerala template and adjusts one day. The quote shows ₹1,18,000 for four travellers, with GST, inclusions and exclusions. She sends it as a link on WhatsApp.
 
-**Tuesday.** The CRM shows the client opened the quote but has not accepted. Priya calls. The client wants a better hotel in Munnar. She edits the itinerary, and the new total is ₹1,24,500.
+**Tuesday.** The inquiry is still in Negotiating and the follow-up is due today. Priya calls. The client wants a better hotel in Munnar. She edits the itinerary, and the new total is ₹1,24,500.
 
 **Wednesday.** The client accepts. Priya converts the quote to a booking, records a ₹30,000 advance and sets the balance due date. The hotel entries show as pending until each voucher number is added.
 
@@ -166,7 +166,7 @@ At no point did she search through chats, retype a customer's details or ask a c
 
 ### What is a travel CRM in simple words?
 
-It is software that keeps all your enquiries, customers, quotes, bookings and payments in one place, and reminds your team who to follow up with each day. It is designed around trips, so it handles itineraries, hotels, GST quotes and advance-and-balance payments, which a general CRM does not handle well.
+It is software that keeps all your enquiries, customers, quotes, bookings and payments in one place, and reminds your team who to follow up with each day. It is designed around trips, so it handles itineraries, hotels, quotes and advance-and-balance payments, which a general CRM does not handle well.
 
 ### Is a travel CRM only for big agencies?
 

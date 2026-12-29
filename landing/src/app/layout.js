@@ -32,7 +32,7 @@ export const viewport = {
 
 export const metadata = {
   title: "Travel CRM for Travel Agencies & Tour Operators | EzzySync",
-  description: "Travel CRM for Indian agencies and tour operators: WhatsApp leads, day-wise itineraries, GST quotes and payment tracking in one place. Start a free trial.",
+  description: "Travel CRM for Indian agencies and tour operators: WhatsApp leads, day-wise itineraries, quotes and payment tracking in one place. Start a free trial.",
   metadataBase: new URL("https://www.ezzysync.com"),
   // No site-wide canonical here: a child page that forgot to set its own
   // would inherit "/" and tell Google it is a duplicate of the homepage.
@@ -48,7 +48,7 @@ export const metadata = {
   },
   openGraph: {
     title: "Travel CRM for Travel Agencies & Tour Operators | EzzySync",
-    description: "Travel CRM for Indian agencies and tour operators: WhatsApp leads, day-wise itineraries, GST quotes and payment tracking in one place. Start a free trial.",
+    description: "Travel CRM for Indian agencies and tour operators: WhatsApp leads, day-wise itineraries, quotes and payment tracking in one place. Start a free trial.",
     url: "https://www.ezzysync.com",
     siteName: "EzzySync Travel CRM",
     locale: "en_IN",
@@ -57,7 +57,7 @@ export const metadata = {
   twitter: {
     card: "summary_large_image",
     title: "Travel CRM for Travel Agencies & Tour Operators | EzzySync",
-    description: "Travel CRM for Indian agencies and tour operators: WhatsApp leads, day-wise itineraries, GST quotes and payment tracking in one place. Start a free trial.",
+    description: "Travel CRM for Indian agencies and tour operators: WhatsApp leads, day-wise itineraries, quotes and payment tracking in one place. Start a free trial.",
   },
 
 };

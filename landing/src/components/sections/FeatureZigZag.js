@@ -28,12 +28,12 @@ const features = [
   {
     eyebrow: "Branded quotations",
     title: "Professional quotes the client trusts",
-    body: "Your logo, GSTIN and letterhead on every quote, with per-person totals, inclusions and terms laid out cleanly. Send it straight to the client's WhatsApp.",
-    points: ["Agency logo, GSTIN & UPI details on PDF", "Inclusions & exclusions on the quote", "Download PDF or share mobile link"],
+    body: "Your logo and contact details on every quote, with the price per person, inclusions and terms laid out cleanly. Send it straight to the client's WhatsApp.",
+    points: ["One price, or a price per pickup point", "Inclusions & exclusions on the quote", "Download PDF or share mobile link"],
     Visual: QuoteVisual,
-    caption: "Branded quotations on your agency letterhead with clear inclusions, exclusions and GSTIN.",
+    caption: "Branded quotations on your agency letterhead with clear inclusions, exclusions and pickup-wise prices.",
     cta: "Explore branded quotations",
-    href: "/features/booking-management",
+    href: "/features/itinerary-builder",
   },
   {
     eyebrow: "Payments & vouchers",
@@ -42,8 +42,8 @@ const features = [
     points: ["Advance & balance tracked per booking", "Payment ledger (UPI, Cash, Bank, Card)", "Hotel vouchers & driver duty slips"],
     Visual: PaymentsVisual,
     caption: "Advance and balance payment ledger paired with hotel vouchers and driver duty slips.",
-    cta: "Explore payments and vouchers",
-    href: "/features/booking-management",
+    cta: "Explore payment tracking",
+    href: "/features/payment-tracking",
   },
 ];
 

@@ -87,7 +87,7 @@ export default function Home() {
       "featureList": [
         "Shared WhatsApp inbox (QR Web & Cloud API)",
         "Day-wise travel itinerary builder with PDF",
-        "Branded quotations and invoices with agency GSTIN",
+        "Branded quotations, and invoices with your GSTIN",
         "Lead management and follow-up pipeline",
         "Hotel and driver service vouchers",
         "Advance and balance payment ledger",

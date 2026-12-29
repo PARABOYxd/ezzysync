@@ -164,7 +164,7 @@ export default function AboutPage() {
                 EzzySync handles the entire journey in one place
               </div>
               <p className="text-sm sm:text-base text-slate-700 leading-relaxed">
-                From the first WhatsApp ping to the day-wise itinerary, branded GST quotation (SAC 998555),
+                From the first WhatsApp ping to the day-wise itinerary, branded quotation,
                 payment advance ledger, and hotel vouchers — your team works out of a single clear dashboard.
               </p>
             </div>
@@ -218,7 +218,7 @@ export default function AboutPage() {
                   <h3 className="font-bold text-base text-slate-900">Built for Indian Regulations</h3>
                 </div>
                 <p className="text-sm text-slate-600 leading-relaxed">
-                  GST SAC 998555 calculation, rupee formatting (₹), and Razorpay payments are natively supported.
+                  Prices in rupees, your GSTIN, and your UPI ID and QR code on invoices are built in.
                   You don’t have to customize a US dollar tool for Indian tax rules.
                 </p>
               </div>

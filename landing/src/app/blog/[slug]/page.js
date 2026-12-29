@@ -9,7 +9,7 @@ import { getCrmUrl } from "@/lib/crmUrl";
 import { notFound } from "next/navigation";
 import { getAllPosts, getPost } from "@/lib/blog";
 import { withSeo } from "@/lib/seoOverrides";
-import { SITE_URL as SITE, linkLabel, pagesForText } from "@/lib/siteLinks";
+import { SITE_URL as SITE, getRelatedPosts, linkLabel, pagesForText } from "@/lib/siteLinks";
 
 const globalCrmUrl = getCrmUrl();
 
@@ -62,7 +62,7 @@ export default async function BlogPostPage({ params }) {
   const crmUrl = globalCrmUrl;
   const author = authors["rishab-jain"];
   const productPages = pagesForText(`${article.title} ${article.metaDescription || ""} ${article.keyword || ""}`);
-  const related = getAllPosts().filter((p) => p.slug !== slug).slice(0, 4);
+  const related = getRelatedPosts(slug);
 
   return (
     <div className="min-h-screen bg-paper text-ink-900 font-sans">

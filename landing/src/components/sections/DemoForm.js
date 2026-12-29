@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { Shield, CheckCircle2 } from "lucide-react";
 import ScrollReveal from "../ScrollReveal";
+import { trackEvent } from "@/components/common/SiteAnalytics";
 import { submitWalkthroughRequest } from "@/lib/api";
 import { validateDemoForm } from "@/lib/validation";
 
@@ -12,6 +13,14 @@ export default function DemoForm() {
   const [errors, setErrors] = useState({});
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
+  const started = useRef(false);
+
+  // Once per visit to the page, on the first field touched. No field values are sent.
+  const handleFormStart = () => {
+    if (started.current) return;
+    started.current = true;
+    trackEvent("demo_form_start", { page_path: window.location.pathname });
+  };
 
   const validate = () => {
     const errs = validateDemoForm(demoData);
@@ -34,6 +43,7 @@ export default function DemoForm() {
         phone: demoData.phone.trim(),
       });
 
+      trackEvent("demo_form_submit", { page_path: window.location.pathname });
       setDemoRequested(true);
       setDemoData({ name: "", email: "", agency: "", phone: "" });
       setErrors({});
@@ -90,7 +100,7 @@ export default function DemoForm() {
                 </p>
               </div>
             ) : (
-              <form onSubmit={handleDemoSubmit} className="space-y-4" noValidate>
+              <form onSubmit={handleDemoSubmit} onFocus={handleFormStart} className="space-y-4" noValidate>
                 <h3 className="font-semibold text-base sm:text-lg text-slate-900 tracking-tight mb-1">Book your walkthrough</h3>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

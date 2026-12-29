@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { featurePages, solutionPages } from "@/content/seoPages";
 import { comparePages } from "@/content/comparePages";
+import { templates } from "@/content/templates";
 import { getAllPosts } from "@/lib/blog";
 import { SITE_URL } from "@/lib/siteLinks";
 
@@ -21,13 +22,14 @@ export function GET() {
   const link = (p, label, note) => `- [${label}](${SITE_URL}${p})${note ? `: ${note}` : ""}`;
   const text = `# EzzySync
 
-> Cloud travel CRM for Indian travel agencies, tour operators, DMCs and independent travel consultants: WhatsApp lead inbox, lead pipeline and follow-ups, day-wise itineraries, GST quotations and invoices, bookings, vouchers and payment tracking.
+> Cloud travel CRM for Indian travel agencies, tour operators, DMCs and independent travel consultants: WhatsApp lead inbox, lead pipeline and follow-ups, day-wise itineraries, quotations and invoices, bookings, vouchers and payment tracking.
 
 ## Main pages
 ${link("/", "Home")}
 ${link("/pricing", "Pricing", "plans and free trial")}
 ${link("/pricing.md", "Pricing (markdown)")}
 ${link("/features", "All features")}
+${link("/integrations", "Integrations", "what connects, what each needs, what is not connected")}
 ${link("/free-itinerary-builder", "Free itinerary builder", "no login needed")}
 ${link("/compare/zoho", "EzzySync vs Zoho CRM")}
 ${link("/compare/telecrm", "EzzySync vs TeleCRM")}
@@ -35,6 +37,9 @@ ${link("/contact", "Talk to sales")}
 
 ## Features
 ${featurePages.map((p) => link(`/features/${p.slug}`, p.label, p.metaDescription)).join("\n")}
+
+## Free templates and calculators
+${templates.map((t) => link(`/templates/${t.slug}`, t.label, t.metaDescription)).join("\n")}
 
 ## Comparisons
 ${comparePages.map((p) => link(`/compare/${p.slug}`, p.label, p.metaDescription)).join("\n")}
