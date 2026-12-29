@@ -81,7 +81,7 @@ export default function App() {
             <p className="text-sm text-slate-500 dark:text-zinc-400">{note}</p>
           </div>
           {page === 'home' && <HomePage stats={stats} leads={leads} error={error} />}
-          {page === 'leads' && <LeadsPage leadId={route.id} onChanged={loadNumbers} />}
+          {page === 'leads' && <LeadsPage leadId={route.id} firstFilter={route.filter} onChanged={loadNumbers} />}
           {page === 'requests' && <AccessRequestsTab onApproved={loadNumbers} />}
           {page === 'agencies' && <RegisteredAgenciesTab onAgencyUpdated={loadNumbers} />}
           {page === 'monitoring' && <MonitoringTab />}

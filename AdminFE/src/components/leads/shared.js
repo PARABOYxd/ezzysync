@@ -8,7 +8,7 @@ export const STATUSES = [
 ];
 export const statusOf = (id) => STATUSES.find(([s]) => s === id) || STATUSES[0];
 
-export const leadTitle = (lead) => lead.name || lead.agencyName || formatPhone(lead.phone) || 'Unknown number';
+export const leadTitle = (lead) => lead.name || lead.agencyName || formatPhone(lead.phone) || lead.email || 'Unknown number';
 
 export function formatPhone(phone) {
   if (!phone) return '';

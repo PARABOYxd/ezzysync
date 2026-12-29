@@ -57,8 +57,8 @@ export default function LeadDetails({ data, onUpdate }) {
       <Field label="Name" value={lead.name} onSave={(name) => onUpdate({ name })} />
       <Field label="Agency" value={lead.agencyName} onSave={(agencyName) => onUpdate({ agencyName })} />
       <Field label="Phone" value={formatPhone(lead.phone)} placeholder="+91" onSave={(phone) => onUpdate({ phone })} />
+      <Field label="Email" value={lead.email} onSave={(email) => onUpdate({ email })} />
       <Field label="City" value={lead.city} onSave={(city) => onUpdate({ city })} />
-      {lead.email && <div className="text-xs"><span className="block font-semibold text-slate-500 dark:text-zinc-400">Email</span><span className="break-all">{lead.email}</span></div>}
       <Field label="Notes (only you see these)" value={lead.notes} multiline onSave={(notes) => onUpdate({ notes })} />
     </div>
   );

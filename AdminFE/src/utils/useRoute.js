@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 
 const read = () => {
-  const [page, id] = window.location.hash.replace(/^#\/?/, '').split('/');
-  return { page, id: id || '' };
+  const [page, id, filter] = window.location.hash.replace(/^#\/?/, '').split('/');
+  return { page, id: id || '', filter: filter || '' };
 };
 
-/** The open page lives in the address (#leads/<id>), so refresh and the Back button work. */
+/** The open page lives in the address (#leads/<id>, #leads//<filter>), so refresh and the Back button work. */
 export function useRoute() {
   const [route, setRoute] = useState(read);
   useEffect(() => {

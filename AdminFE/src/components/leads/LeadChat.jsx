@@ -11,6 +11,8 @@ const TICKS = {
   failed: [XCircle, 'Not sent'], unknown: [AlertTriangle, 'Not confirmed'],
 };
 
+const CHANNELS = { whatsapp: 'WhatsApp', email: 'Email' };
+
 function Message({ message }) {
   const ours = message.direction === 'outbound';
   const [Icon, label] = TICKS[message.status] || [];
@@ -20,10 +22,12 @@ function Message({ message }) {
         ours ? 'bg-amber-100 dark:bg-amber-900/40 rounded-br-md' : 'bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 rounded-bl-md'
       }`}
       >
+        {message.channel === 'email' && message.subject && <p className="text-xs font-bold mb-1 break-words">{message.subject}</p>}
         <p className="whitespace-pre-wrap break-words">{message.text}</p>
         <div className="mt-1 flex flex-wrap items-center justify-end gap-x-2 text-[11px] text-slate-500 dark:text-zinc-400">
-          {message.aiWritten && <span>Written by AI</span>}
-          {message.sentFrom === 'phone' && <span>From your phone</span>}
+          <span>{CHANNELS[message.channel]}</span>
+          {message.sentFrom === 'auto' ? <span>Sent by AI</span> : message.aiWritten && <span>Written by AI</span>}
+          {message.sentFrom === 'phone' && <span>{message.channel === 'email' ? 'From Gmail' : 'From your phone'}</span>}
           <span>{formatDateTime(message.at)}</span>
           {ours && Icon && (
             <span className={`inline-flex items-center gap-1 ${message.status === 'failed' ? 'text-rose-700 dark:text-rose-300 font-semibold' : message.status === 'read' ? 'text-sky-700 dark:text-sky-300' : ''}`}>
@@ -43,6 +47,7 @@ export default function LeadChat({ id, onBack, onChanged }) {
   const [missing, setMissing] = useState(false);
   const [text, setText] = useState('');
   const [edited, setEdited] = useState(false); // true once you type: AI then never replaces your words
+  const [picked, setPicked] = useState(''); // the channel you chose; empty follows the lead
   const [busy, setBusy] = useState(''); // '' | 'send' | 'draft'
   const [showDetails, setShowDetails] = useState(false);
   const latest = useRef(0);
@@ -94,16 +99,23 @@ export default function LeadChat({ id, onBack, onChanged }) {
     }
   };
 
+  const channels = data?.lead.channels || [];
+  const channel = [picked, data?.lead.draftChannel, channels[0]].find((c) => channels.includes(c));
+  /** An email is written differently, so an untouched AI reply is written again. */
+  const pick = (next) => {
+    setPicked(next);
+    if (!edited && text && next !== channel) writeDraft(next);
+  };
   const send = async () => {
-    const next = await act('send', () => api.post(`/leads/${id}/send`, { text }));
+    const next = await act('send', () => api.post(`/leads/${id}/send`, { text, channel }));
     if (!next) return load();
     setEdited(false);
     setData(next);
     setText(next.lead.aiDraft);
     return onChanged();
   };
-  const writeDraft = async () => {
-    const next = await act('draft', () => api.post(`/leads/${id}/draft`));
+  const writeDraft = async (wanted) => {
+    const next = await act('draft', () => api.post(`/leads/${id}/draft`, { channel: wanted }));
     if (!next) return;
     setEdited(false);
     setData(next);
@@ -134,7 +146,7 @@ export default function LeadChat({ id, onBack, onChanged }) {
           <button type="button" aria-label="Back to leads" onClick={onBack} className="p-1.5 -ml-1 rounded-lg lg:hidden"><ArrowLeft size={18} /></button>
           <div className="min-w-0">
             <h2 className="text-sm font-bold truncate">{leadTitle(lead)}</h2>
-            <p className="text-xs text-slate-500 dark:text-zinc-400 truncate">{[lead.name && lead.agencyName, formatPhone(lead.phone), lead.city].filter(Boolean).join(' · ') || 'Number hidden by WhatsApp'}</p>
+            <p className="text-xs text-slate-500 dark:text-zinc-400 truncate">{[lead.name && lead.agencyName, formatPhone(lead.phone), lead.city].filter(Boolean).join(' · ') || lead.email || 'Number hidden by WhatsApp'}</p>
           </div>
           <div className="ml-auto flex items-center gap-2">
             <Badge tone={tone}>{statusLabel}</Badge>
@@ -162,6 +174,14 @@ export default function LeadChat({ id, onBack, onChanged }) {
             {newSuggestion && (
               <button type="button" onClick={() => { setText(lead.aiDraft); setEdited(false); }} className={buttonClass}><Sparkles size={13} /> Use the AI reply instead of mine</button>
             )}
+            {channels.length > 1 && (
+              <div role="group" aria-label="Send by" className="flex items-center gap-1.5 text-xs">
+                <span className="font-semibold text-slate-500 dark:text-zinc-400 mr-1">Send by</span>
+                {channels.slice().sort().reverse().map((c) => (
+                  <button key={c} type="button" aria-pressed={c === channel} disabled={Boolean(busy)} onClick={() => pick(c)} className={`${buttonClass} !py-1.5 ${c === channel ? '!border-amber-600 !text-amber-800 dark:!text-amber-300 !bg-amber-50 dark:!bg-amber-500/10' : ''}`}>{CHANNELS[c]}</button>
+                ))}
+              </div>
+            )}
             <label className="block space-y-1.5">
               <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-zinc-300">
                 {writing ? <><Sparkles size={13} className="animate-pulse" /> AI is writing a reply…</> : !edited && text ? <><Sparkles size={13} /> AI reply. Check it, change it, then send.</> : 'Your reply'}
@@ -178,11 +198,11 @@ export default function LeadChat({ id, onBack, onChanged }) {
               />
             </label>
             <div className="flex items-center justify-between gap-2">
-              <button type="button" onClick={writeDraft} disabled={Boolean(busy) || !aiReady} title={aiReady ? undefined : 'Add GEMINI_API_KEY on the admin server'} className={buttonClass}>
+              <button type="button" onClick={() => writeDraft(channel)} disabled={Boolean(busy) || !aiReady} title={aiReady ? undefined : 'Add GEMINI_API_KEY on the admin server'} className={buttonClass}>
                 <Sparkles size={13} /> {lead.aiDraft ? 'Write again' : 'Write with AI'}
               </button>
-              <button type="button" onClick={send} disabled={Boolean(busy) || !text.trim()} className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-sm font-bold disabled:opacity-50 disabled:cursor-not-allowed">
-                <Send size={15} /> {busy === 'send' ? 'Sending…' : 'Send'}
+              <button type="button" onClick={send} disabled={Boolean(busy) || !text.trim() || !channel} className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-sm font-bold disabled:opacity-50 disabled:cursor-not-allowed">
+                <Send size={15} /> {busy === 'send' ? 'Sending…' : channel ? `Send ${channel === 'email' ? 'email' : 'on WhatsApp'}` : 'No way to write'}
               </button>
             </div>
           </div>
