@@ -189,11 +189,10 @@ export default function AboutPage() {
                   <span className="w-9 h-9 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
                     <CheckCircle2 className="w-5 h-5" />
                   </span>
-                  <h3 className="font-bold text-base text-slate-900">Official Meta WhatsApp API</h3>
+                  <h3 className="font-bold text-base text-slate-900">WhatsApp connection options</h3>
                 </div>
                 <p className="text-sm text-slate-600 leading-relaxed">
-                  We only connect through the official Meta Cloud API. We do not use unauthorized scraping extensions
-                  or unverified web-WhatsApp bots that risk getting your business number banned.
+                  Connect through the official Meta WhatsApp Cloud API or link a WhatsApp number by scanning a QR code in EzzySync settings.
                 </p>
               </div>
 
