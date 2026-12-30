@@ -3,7 +3,7 @@ import Navbar from "../../components/layout/Navbar";
 import Footer from "../../components/layout/Footer";
 import LegalContent from "../../components/sections/LegalContent";
 import { getCrmUrl } from "@/lib/crmUrl";
-import { PLAN_PRICE_MONTHLY, GRACE_DAYS, TRIAL_DAYS, TRIAL_LABEL } from "@/data/plans";
+import { PLAN_PRICE_MONTHLY, PLAN_SEATS, GRACE_DAYS, TRIAL_DAYS, TRIAL_LABEL } from "@/data/plans";
 import { withSeo } from "@/lib/seoOverrides";
 
 export const metadata = withSeo("/terms", {
@@ -52,8 +52,8 @@ export default function TermsPage() {
           <h2>3. Plans and billing</h2>
           <p>Every new account starts with a {TRIAL_LABEL}. After that we offer three plans:</p>
           <ul>
-            <li><strong>Starter</strong> — {PLAN_PRICE_MONTHLY.STARTER} + GST, for up to 3 team logins with every feature and unlimited leads and bookings.</li>
-            <li><strong>Growth</strong> — {PLAN_PRICE_MONTHLY.GROWTH} + GST, for up to 10 team logins with higher AI Credit and storage limits.</li>
+            <li><strong>Starter</strong> — {PLAN_PRICE_MONTHLY.STARTER} + GST, with {PLAN_SEATS.STARTER.included} team logins, every feature and unlimited leads and bookings.</li>
+            <li><strong>Growth</strong> — {PLAN_PRICE_MONTHLY.GROWTH} + GST, with {PLAN_SEATS.GROWTH.included} team logins and higher AI Credit and storage limits.</li>
             <li><strong>Enterprise</strong> — custom pricing, agreed separately with our team.</li>
           </ul>
           <p>
