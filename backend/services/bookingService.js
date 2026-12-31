@@ -525,12 +525,17 @@ async function dashboardStats(tenantId, teamMemberName = null) {
   // and summing/counting them in a loop - fine at a few hundred rows, a full
   // table scan into application memory on every dashboard load once a tenant
   // has thousands. Postgres does the same arithmetic in one pass instead.
-  const counts = await bookingRepository.getDashboardCounts(tenantId, {
-    teamMember: teamMemberName,
-    today,
-    thirtyDaysAgo: thirtyDaysAgoStr,
-    sixtyDaysAgo: sixtyDaysAgoStr,
-  });
+  const [counts, leadConversion, recentBookingRows, upcomingBookingRows] = await Promise.all([
+    bookingRepository.getDashboardCounts(tenantId, {
+      teamMember: teamMemberName,
+      today,
+      thirtyDaysAgo: thirtyDaysAgoStr,
+      sixtyDaysAgo: sixtyDaysAgoStr,
+    }),
+    leadRepository.getDashboardLeadConversion(tenantId, { teamMember: teamMemberName }),
+    bookingRepository.listRecentBookings(tenantId, { teamMember: teamMemberName, limit: 10 }),
+    bookingRepository.listUpcomingBookingCandidates(tenantId, { teamMember: teamMemberName, today, limit: 200 }),
+  ]);
 
   const revenue30Days = Number(counts.revenue_30_days);
   const revenuePrev30Days = Number(counts.revenue_prev_30_days);
@@ -549,22 +554,20 @@ async function dashboardStats(tenantId, teamMemberName = null) {
       ? Math.round(((revenue30Days - revenuePrev30Days) / revenuePrev30Days) * 100)
       : null,
     totalPaid: Number(counts.total_paid),
+    pendingBalance: Number(counts.pending_balance || 0),
+    unpaidBookingsCount: Number(counts.unpaid_bookings_count || 0),
     totalCost: Number(counts.total_cost),
     totalProfit: Number(counts.total_profit),
   };
 
-  const recentBookings = (
-    await bookingRepository.listRecentBookings(tenantId, { teamMember: teamMemberName, limit: 10 })
-  ).map(rowToBooking);
+  const recentBookings = recentBookingRows.map(rowToBooking);
 
   // Only candidates for the panel below (not-cancelled, today or later) -
   // not every booking the tenant has ever made. The batch-collapsing logic
   // still runs in JS since it needs tour_batches data this query doesn't have,
   // but it now runs over at most `limit` rows instead of the tenant's entire
   // history.
-  const upcomingBookings = (
-    await bookingRepository.listUpcomingBookingCandidates(tenantId, { teamMember: teamMemberName, today, limit: 200 })
-  ).map(rowToBooking);
+  const upcomingBookings = upcomingBookingRows.map(rowToBooking);
 
   // Bookings linked to a Group Tour batch collapse into a single "batch"
   // entry showing its total seat count, instead of one dashboard row per
@@ -573,6 +576,17 @@ async function dashboardStats(tenantId, teamMemberName = null) {
   if (upcomingBookings.some((b) => b.batchId)) {
     const batches = (await batchRepository.listBatches(tenantId)).map(rowToBatch);
     const batchById = new Map(batches.map((b) => [b.id, b]));
+    const batchFinancials = new Map();
+    for (const b of upcomingBookings) {
+      if (!b.batchId) continue;
+      const acc = batchFinancials.get(b.batchId) || { totalAmount: 0, paid: 0, remaining: 0, unpaidBookingsCount: 0 };
+      const rem = Math.max(0, Number(b.remaining ?? (Number(b.totalAmount || 0) - Number(b.paid || 0))));
+      acc.totalAmount += Number(b.totalAmount || 0);
+      acc.paid += Number(b.paid || 0);
+      acc.remaining += rem;
+      if (rem > 0) acc.unpaidBookingsCount += 1;
+      batchFinancials.set(b.batchId, acc);
+    }
     const seenBatchIds = new Set();
     const entries = [];
 
@@ -584,6 +598,7 @@ async function dashboardStats(tenantId, teamMemberName = null) {
       }
       if (seenBatchIds.has(batch.id)) continue;
       seenBatchIds.add(batch.id);
+      const fin = batchFinancials.get(batch.id) || { totalAmount: 0, paid: 0, remaining: 0, unpaidBookingsCount: 0 };
       entries.push({
         type: 'batch',
         departure: batch.departureDate,
@@ -593,6 +608,10 @@ async function dashboardStats(tenantId, teamMemberName = null) {
           tripName: batch.tripName,
           confirmedSeats: batch.confirmedSeats,
           totalCapacity: batch.totalCapacity,
+          totalAmount: fin.totalAmount,
+          paid: fin.paid,
+          remaining: fin.remaining,
+          unpaidBookingsCount: fin.unpaidBookingsCount,
         },
       });
     }
@@ -606,7 +625,7 @@ async function dashboardStats(tenantId, teamMemberName = null) {
       .map((b) => ({ type: 'single', departure: b.departure, booking: b }));
   }
 
-  return { stats, recentBookings, upcomingDepartures };
+  return { stats, recentBookings, upcomingDepartures, leadConversion };
 }
 
 async function listBookingsPaged(tenantId, params) {

@@ -10,12 +10,12 @@ const { shouldScopeToSelf } = require('../config/permissions');
 
 function extractBookingFilterQuery(req) {
   const {
-    status, trip, bookingType, b2bPartnerName,
+    status, paymentStatus, trip, bookingType, b2bPartnerName,
     departureDate, departureFrom, departureTo, createdFrom, createdTo, search, sort,
   } = req.query;
   const teamMember = shouldScopeToSelf(req.user, 'bookings') ? req.user.name : req.query.teamMember;
   return {
-    status, trip, bookingType, b2bPartnerName, teamMember,
+    status, paymentStatus, trip, bookingType, b2bPartnerName, teamMember,
     departureDate, departureFrom, departureTo, createdFrom, createdTo, search, sort,
   };
 }

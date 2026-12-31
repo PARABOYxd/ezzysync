@@ -12,7 +12,7 @@ export default function BookingFilters({ filters, onChange, onExport, onCopyDeta
   const [localSearch, setLocalSearch] = useState(filters.search || '');
   const [localPartner, setLocalPartner] = useState(filters.b2bPartnerName || '');
   const [showFilters, setShowFilters] = useState(() => Boolean(
-    filters.trip || filters.teamMember || filters.bookingType || filters.b2bPartnerName ||
+    filters.paymentStatus || filters.trip || filters.teamMember || filters.bookingType || filters.b2bPartnerName ||
     filters.departureFrom || filters.departureTo || filters.createdFrom || filters.createdTo
   ));
 
@@ -51,6 +51,7 @@ export default function BookingFilters({ filters, onChange, onExport, onCopyDeta
 
   const activeCount = [
     Boolean(filters.status),
+    Boolean(filters.paymentStatus),
     Boolean(filters.bookingType),
     Boolean(filters.b2bPartnerName),
     Boolean(filters.trip),
@@ -67,6 +68,7 @@ export default function BookingFilters({ filters, onChange, onExport, onCopyDeta
       ...filters,
       search: '',
       status: '',
+      paymentStatus: '',
       bookingType: '',
       b2bPartnerName: '',
       trip: '',
@@ -221,6 +223,23 @@ export default function BookingFilters({ filters, onChange, onExport, onCopyDeta
               placeholder="e.g. Bali, Dubai…"
               value={filters.trip || ''}
               onChange={set('trip')}
+            />
+          </div>
+
+          <div className="w-36">
+            <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wide mb-1">Payment Status</label>
+            <Select
+              className="w-full"
+              inputClassName="w-full h-8 text-xs py-0 bg-white dark:bg-zinc-800"
+              value={filters.paymentStatus || ''}
+              onChange={set('paymentStatus')}
+              options={[
+                { value: '', label: 'All Payments' },
+                { value: 'unpaid', label: 'Balance Due' },
+                { value: 'Pending', label: 'Pending' },
+                { value: 'Partial', label: 'Partial' },
+                { value: 'Paid', label: 'Paid' },
+              ]}
             />
           </div>
 

@@ -48,6 +48,8 @@ async function getDashboardCounts(tenantId, { teamMember = null, today, thirtyDa
        COUNT(*) FILTER (WHERE LEFT(booking_timestamp, 10) = $2) AS todays_bookings,
        COALESCE(SUM(total_amount) FILTER (WHERE travel_status != 'Cancelled'), 0) AS total_revenue,
        COALESCE(SUM(paid) FILTER (WHERE travel_status != 'Cancelled'), 0) AS total_paid,
+       COALESCE(SUM(GREATEST(COALESCE(remaining, total_amount - paid, 0), 0)) FILTER (WHERE travel_status != 'Cancelled'), 0) AS pending_balance,
+       COUNT(*) FILTER (WHERE travel_status != 'Cancelled' AND COALESCE(remaining, total_amount - paid, 0) > 0) AS unpaid_bookings_count,
        COALESCE(SUM(vendor_hotel_cost + vendor_flight_cost + vendor_transport_cost + vendor_other_cost)
          FILTER (WHERE travel_status != 'Cancelled'), 0) AS total_cost,
        COALESCE(SUM(net_profit) FILTER (WHERE travel_status != 'Cancelled'), 0) AS total_profit,
@@ -378,6 +380,7 @@ function buildBookingFilterClause(params) {
     tenantId,
     search = '',
     status = '',
+    paymentStatus = '',
     trip = '',
     teamMember = '',
     bookingType = '',
@@ -421,6 +424,16 @@ function buildBookingFilterClause(params) {
     } else {
       whereClauses.push(`b.travel_status = $${paramIndex++}`);
       values.push(status);
+    }
+  }
+
+  if (paymentStatus) {
+    const normalizedPayment = String(paymentStatus).trim().toLowerCase();
+    if (normalizedPayment === 'unpaid') {
+      whereClauses.push(`b.travel_status != 'Cancelled' AND COALESCE(b.remaining, b.total_amount - b.paid, 0) > 0`);
+    } else {
+      whereClauses.push(`LOWER(COALESCE(b.payment_status, '')) = $${paramIndex++}`);
+      values.push(normalizedPayment);
     }
   }
 

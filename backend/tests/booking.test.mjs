@@ -424,12 +424,47 @@ describe('Bookings', () => {
         name: 'Goa Group', tripName: 'Goa', departureDate: futureDate, totalCapacity: 20, pricePerPerson: 4000,
       }, 'agent');
 
-      await bookingService.createBooking(tenant.tenantId, bookingData({ departure: futureDate, batchId: batch.id }), 'agent@test.com');
-      await bookingService.createBooking(tenant.tenantId, bookingData({ departure: futureDate, batchId: batch.id }), 'agent@test.com');
+      await bookingService.createBooking(tenant.tenantId, bookingData({ departure: futureDate, batchId: batch.id, members: 2, pricePerPerson: 4000, paid: 3000 }), 'agent@test.com');
+      await bookingService.createBooking(tenant.tenantId, bookingData({ departure: futureDate, batchId: batch.id, members: 1, pricePerPerson: 4000, paid: 4000 }), 'agent@test.com');
 
       const { upcomingDepartures } = await bookingService.dashboardStats(tenant.tenantId);
       const batchEntries = upcomingDepartures.filter((e) => e.type === 'batch' && e.batch.batchId === batch.batch_id);
       expect(batchEntries).toHaveLength(1);
+      expect(batchEntries[0].batch.totalAmount).toBe(12000);
+      expect(batchEntries[0].batch.remaining).toBe(5000);
+      expect(batchEntries[0].batch.unpaidBookingsCount).toBe(1);
+    });
+
+    it('computes pending balance, unpaid booking count, paymentStatus=unpaid filter, and leadConversion breakdown', async () => {
+      const leadService = appRequire('../services/leadService');
+      await bookingService.createBooking(tenant.tenantId, bookingData({ members: 2, pricePerPerson: 5000, paid: 4000 }), 'agent@test.com');
+      await bookingService.createBooking(tenant.tenantId, bookingData({ members: 1, pricePerPerson: 3000, paid: 3000 }), 'agent@test.com');
+
+      await leadService.createLead(tenant.tenantId, {
+        customerName: 'Asha', phone: '+919800011111', interest: 'Manali Trip', source: 'WhatsApp', stage: 'Won',
+      }, 'agent@test.com');
+      await leadService.createLead(tenant.tenantId, {
+        customerName: 'Rohan', phone: '+919800022222', interest: 'manali trip', source: 'Meta Ads', stage: 'New',
+      }, 'agent@test.com');
+      await leadService.createLead(tenant.tenantId, {
+        customerName: 'Neha', phone: '+919800033333', interest: 'Goa Tour', source: 'WhatsApp', stage: 'Lost',
+      }, 'agent@test.com');
+
+      const { stats, leadConversion } = await bookingService.dashboardStats(tenant.tenantId);
+      expect(stats.pendingBalance).toBe(6000);
+      expect(stats.unpaidBookingsCount).toBe(1);
+      expect(leadConversion.summary).toMatchObject({ totalLeads: 3, wonLeads: 1, lostLeads: 1, activeLeads: 1 });
+      expect(leadConversion.summary.conversionPct).toBeCloseTo(33.3, 1);
+
+      const manali = leadConversion.byTrip.find((t) => t.trip.toLowerCase() === 'manali trip');
+      expect(manali).toMatchObject({ totalLeads: 2, wonLeads: 1, conversionPct: 50 });
+
+      const whatsapp = leadConversion.bySource.find((s) => s.source === 'WhatsApp');
+      expect(whatsapp).toMatchObject({ totalLeads: 2, wonLeads: 1, conversionPct: 50 });
+
+      const unpaidList = await bookingService.listBookingsPaged(tenant.tenantId, { paymentStatus: 'unpaid' });
+      expect(unpaidList.totalCount).toBe(1);
+      expect(unpaidList.bookings[0].remaining).toBe(6000);
     });
   });
 

@@ -1,8 +1,18 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Layers, PlaneTakeoff } from 'lucide-react';
-import { formatDate } from '../../utils/formatters';
+import { PlaneTakeoff, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { formatDate, formatCurrency, getLocalTodayIso } from '../../utils/formatters';
 import EmptyState from '../common/EmptyState.jsx';
+
+function getDaysUntil(departureDate) {
+  const dep = String(departureDate || '').slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dep)) return null;
+  const today = getLocalTodayIso();
+  const [dy, dm, dd] = dep.split('-').map(Number);
+  const [ty, tm, td] = today.split('-').map(Number);
+  const diffMs = Date.UTC(dy, dm - 1, dd) - Date.UTC(ty, tm - 1, td);
+  return Math.round(diffMs / 86400000);
+}
 
 // Falls back to a neutral icon - it used to fall back to an unrelated stock
 // photo of a person, shown on every trip without its own banner.
@@ -51,6 +61,15 @@ export default function UpcomingDepartures({ departures, total }) {
           const bookingId = bookingData?.bookingId || bookingData?.id || idx;
           const key = isBatch ? `batch-${batchId}` : `booking-${bookingId}`;
           const imageUrl = isBatch ? batchData?.bannerUrl : bookingData?.bannerUrl;
+
+          const totalAmount = isBatch
+            ? Number(batchData?.totalAmount || 0)
+            : Number(bookingData?.totalAmount || 0);
+          const remaining = isBatch
+            ? Math.max(0, Number(batchData?.remaining || 0))
+            : Math.max(0, Number(bookingData?.remaining ?? (totalAmount - Number(bookingData?.paid || 0))));
+          const daysUntil = getDaysUntil(d.departure);
+          const isUnpaidSoon = remaining > 0 && daysUntil !== null && daysUntil >= 0 && daysUntil <= 7;
           
           return (
             <Link
@@ -68,6 +87,15 @@ export default function UpcomingDepartures({ departures, total }) {
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5 text-[10px] sm:text-[11px] text-slate-400 dark:text-zinc-500">
                       <span className="font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/20 px-1.5 py-0.5 rounded-[4px] text-[10px]">GROUP</span>
                       <span>{batchData?.confirmedSeats || 0}/{batchData?.totalCapacity || 0} seats</span>
+                      {remaining > 0 ? (
+                        <span className={`font-semibold ${isUnpaidSoon ? 'text-rose-600 dark:text-rose-400' : 'text-amber-600 dark:text-amber-400'}`}>
+                          &middot; Due {formatCurrency(remaining)}
+                        </span>
+                      ) : totalAmount > 0 ? (
+                        <span className="inline-flex items-center gap-0.5 font-semibold text-emerald-600 dark:text-emerald-400">
+                          &middot; <CheckCircle2 size={10} /> Paid
+                        </span>
+                      ) : null}
                     </div>
                   </div>
                 ) : (
@@ -78,13 +106,30 @@ export default function UpcomingDepartures({ departures, total }) {
                       <span className="font-bold text-slate-700 dark:text-zinc-300 truncate max-w-[90px] sm:max-w-[120px]">{bookingData?.customerName || '-'}</span>
                       <span>&middot;</span>
                       <span>{bookingData?.members || 1} pax</span>
+                      {remaining > 0 ? (
+                        <span className={`font-semibold ${isUnpaidSoon ? 'text-rose-600 dark:text-rose-400' : 'text-amber-600 dark:text-amber-400'}`}>
+                          &middot; Due {formatCurrency(remaining)}
+                        </span>
+                      ) : totalAmount > 0 ? (
+                        <span className="inline-flex items-center gap-0.5 font-semibold text-emerald-600 dark:text-emerald-400">
+                          &middot; <CheckCircle2 size={10} /> Paid
+                        </span>
+                      ) : null}
                     </div>
                   </div>
                 )}
               </div>
-              <span className="text-[11px] font-bold text-brand-600 bg-brand-50 dark:bg-brand-950/20 px-2 py-1 rounded shrink-0 whitespace-nowrap ml-1">
-                {formatDate(d.departure)}
-              </span>
+              <div className="flex flex-col items-end gap-1 shrink-0 ml-1">
+                <span className="text-[11px] font-bold text-brand-600 bg-brand-50 dark:bg-brand-950/20 px-2 py-0.5 rounded whitespace-nowrap">
+                  {formatDate(d.departure)}
+                </span>
+                {isUnpaidSoon && (
+                  <span className="inline-flex items-center gap-1 text-[9px] font-bold uppercase tracking-wide text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 border border-rose-200/70 dark:border-rose-900/50 px-1.5 py-0.5 rounded-full whitespace-nowrap">
+                    <AlertCircle size={9} />
+                    Unpaid Soon
+                  </span>
+                )}
+              </div>
             </Link>
           );
         })}

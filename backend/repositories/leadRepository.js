@@ -958,8 +958,108 @@ async function restoreNotALead(tenantId, leadId) {
   return restored;
 }
 
+/**
+ * Aggregates lead-to-booking conversion metrics for the Dashboard:
+ * overall summary, per-trip conversion breakdown, and per-source conversion breakdown.
+ */
+async function getDashboardLeadConversion(tenantId, { teamMember = null } = {}) {
+  const values = [tenantId];
+  let idx = 2;
+  const assignedPredicate = buildAssignedPredicate({
+    columnExpr: 'l.assigned_to',
+    value: teamMember,
+    values,
+    nextParamIndex: () => idx++,
+  });
+  const teamClause = assignedPredicate ? `AND ${assignedPredicate}` : '';
+  const wonExpr = "(l.stage = 'Won' OR NULLIF(TRIM(l.converted_booking_id), '') IS NOT NULL)";
+
+  const [summaryRes, byTripRes, bySourceRes] = await Promise.all([
+    query(
+      `SELECT
+         COUNT(*)::int AS total_leads,
+         COUNT(*) FILTER (WHERE ${wonExpr})::int AS won_leads,
+         COUNT(*) FILTER (WHERE l.stage = 'Lost')::int AS lost_leads
+       FROM leads l
+       WHERE l.tenant_id = $1 AND l.deleted = FALSE ${teamClause}`,
+      values
+    ),
+    query(
+      `SELECT
+         LOWER(TRIM(COALESCE(NULLIF(TRIM(tb.trip_name), ''), NULLIF(TRIM(l.interest), ''), 'Unspecified'))) AS trip_key,
+         MIN(COALESCE(NULLIF(TRIM(tb.trip_name), ''), NULLIF(TRIM(l.interest), ''), 'Unspecified')) AS trip_label,
+         COUNT(*)::int AS total_leads,
+         COUNT(*) FILTER (WHERE ${wonExpr})::int AS won_leads,
+         COUNT(*) FILTER (WHERE l.stage = 'Lost')::int AS lost_leads
+       FROM leads l
+       LEFT JOIN tour_batches tb ON tb.id = l.batch_id AND tb.deleted = FALSE
+       WHERE l.tenant_id = $1 AND l.deleted = FALSE ${teamClause}
+       GROUP BY trip_key
+       ORDER BY CASE WHEN trip_key = 'unspecified' THEN 1 ELSE 0 END, total_leads DESC, won_leads DESC
+       LIMIT 12`,
+      values
+    ),
+    query(
+      `SELECT
+         COALESCE(NULLIF(TRIM(l.source), ''), 'Manual') AS source_label,
+         COUNT(*)::int AS total_leads,
+         COUNT(*) FILTER (WHERE ${wonExpr})::int AS won_leads,
+         COUNT(*) FILTER (WHERE l.stage = 'Lost')::int AS lost_leads
+       FROM leads l
+       WHERE l.tenant_id = $1 AND l.deleted = FALSE ${teamClause}
+       GROUP BY source_label
+       ORDER BY total_leads DESC, won_leads DESC
+       LIMIT 12`,
+      values
+    ),
+  ]);
+
+  const toPct = (won, total) => (total > 0 ? Math.round((won / total) * 1000) / 10 : 0);
+  const sRow = summaryRes.rows[0] || { total_leads: 0, won_leads: 0, lost_leads: 0 };
+  const totalLeads = Number(sRow.total_leads || 0);
+  const wonLeads = Number(sRow.won_leads || 0);
+  const lostLeads = Number(sRow.lost_leads || 0);
+
+  return {
+    summary: {
+      totalLeads,
+      wonLeads,
+      lostLeads,
+      activeLeads: Math.max(0, totalLeads - wonLeads - lostLeads),
+      conversionPct: toPct(wonLeads, totalLeads),
+    },
+    byTrip: byTripRes.rows.map((r) => {
+      const total = Number(r.total_leads || 0);
+      const won = Number(r.won_leads || 0);
+      const lost = Number(r.lost_leads || 0);
+      return {
+        trip: r.trip_label || 'Unspecified',
+        totalLeads: total,
+        wonLeads: won,
+        lostLeads: lost,
+        activeLeads: Math.max(0, total - won - lost),
+        conversionPct: toPct(won, total),
+      };
+    }),
+    bySource: bySourceRes.rows.map((r) => {
+      const total = Number(r.total_leads || 0);
+      const won = Number(r.won_leads || 0);
+      const lost = Number(r.lost_leads || 0);
+      return {
+        source: r.source_label || 'Manual',
+        totalLeads: total,
+        wonLeads: won,
+        lostLeads: lost,
+        activeLeads: Math.max(0, total - won - lost),
+        conversionPct: toPct(won, total),
+      };
+    }),
+  };
+}
+
 module.exports = {
   countLeadsByAssignee,
+  getDashboardLeadConversion,
   listPhoneKeys,
   listBookingPhoneKeys,
   listActiveByPhoneKey,

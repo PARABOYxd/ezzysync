@@ -1,44 +1,72 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
-  ClipboardList, PlaneTakeoff, CheckCircle2, XCircle, RotateCcw, CalendarClock, Sun, Plus,
-  IndianRupee, Coins, TrendingUp, Landmark, User, Users, X, ChevronDown, Sparkles, Bot, ArrowRight
+  PlaneTakeoff, User, X, Sparkles, Bot, ArrowRight, ArrowUpRight,
+  Wallet, TrendingUp, Target, Award, MapPin
 } from 'lucide-react';
-import { useNavigate, Link } from 'react-router-dom';
-import StatCard from '../components/dashboard/StatCard.jsx';
-import RecentBookingsTable from '../components/dashboard/RecentBookingsTable.jsx';
+import { Link } from 'react-router-dom';
+import TripConversionCard from '../components/dashboard/TripConversionCard.jsx';
 import UpcomingDepartures from '../components/dashboard/UpcomingDepartures.jsx';
-import { SkeletonCard } from '../components/common/Skeleton.jsx';
 import MountWhenOpened from '../components/common/MountWhenOpened.jsx';
 import lazyPage from '../utils/lazyPage.js';
 import * as dashboardService from '../services/dashboardService';
 import { getUsers } from '../services/userService';
-import { formatCurrency } from '../utils/formatters';
+import { formatCurrency, getLocalTodayIso } from '../utils/formatters';
 import { useToast } from '../hooks/useToast.jsx';
 import { useAuth } from '../hooks/useAuth.jsx';
 import { useTenantWebSocket } from '../hooks/useTenantWebSocket';
 
 const BookingFormDrawer = lazyPage(() => import('../components/booking/BookingFormDrawer.jsx'));
 
-function BookingVolumeChart({ monthWise }) {
+function formatCompactInr(val) {
+  const n = Number(val || 0);
+  if (n >= 10000000) return `₹${(n / 10000000).toFixed(1).replace(/\.0$/, '')}Cr`;
+  if (n >= 100000) return `₹${(n / 100000).toFixed(1).replace(/\.0$/, '')}L`;
+  if (n >= 1000) return `₹${(n / 1000).toFixed(1).replace(/\.0$/, '')}k`;
+  return `₹${Math.round(n)}`;
+}
+
+function countUnpaidSoonDepartures(departures = []) {
+  const today = getLocalTodayIso();
+  const [ty, tm, td] = today.split('-').map(Number);
+  const todayUtc = Date.UTC(ty, tm - 1, td);
+  return departures.filter((d) => {
+    const dep = String(d?.departure || '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dep)) return false;
+    const [dy, dm, dd] = dep.split('-').map(Number);
+    const diffDays = Math.round((Date.UTC(dy, dm - 1, dd) - todayUtc) / 86400000);
+    if (diffDays < 0 || diffDays > 7) return false;
+    if (d.type === 'batch') return Number(d.batch?.remaining || 0) > 0;
+    const b = d.booking || d;
+    const rem = Number(b?.remaining ?? (Number(b?.totalAmount || 0) - Number(b?.paid || 0)));
+    return rem > 0;
+  }).length;
+}
+
+function BookingTrendChart({ monthWise }) {
+  const [metric, setMetric] = useState('count'); // 'count' | 'revenue'
   const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  
+
+  const now = new Date();
   const chartData = Array.from({ length: 6 }).map((_, i) => {
-    const d = new Date();
-    d.setMonth(d.getMonth() - (5 - i));
+    // Anchor on day 1 so the 29th-31st of a month never rolls shorter months forward.
+    const d = new Date(now.getFullYear(), now.getMonth() - (5 - i), 1);
     const year = d.getFullYear();
     const monthKey = `${year}-${String(d.getMonth() + 1).padStart(2, '0')}`;
     const monthName = months[d.getMonth()];
-    
-    const matched = (monthWise || []).find(item => item.month === monthKey);
-    const count = matched ? matched.count : 0;
-    
-    return { name: monthName, value: count };
+
+    const matched = (monthWise || []).find((item) => item.month === monthKey);
+    const value = metric === 'revenue'
+      ? Number(matched?.revenue || 0)
+      : Number(matched?.count || 0);
+
+    return { name: monthName, value };
   });
 
   const width = 800;
-  const height = 250;
-  const padding = 35;
-  const maxValue = Math.max(...chartData.map(d => d.value), 5);
+  const height = 240;
+  const padding = 42;
+  const defaultFloor = metric === 'revenue' ? 10000 : 5;
+  const maxValue = Math.max(...chartData.map((d) => d.value), defaultFloor);
   const points = chartData.map((d, i) => {
     const x = padding + (i * (width - padding * 2)) / (chartData.length - 1);
     const y = height - padding - (d.value * (height - padding * 2)) / maxValue;
@@ -47,51 +75,83 @@ function BookingVolumeChart({ monthWise }) {
 
   let linePath = `M ${points[0].x} ${points[0].y}`;
   for (let i = 1; i < points.length; i++) {
-    const cpX1 = points[i-1].x + (points[i].x - points[i-1].x) / 2;
-    const cpY1 = points[i-1].y;
-    const cpX2 = points[i-1].x + (points[i].x - points[i-1].x) / 2;
+    const cpX1 = points[i - 1].x + (points[i].x - points[i - 1].x) / 2;
+    const cpY1 = points[i - 1].y;
+    const cpX2 = points[i - 1].x + (points[i].x - points[i - 1].x) / 2;
     const cpY2 = points[i].y;
     linePath += ` C ${cpX1} ${cpY1}, ${cpX2} ${cpY2}, ${points[i].x} ${points[i].y}`;
   }
 
-  const fillPath = `${linePath} L ${points[points.length-1].x} ${height - padding} L ${points[0].x} ${height - padding} Z`;
+  const fillPath = `${linePath} L ${points[points.length - 1].x} ${height - padding} L ${points[0].x} ${height - padding} Z`;
 
   return (
     <div className="bg-[#FBFCFD] dark:bg-zinc-900 border border-slate-200/80 dark:border-zinc-800/80 p-6 rounded-2xl shadow-sm flex flex-col justify-start gap-4 min-h-[350px]">
-      <div>
-        <h4 className="text-xs font-bold text-slate-500 dark:text-zinc-400 uppercase tracking-wider">Booking Volume</h4>
-        <p className="text-[10px] text-slate-400">Total bookings per month</p>
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <h4 className="text-xs font-bold text-slate-500 dark:text-zinc-400 uppercase tracking-wider">
+            {metric === 'revenue' ? 'Revenue Trend (6M)' : 'Booking Volume (6M)'}
+          </h4>
+          <p className="text-[10px] text-slate-400">
+            {metric === 'revenue' ? 'Monthly departure revenue' : 'Total bookings per departure month'}
+          </p>
+        </div>
+        <div className="inline-flex items-center rounded-lg bg-slate-100 dark:bg-zinc-800 p-0.5 border border-slate-200/70 dark:border-zinc-700/70 shrink-0">
+          <button
+            type="button"
+            onClick={() => setMetric('count')}
+            className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition cursor-pointer ${
+              metric === 'count'
+                ? 'bg-white dark:bg-zinc-900 text-slate-900 dark:text-white shadow-xs'
+                : 'text-slate-500 dark:text-zinc-400'
+            }`}
+          >
+            Bookings
+          </button>
+          <button
+            type="button"
+            onClick={() => setMetric('revenue')}
+            className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition cursor-pointer ${
+              metric === 'revenue'
+                ? 'bg-white dark:bg-zinc-900 text-slate-900 dark:text-white shadow-xs'
+                : 'text-slate-500 dark:text-zinc-400'
+            }`}
+          >
+            Revenue
+          </button>
+        </div>
       </div>
       <div className="relative w-full flex-1 flex items-center mt-2">
         <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-full overflow-visible">
           <defs>
-            <linearGradient id="gradient" x1="0" y1="0" x2="0" y2="1">
+            <linearGradient id="dashboardTrendGrad" x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor="#F97316" stopOpacity="0.25" />
               <stop offset="100%" stopColor="#F97316" stopOpacity="0" />
             </linearGradient>
-            <filter id="shadow" x="-10%" y="-10%" width="120%" height="130%">
+            <filter id="dashboardTrendShadow" x="-10%" y="-10%" width="120%" height="130%">
               <feDropShadow dx="0" dy="6" stdDeviation="4" floodColor="#F97316" floodOpacity="0.25" />
             </filter>
           </defs>
-          {/* Horizontal Gridlines & Y-Axis Labels */}
           {Array.from({ length: 4 }).map((_, idx) => {
             const ratio = idx / 3;
             const y = height - padding - ratio * (height - padding * 2);
-            const val = Math.round(ratio * maxValue);
+            const rawVal = Math.round(ratio * maxValue);
+            const label = metric === 'revenue' ? formatCompactInr(rawVal) : rawVal;
             return (
-              <g key={idx} className="opacity-50">
+              <g key={idx} className="opacity-60">
                 <line x1={padding} y1={y} x2={width - padding} y2={y} stroke="#e2e8f0" strokeDasharray="3 3" strokeWidth="1" />
-                <text x={padding - 8} y={y + 4} textAnchor="end" className="text-[12px] font-extrabold fill-slate-400 dark:fill-zinc-500">{val}</text>
+                <text x={padding - 8} y={y + 4} textAnchor="end" className="text-[12px] font-extrabold fill-slate-400 dark:fill-zinc-500">
+                  {label}
+                </text>
               </g>
             );
           })}
-          <path d={fillPath} fill="url(#gradient)" />
-          <path d={linePath} fill="none" stroke="#F97316" strokeWidth="3" strokeLinecap="round" filter="url(#shadow)" />
+          <path d={fillPath} fill="url(#dashboardTrendGrad)" />
+          <path d={linePath} fill="none" stroke="#F97316" strokeWidth="3" strokeLinecap="round" filter="url(#dashboardTrendShadow)" />
           {points.map((p, i) => (
             <g key={i}>
               <circle cx={p.x} cy={p.y} r="6" fill="white" stroke="#F97316" strokeWidth="3.5" />
               <text x={p.x} y={p.y - 12} textAnchor="middle" className="text-[11px] font-bold fill-slate-700 dark:fill-zinc-300">
-                {p.value}
+                {metric === 'revenue' ? formatCompactInr(p.value) : p.value}
               </text>
               <text x={p.x} y={height + 5} textAnchor="middle" className="text-[16px] font-extrabold fill-slate-500 dark:fill-zinc-400">
                 {p.name}
@@ -104,30 +164,21 @@ function BookingVolumeChart({ monthWise }) {
   );
 }
 
-function RevenueSourceChart({ bookings, amount }) {
-  let totalFlights = 0;
-  let totalHotels = 0;
-  let totalOtherCosts = 0;
+function CollectionProfitChart({ grossRevenue, collected, pendingBalance, totalCost, netProfit }) {
+  const gross = Math.max(0, Number(grossRevenue || 0));
+  const paid = Math.max(0, Number(collected || 0));
+  const due = Math.max(0, Number(pendingBalance || 0));
+  const cost = Math.max(0, Number(totalCost || 0));
+  const profit = Number(netProfit || 0);
 
-  (bookings || []).forEach(b => {
-    const h = Number(b.vendorHotelCost || 0);
-    const f = Number(b.vendorFlightCost || 0);
-    const t = Number(b.vendorTransportCost || 0);
-    const o = Number(b.vendorOtherCost || 0);
-    const categorizedSum = h + f + t + o;
-    const totalVendor = Number(b.vendorCost || 0);
-    totalHotels += h;
-    totalFlights += f;
-    totalOtherCosts += t + o + Math.max(0, totalVendor - categorizedSum);
-  });
+  const marginPct = gross > 0 ? Math.round((profit / gross) * 1000) / 10 : 0;
+  const collectedPct = gross > 0 ? Math.min(100, Math.round((paid / gross) * 100)) : 0;
 
-  const totalCost = Math.round(totalHotels + totalFlights + totalOtherCosts);
-  const denom = totalCost > 0 ? totalCost : 1;
-  const totalAmount = Number(amount || 0);
-  const data = [
-    { name: 'Hotel Cost', value: Math.round(totalHotels), color: '#10B981' },
-    { name: 'Flight Cost', value: Math.round(totalFlights), color: '#3B82F6' },
-    { name: 'Other Costs', value: Math.round(totalOtherCosts), color: '#F97316' }
+  const positiveProfit = Math.max(0, profit);
+  const splitDenom = positiveProfit + cost;
+  const segments = [
+    { name: 'Net Profit', value: positiveProfit, color: '#10B981' },
+    { name: 'Vendor & Expenses', value: cost, color: '#F97316' },
   ];
 
   const radius = 45;
@@ -136,19 +187,20 @@ function RevenueSourceChart({ bookings, amount }) {
   let accumulatedPercent = 0;
 
   return (
-    <div className="bg-[#FBFCFD] dark:bg-zinc-900 border border-slate-200/80 dark:border-zinc-800/80 p-6 rounded-2xl shadow-sm flex flex-col justify-start gap-4 min-h-[350px]">
+    <div className="bg-[#FBFCFD] dark:bg-zinc-900 border border-slate-200/80 dark:border-zinc-800/80 p-6 rounded-2xl shadow-sm flex flex-col justify-between gap-4 min-h-[350px]">
       <div>
-        <h4 className="text-xs font-bold text-slate-500 dark:text-zinc-400 uppercase tracking-wider">Revenue & Cost Source</h4>
+        <h4 className="text-xs font-bold text-slate-500 dark:text-zinc-400 uppercase tracking-wider">Collection &amp; Profit Breakdown</h4>
         <p className="text-[10px] text-slate-400">
-          Actual B2B Vendor &amp; Expense breakdown (Gross: {formatCurrency(totalAmount)})
+          Gross: {formatCurrency(gross)} &middot; Cost vs Net Profit &amp; Payment Collection
         </p>
       </div>
-      <div className="flex-1 flex items-center justify-center gap-6 mt-2">
-        <div className="relative w-40 h-40 shrink-0">
+
+      <div className="flex items-center justify-center gap-5 my-auto">
+        <div className="relative w-36 h-36 shrink-0">
           <svg viewBox="0 0 120 120" className="w-full h-full transform -rotate-90 origin-center" style={{ transformOrigin: 'center' }}>
-            <circle cx="60" cy="60" r={radius} fill="none" stroke="#f8fafc" strokeWidth={strokeWidth} />
-            {totalCost > 0 && data.map((item, index) => {
-              const percent = (item.value || 0) / denom;
+            <circle cx="60" cy="60" r={radius} fill="none" stroke="#e2e8f0" className="dark:stroke-zinc-800" strokeWidth={strokeWidth} />
+            {splitDenom > 0 && segments.map((item, index) => {
+              const percent = item.value / splitDenom;
               if (percent <= 0) return null;
               const strokeDashoffset = -accumulatedPercent * circumference;
               accumulatedPercent += percent;
@@ -168,63 +220,170 @@ function RevenueSourceChart({ bookings, amount }) {
               );
             })}
           </svg>
-          <div className="absolute inset-0 flex flex-col items-center justify-center">
-            <span className="text-[9px] text-slate-400 uppercase font-bold tracking-wider">Total Cost</span>
-            <span className="text-[11px] font-black text-slate-800 dark:text-zinc-100">
-              {formatCurrency(totalCost)}
+          <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-2">
+            <span className="text-[9px] text-slate-400 uppercase font-bold tracking-wider">Margin</span>
+            <span className={`text-sm font-black ${profit >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600'}`}>
+              {marginPct}%
             </span>
           </div>
         </div>
-        <div className="space-y-2.5">
-          {data.map((item, i) => (
-            <div key={i} className="flex items-center gap-2.5 text-xs">
-              <span className="w-3 h-3 rounded-full shrink-0" style={{ backgroundColor: item.color }} />
-              <div className="min-w-0">
-                <p className="font-bold text-slate-700 dark:text-zinc-300 text-[12px]">{item.name}</p>
-                <p className="text-[11px] text-slate-400 font-medium">{formatCurrency(item.value)}</p>
-              </div>
+
+        <div className="space-y-2.5 min-w-0">
+          <div className="flex items-center gap-2 text-xs">
+            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0" />
+            <div className="min-w-0">
+              <p className="font-bold text-slate-700 dark:text-zinc-300 text-[11px]">Net Profit</p>
+              <p className="text-[11px] text-slate-500 dark:text-zinc-400 font-semibold">{formatCurrency(profit)}</p>
             </div>
-          ))}
+          </div>
+          <div className="flex items-center gap-2 text-xs">
+            <span className="w-2.5 h-2.5 rounded-full bg-orange-500 shrink-0" />
+            <div className="min-w-0">
+              <p className="font-bold text-slate-700 dark:text-zinc-300 text-[11px]">Vendor &amp; Expenses</p>
+              <p className="text-[11px] text-slate-500 dark:text-zinc-400 font-semibold">{formatCurrency(cost)}</p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 text-xs">
+            <span className="w-2.5 h-2.5 rounded-full bg-amber-500 shrink-0" />
+            <div className="min-w-0">
+              <p className="font-bold text-slate-700 dark:text-zinc-300 text-[11px]">Pending Due</p>
+              <p className="text-[11px] text-amber-600 dark:text-amber-400 font-semibold">{formatCurrency(due)}</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="pt-3 border-t border-slate-100 dark:border-zinc-800 space-y-1.5">
+        <div className="flex items-center justify-between text-[11px]">
+          <span className="font-semibold text-slate-600 dark:text-zinc-300">
+            Collected: {formatCurrency(paid)} ({collectedPct}%)
+          </span>
+          <span className="font-semibold text-amber-600 dark:text-amber-400">
+            Due: {formatCurrency(due)}
+          </span>
+        </div>
+        <div className="w-full h-2 rounded-full bg-amber-100 dark:bg-amber-950/40 overflow-hidden">
+          <div
+            className="h-full rounded-full bg-emerald-500 transition-all duration-500"
+            style={{ width: `${collectedPct}%` }}
+          />
         </div>
       </div>
     </div>
   );
 }
 
-function PopularToursList({ tripWise }) {
-  let tours = [];
-  if (tripWise && tripWise.length > 0) {
-    tours = tripWise.slice(0, 3).map(item => ({
-      name: item.trip,
-      count: item.count,
-      revenue: item.revenue,
-      profit: item.profit
-    }));
-  }
+function PopularAndTeamCard({ tripWise = [], teamWise = [], isAdmin = false }) {
+  const canShowTeam = isAdmin && teamWise.length > 0;
+  const [tab, setTab] = useState('trips'); // 'trips' | 'team'
+  const effectiveTab = canShowTeam ? tab : 'trips';
+
+  const tours = (tripWise || []).slice(0, 4).map((item) => ({
+    name: item.trip,
+    count: item.count,
+    revenue: item.revenue,
+    profit: item.profit,
+  }));
+
+  const members = (teamWise || []).slice(0, 4).map((item) => {
+    const leads = Number(item.leads || 0);
+    const closed = Number(item.bookingsClosed || 0);
+    const convPct = leads > 0 ? Math.round((closed / leads) * 100) : 0;
+    return {
+      name: item.teamMember || 'Unassigned',
+      leads,
+      closed,
+      convPct,
+      revenue: Number(item.revenue || 0),
+      profit: Number(item.profit || 0),
+    };
+  });
 
   return (
     <div className="bg-[#FBFCFD] dark:bg-zinc-900 border border-slate-200/80 dark:border-zinc-800/80 p-6 rounded-2xl shadow-sm flex flex-col justify-start gap-4 min-h-[350px]">
-      <div>
-        <h4 className="text-xs font-bold text-slate-500 dark:text-zinc-400 uppercase tracking-wider">Popular Trips</h4>
-        <p className="text-[10px] text-slate-400">Top performant destinations booked</p>
-      </div>
-      <div className="flex-1 flex flex-col justify-start mt-2 space-y-3">
-        {tours.length > 0 ? (
-          tours.map((t, idx) => (
-            <Link
-              key={idx}
-              to={`/bookings?search=${encodeURIComponent(t.name)}`}
-              className="flex items-center gap-3 bg-slate-50/50 dark:bg-zinc-800/25 p-3 rounded-xl border border-slate-100 dark:border-zinc-800 hover:border-slate-200 dark:hover:border-zinc-700 hover:shadow-sm transition"
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <h4 className="text-xs font-bold text-slate-500 dark:text-zinc-400 uppercase tracking-wider">
+            {effectiveTab === 'team' ? 'Team Leaderboard' : 'Popular Trips'}
+          </h4>
+          <p className="text-[10px] text-slate-400">
+            {effectiveTab === 'team' ? 'Top performers by closed revenue' : 'Top performing destinations booked'}
+          </p>
+        </div>
+        {canShowTeam && (
+          <div className="inline-flex items-center rounded-lg bg-slate-100 dark:bg-zinc-800 p-0.5 border border-slate-200/70 dark:border-zinc-700/70 shrink-0">
+            <button
+              type="button"
+              onClick={() => setTab('trips')}
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold transition cursor-pointer ${
+                effectiveTab === 'trips'
+                  ? 'bg-white dark:bg-zinc-900 text-slate-900 dark:text-white shadow-xs'
+                  : 'text-slate-500 dark:text-zinc-400'
+              }`}
             >
-              <div className="min-w-0 flex-1">
-                <p className="text-[11px] font-bold text-slate-800 dark:text-zinc-200 truncate">{t.name}</p>
-                <p className="text-[10px] text-slate-400 font-medium">{t.count} booking{t.count !== 1 ? 's' : ''} &middot; Profit: {formatCurrency(t.profit)}</p>
-              </div>
-              <span className="text-[11px] font-bold text-brand-600 shrink-0">{formatCurrency(t.revenue)}</span>
-            </Link>
-          ))
+              <MapPin size={10} />
+              Trips
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('team')}
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold transition cursor-pointer ${
+                effectiveTab === 'team'
+                  ? 'bg-white dark:bg-zinc-900 text-slate-900 dark:text-white shadow-xs'
+                  : 'text-slate-500 dark:text-zinc-400'
+              }`}
+            >
+              <Award size={10} />
+              Team
+            </button>
+          </div>
+        )}
+      </div>
+
+      <div className="flex-1 flex flex-col justify-start mt-1 space-y-2.5">
+        {effectiveTab === 'trips' ? (
+          tours.length > 0 ? (
+            tours.map((t, idx) => (
+              <Link
+                key={idx}
+                to={`/bookings?search=${encodeURIComponent(t.name)}`}
+                className="flex items-center gap-3 bg-slate-50/50 dark:bg-zinc-800/25 p-3 rounded-xl border border-slate-100 dark:border-zinc-800 hover:border-slate-200 dark:hover:border-zinc-700 hover:shadow-sm transition"
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="text-[11px] font-bold text-slate-800 dark:text-zinc-200 truncate">{t.name}</p>
+                  <p className="text-[10px] text-slate-400 font-medium">
+                    {t.count} booking{t.count !== 1 ? 's' : ''} &middot; Profit: {formatCurrency(t.profit)}
+                  </p>
+                </div>
+                <span className="text-[11px] font-bold text-brand-600 shrink-0">{formatCurrency(t.revenue)}</span>
+              </Link>
+            ))
+          ) : (
+            <div className="text-center text-xs text-slate-400 py-10">No bookings generated yet.</div>
+          )
         ) : (
-          <div className="text-center text-xs text-slate-400 py-10">No bookings generated yet.</div>
+          members.map((m, idx) => (
+            <div
+              key={idx}
+              className="flex items-center gap-3 bg-slate-50/50 dark:bg-zinc-800/25 p-3 rounded-xl border border-slate-100 dark:border-zinc-800"
+            >
+              <span className="w-6 h-6 rounded-full bg-brand-50 dark:bg-brand-950/30 text-brand-600 dark:text-brand-400 text-[10px] font-extrabold flex items-center justify-center shrink-0">
+                #{idx + 1}
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="text-[11px] font-bold text-slate-800 dark:text-zinc-200 truncate">{m.name}</p>
+                <p className="text-[10px] text-slate-400 font-medium">
+                  {m.closed} booked &middot; {m.leads} leads{m.leads > 0 ? ` (${m.convPct}%)` : ''}
+                </p>
+              </div>
+              <div className="text-right shrink-0">
+                <p className="text-[11px] font-bold text-brand-600">{formatCurrency(m.revenue)}</p>
+                <p className="text-[10px] text-emerald-600 dark:text-emerald-400 font-medium">
+                  Profit {formatCurrency(m.profit)}
+                </p>
+              </div>
+            </div>
+          ))
         )}
       </div>
     </div>
@@ -240,11 +399,41 @@ export default function Dashboard() {
   const [selectedMember, setSelectedMember] = useState(null);
   const [addOpen, setAddOpen] = useState(false);
   const toast = useToast();
-  const navigate = useNavigate();
 
   const isAdmin = user?.role !== 'TEAM_MEMBER';
   const isFiltered = isAdmin && selectedMember !== null;
   const [activeAiTyping, setActiveAiTyping] = useState(null);
+
+  const financialTotals = useMemo(() => {
+    const grossRevenue = Number(data?.stats?.totalRevenue || 0);
+    const totalPaid = Number(data?.stats?.totalPaid || 0);
+    const pendingBalance = Number(
+      data?.stats?.pendingBalance ?? Math.max(0, grossRevenue - totalPaid)
+    );
+    const bookingsList = analyticsData?.bookings;
+    const hasLedgerAnalytics = Array.isArray(bookingsList);
+    const totalCost = hasLedgerAnalytics
+      ? bookingsList.reduce((sum, b) => sum + Number(b.vendorCost || 0), 0)
+      : Number(data?.stats?.totalCost || 0);
+    const netProfit = hasLedgerAnalytics
+      ? bookingsList.reduce((sum, b) => sum + Number(b.netProfit || 0), 0)
+      : Number(data?.stats?.totalProfit || 0);
+    const marginPct = grossRevenue > 0 ? Math.round((netProfit / grossRevenue) * 1000) / 10 : 0;
+    return { grossRevenue, totalPaid, pendingBalance, totalCost, netProfit, marginPct };
+  }, [data?.stats, analyticsData?.bookings]);
+
+  const unpaidSoonCount = useMemo(
+    () => countUnpaidSoonDepartures(data?.upcomingDepartures || []),
+    [data?.upcomingDepartures]
+  );
+
+  const leadSummary = data?.leadConversion?.summary || {
+    totalLeads: 0,
+    wonLeads: 0,
+    activeLeads: 0,
+    lostLeads: 0,
+    conversionPct: 0,
+  };
 
   useTenantWebSocket((msg) => {
     if (msg.event === 'WHATSAPP_AI_TYPING') {
@@ -416,35 +605,39 @@ export default function Dashboard() {
 
       {/* ── ENTERPRISE-GRADE KPI METRIC GRID ── */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-6">
-        {/* Card 1: Total Booked */}
-        <div className="bg-white dark:bg-zinc-900 border border-slate-200/80 dark:border-zinc-800/80 p-3.5 sm:p-5 rounded-2xl shadow-sm hover:shadow-md transition-all duration-200 flex flex-col justify-between min-h-[110px] min-w-0">
-          <div className="flex justify-between items-start">
+        {/* Card 1: Pending Balance Due */}
+        <Link
+          to="/bookings?paymentStatus=unpaid"
+          className="bg-white dark:bg-zinc-900 border border-slate-200/80 dark:border-zinc-800/80 p-3.5 sm:p-5 rounded-2xl shadow-sm hover:shadow-md hover:border-amber-300/80 dark:hover:border-amber-800/70 transition-all duration-200 flex flex-col justify-between min-h-[110px] min-w-0 group"
+        >
+          <div className="flex justify-between items-start gap-2">
             <span className="text-[10px] font-bold text-slate-400 dark:text-zinc-500 uppercase tracking-widest">
-              Total Booked
+              Pending Balance Due
             </span>
-            <div className="p-2 rounded-lg bg-slate-50 dark:bg-zinc-800/50 text-slate-500 dark:text-zinc-400">
-              <ClipboardList size={16} />
+            <div className="p-2 rounded-lg bg-amber-50/70 dark:bg-amber-950/30 text-amber-600 dark:text-amber-400 group-hover:bg-amber-100 dark:group-hover:bg-amber-900/40 transition">
+              <Wallet size={16} />
             </div>
           </div>
           <div className="mt-2 space-y-1">
-            <h3 className="text-lg sm:text-2xl font-bold text-slate-900 dark:text-white tracking-tight">
-              {loading ? '...' : data?.stats.totalBookings}
-            </h3>
-            <div className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-zinc-400 font-medium">
-              <span>All-time bookings</span>
-              {data?.stats.cancelledTrips > 0 && (
-                <>
-                  <span>&middot;</span>
-                  <span className="text-rose-500 font-semibold">{data.stats.cancelledTrips} cancelled</span>
-                </>
+            <h3 className="text-lg sm:text-2xl font-bold text-slate-900 dark:text-white tracking-tight flex items-center gap-1.5">
+              <span>{loading ? '...' : formatCurrency(financialTotals.pendingBalance)}</span>
+              {!loading && financialTotals.pendingBalance > 0 && (
+                <ArrowUpRight size={15} className="text-amber-500 opacity-0 group-hover:opacity-100 transition shrink-0" />
               )}
+            </h3>
+            <div className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-zinc-400 font-medium truncate">
+              <span className={data?.stats?.unpaidBookingsCount > 0 ? 'text-amber-600 dark:text-amber-400 font-semibold' : ''}>
+                {data?.stats?.unpaidBookingsCount || 0} unpaid booking{data?.stats?.unpaidBookingsCount === 1 ? '' : 's'}
+              </span>
+              <span>&middot;</span>
+              <span className="truncate">Gross {formatCurrency(financialTotals.grossRevenue)}</span>
             </div>
           </div>
-        </div>
+        </Link>
 
         {/* Card 2: 30 Days Revenue */}
         <div className="bg-white dark:bg-zinc-900 border border-slate-200/80 dark:border-zinc-800/80 p-3.5 sm:p-5 rounded-2xl shadow-sm hover:shadow-md transition-all duration-200 flex flex-col justify-between min-h-[110px] min-w-0">
-          <div className="flex justify-between items-start">
+          <div className="flex justify-between items-start gap-2">
             <span className="text-[10px] font-bold text-slate-400 dark:text-zinc-500 uppercase tracking-widest">
               30 Days Revenue
             </span>
@@ -470,80 +663,101 @@ export default function Dashboard() {
           </div>
         </div>
 
-        {/* Card 3: Total Revenue */}
+        {/* Card 3: Net Profit (Margin %) */}
         <div className="bg-white dark:bg-zinc-900 border border-slate-200/80 dark:border-zinc-800/80 p-3.5 sm:p-5 rounded-2xl shadow-sm hover:shadow-md transition-all duration-200 flex flex-col justify-between min-h-[110px] min-w-0">
-          <div className="flex justify-between items-start">
+          <div className="flex justify-between items-start gap-2">
             <span className="text-[10px] font-bold text-slate-400 dark:text-zinc-500 uppercase tracking-widest">
-              Total Revenue
+              Net Profit
             </span>
             <div className="p-2 rounded-lg bg-blue-50/50 dark:bg-blue-950/20 text-blue-600 dark:text-blue-400">
-              <Landmark size={16} />
+              <TrendingUp size={16} />
             </div>
           </div>
           <div className="mt-2 space-y-1">
-            <h3 className="text-lg sm:text-2xl font-bold text-slate-900 dark:text-white tracking-tight">
-              {loading ? '...' : formatCurrency(data?.stats.totalRevenue || 0)}
-            </h3>
-            <div className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-zinc-400 font-medium">
-              <span className="text-slate-600 dark:text-zinc-400 font-semibold">Gross sales</span>
+            <div className="flex items-baseline gap-2 flex-wrap">
+              <h3 className="text-lg sm:text-2xl font-bold text-slate-900 dark:text-white tracking-tight">
+                {loading ? '...' : formatCurrency(financialTotals.netProfit)}
+              </h3>
+              {!loading && (
+                <span className={`text-[11px] font-bold px-1.5 py-0.5 rounded-full ${
+                  financialTotals.netProfit >= 0
+                    ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300'
+                    : 'bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300'
+                }`}>
+                  {financialTotals.marginPct}% margin
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-zinc-400 font-medium truncate">
+              <span>Cost {formatCurrency(financialTotals.totalCost)}</span>
               <span>&middot;</span>
-              <span>Overall booked volume</span>
+              <span>{data?.stats?.totalBookings || 0} bookings</span>
             </div>
           </div>
         </div>
 
-        {/* Card 4: Upcoming Departures */}
+        {/* Card 4: Lead Conversion Rate + Upcoming Departures badge */}
         <div className="bg-white dark:bg-zinc-900 border border-slate-200/80 dark:border-zinc-800/80 p-3.5 sm:p-5 rounded-2xl shadow-sm hover:shadow-md transition-all duration-200 flex flex-col justify-between min-h-[110px] min-w-0">
-          <div className="flex justify-between items-start">
+          <div className="flex justify-between items-start gap-2">
             <span className="text-[10px] font-bold text-slate-400 dark:text-zinc-500 uppercase tracking-widest">
-              Upcoming Departures
+              Lead Conversion
             </span>
-            <div className="p-2 rounded-lg bg-amber-50/50 dark:bg-amber-950/20 text-amber-600 dark:text-amber-400">
-              <PlaneTakeoff size={16} />
-            </div>
+            <Link
+              to="/upcoming-trips"
+              title="View upcoming departures"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-amber-50 dark:bg-amber-950/30 text-amber-700 dark:text-amber-300 border border-amber-200/70 dark:border-amber-800/50 text-[10px] font-bold hover:bg-amber-100 dark:hover:bg-amber-900/40 transition shrink-0"
+            >
+              <PlaneTakeoff size={11} />
+              <span>{loading ? '...' : (data?.stats.upcomingTrips ?? 0)} departures</span>
+            </Link>
           </div>
           <div className="mt-2 space-y-1">
-            <h3 className="text-lg sm:text-2xl font-bold text-slate-900 dark:text-white tracking-tight">
-              {loading ? '...' : data?.stats.upcomingTrips}
+            <h3 className="text-lg sm:text-2xl font-bold text-slate-900 dark:text-white tracking-tight flex items-center gap-2">
+              <span>{loading ? '...' : `${leadSummary.conversionPct}%`}</span>
+              <Target size={15} className="text-brand-500 shrink-0" />
             </h3>
-            <div className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-zinc-400 font-medium">
-              <span className="text-amber-600 dark:text-amber-400 font-semibold">Active schedule</span>
-              <span>&middot;</span>
-              <span>Confirmed departures</span>
+            <div className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-zinc-400 font-medium truncate">
+              <span className="text-slate-700 dark:text-zinc-300 font-semibold">
+                {leadSummary.wonLeads} / {leadSummary.totalLeads} booked
+              </span>
+              {leadSummary.activeLeads > 0 && (
+                <>
+                  <span>&middot;</span>
+                  <span>{leadSummary.activeLeads} active</span>
+                </>
+              )}
             </div>
           </div>
         </div>
       </div>
 
-      {/* Recent & Upcoming */}
+      {/* Middle Row: Trip & Source Conversion + Upcoming Departures */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-2 card flex flex-col h-[410px] overflow-hidden">
-          <div className="flex items-center justify-between mb-2 shrink-0">
-            <h3 className="font-semibold text-slate-800 dark:text-slate-100">
-              {isFiltered ? `${selectedMember}'s Recent Bookings` : !isAdmin ? 'My Recent Bookings' : 'Recent Bookings'}
-            </h3>
-            {data?.recentBookings?.length > 0 && (
-              <span className="text-[11px] font-bold text-slate-500 dark:text-zinc-400 bg-slate-100 dark:bg-zinc-800 px-2 py-0.5 rounded-full">
-                {data.stats.totalBookings} total
-              </span>
-            )}
-          </div>
-          <div className="overflow-y-auto flex-1 min-h-0 pr-1">
-            {loading
-              ? <div className="skeleton h-40 rounded-xl mt-3" />
-              : <RecentBookingsTable bookings={data?.recentBookings || []} />}
-          </div>
-        </div>
+        <TripConversionCard
+          leadConversion={data?.leadConversion}
+          tripWise={analyticsData?.tripWise || []}
+          loading={loading}
+          isFiltered={isFiltered}
+          selectedMember={selectedMember}
+          isAdmin={isAdmin}
+        />
         <div className="card flex flex-col h-[410px] overflow-hidden">
-          <div className="flex items-center justify-between mb-2 shrink-0">
-            <h3 className="font-semibold text-slate-800 dark:text-slate-100">
+          <div className="flex items-center justify-between gap-2 mb-2 shrink-0">
+            <h3 className="font-semibold text-slate-800 dark:text-slate-100 truncate">
               {isFiltered ? `${selectedMember}'s Upcoming` : !isAdmin ? 'My Upcoming Departures' : 'Upcoming Departures'}
             </h3>
-            {data?.upcomingDepartures?.length > 0 && (
-              <span className="text-[11px] font-bold text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/30 px-2 py-0.5 rounded-full">
-                {data.stats.upcomingTrips} trips
-              </span>
-            )}
+            <div className="flex items-center gap-1.5 shrink-0">
+              {unpaidSoonCount > 0 && (
+                <span className="text-[10px] font-bold text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 border border-rose-200/70 dark:border-rose-900/50 px-2 py-0.5 rounded-full">
+                  {unpaidSoonCount} unpaid soon
+                </span>
+              )}
+              {data?.upcomingDepartures?.length > 0 && (
+                <span className="text-[11px] font-bold text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/30 px-2 py-0.5 rounded-full">
+                  {data.stats.upcomingTrips} trips
+                </span>
+              )}
+            </div>
           </div>
           <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
             {loading
@@ -561,13 +775,23 @@ export default function Dashboard() {
             <span>Analytics Overview</span>
           </h4>
           <p className="text-[10px] text-slate-400 dark:text-slate-500">
-            Real-time charts tracking volume trends and top-performing booking channels.
+            6-month departure trends, collection vs profit breakdown, and top performers.
           </p>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          <BookingVolumeChart monthWise={analyticsData?.monthWise || []} />
-          <RevenueSourceChart amount={data?.stats.totalRevenue} bookings={analyticsData?.bookings || []} />
-          <PopularToursList tripWise={analyticsData?.tripWise || []} />
+          <BookingTrendChart monthWise={analyticsData?.monthWise || []} />
+          <CollectionProfitChart
+            grossRevenue={financialTotals.grossRevenue}
+            collected={financialTotals.totalPaid}
+            pendingBalance={financialTotals.pendingBalance}
+            totalCost={financialTotals.totalCost}
+            netProfit={financialTotals.netProfit}
+          />
+          <PopularAndTeamCard
+            tripWise={analyticsData?.tripWise || []}
+            teamWise={analyticsData?.teamWise || []}
+            isAdmin={isAdmin && !isFiltered}
+          />
         </div>
       </div>
 

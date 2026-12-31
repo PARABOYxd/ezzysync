@@ -44,6 +44,7 @@ export default function Bookings() {
     return {
       search: searchParams.get('search') || '',
       status: searchParams.get('status') || '',
+      paymentStatus: searchParams.get('paymentStatus') || '',
       bookingType: searchParams.get('bookingType') || '',
       b2bPartnerName: searchParams.get('b2bPartnerName') || '',
       trip: searchParams.get('trip') || '',
